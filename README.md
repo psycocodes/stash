@@ -1,0 +1,29 @@
+# download
+
+Research into an on-device media downloader for phones: embedding `yt-dlp` on Android (and what the iOS situation looks like), what can be trimmed from the APK, how YouTube's current challenges affect the runtime, and which small on-device models are realistic to bundle.
+
+## Status
+
+**Research only.** The repository contains the research write-up, its sources, and a placeholder Android app that does nothing yet. No download features are implemented. The findings are a snapshot as of December 2026 and several items are explicitly unverified (see the docs).
+
+## What the research concludes
+
+The main report ([docs/On device ytdlp mobile architecture.md](docs/On%20device%20ytdlp%20mobile%20architecture.md)) recommends an Android-first hybrid design:
+
+- **Keep `yt-dlp` as the extraction engine.** The official zipapp is about 2.93 MB and covers about 1,700 sites. It can update itself from GitHub Releases without an app release. Its size is not the main problem.
+- **Drop full ffmpeg from the base APK.** Full ffmpeg is about 35.6 MB compressed and 78.1 MB unpacked on arm64, and is the largest removable part. The research suggests Android's built-in `MediaMuxer` for MP4/WebM merging.
+- **Keep QuickJS for YouTube challenges.** It adds about 0.92 MB on arm64 and is needed for YouTube's JavaScript challenges.
+- **Treat CPython as the required core.** It is about 14.3 MB compressed and 41.7 MB unpacked, and the research notes that the packaged runtimes need verification.
+- **Keep AI models outside the base APK.** The candidates are small 0.5–2 B models, downloaded on demand. The TypeSafe Jev model is cloud-only and cannot be bundled.
+- **iOS is a sideloading-only path.** App Store Guidelines 5.2.3 and 2.5.2 rule out third-party media saving and runtime code updates on the App Store.
+
+Supporting notes:
+
+- [Runtime options](docs/research/runtime_options.md): embedding options, slimming, the YouTube JS runtime, and ffmpeg alternatives.
+- [Extractor porting and sites](docs/research/extractor_porting_and_sites.md): yt-dlp internals, per-site mechanics, and porting strategies.
+- [Side features](docs/research/side_features.md): background downloads on Android and iOS, batch processing, Reddit shortlink handling, and MCP.
+- [On-device models](docs/research/on_device_models.md): the Jev question, JEPA, small LLMs, runtimes, and speech-to-text.
+
+## Open items
+
+The report lists three hands-on checks before the build is locked: `youtubedl-android` 0.18.1 against 16 KB page sizes, `MediaMuxer` with AV1/Opus streams across Android API levels, and a grammar-constrained tool-calling test of a small model on a mid-range device.
