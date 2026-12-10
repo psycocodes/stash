@@ -4,7 +4,13 @@ Research into an on-device media downloader for phones: embedding `yt-dlp` on An
 
 ## Status
 
-**Research only.** The repository contains the research write-up, its sources, and a placeholder Android app that does nothing yet. No download features are implemented. The findings are a snapshot as of December 2026 and several items are explicitly unverified (see the docs).
+**Research only.** The repository contains the research write-up, its sources, and a placeholder Android app that does nothing yet. No download features are implemented. The findings are a snapshot as of December 2026 and several items are explicitly unverified (see the docs). Reported sizes and benchmark figures are research observations, not measurements of this app.
+
+## Project context
+
+- [Context handoff](docs/CONTEXT.md): decisions, research history, and remaining device validation.
+- [Agent guidance](AGENTS.md): repository workflow and validation expectations.
+- Private repository: [psycocodes/download](https://github.com/psycocodes/download).
 
 ## What the research concludes
 
@@ -15,7 +21,7 @@ The main report ([docs/On device ytdlp mobile architecture.md](docs/On%20device%
 - **Keep QuickJS for YouTube challenges.** It adds about 0.92 MB on arm64 and is needed for YouTube's JavaScript challenges.
 - **Treat CPython as the required core.** It is about 14.3 MB compressed and 41.7 MB unpacked, and the research notes that the packaged runtimes need verification.
 - **Keep AI models outside the base APK.** The candidates are small 0.5–2 B models, downloaded on demand. The TypeSafe Jev model is cloud-only and cannot be bundled.
-- **iOS is a sideloading-only path.** App Store Guidelines 5.2.3 and 2.5.2 rule out third-party media saving and runtime code updates on the App Store.
+- **iOS needs a separate distribution investigation.** The report proposes personal sideloading because content authorization and executable-code update rules constrain an App Store version. Confirm applicable policies before choosing a distribution route.
 
 Supporting notes:
 
@@ -27,6 +33,8 @@ Supporting notes:
 ## Open items
 
 The report lists three hands-on checks before the build is locked: `youtubedl-android` 0.18.1 against 16 KB page sizes, `MediaMuxer` with AV1/Opus streams across Android API levels, and a grammar-constrained tool-calling test of a small model on a mid-range device.
+
+Further device checks cover background lifecycle and Android 16 quotas, current YouTube challenges, Reddit authentication, MCP pairing, and model RAM/latency/thermal behavior. Model licenses and platform availability also need confirmation.
 
 ## Repository layout
 
