@@ -27,3 +27,21 @@ Supporting notes:
 ## Open items
 
 The report lists three hands-on checks before the build is locked: `youtubedl-android` 0.18.1 against 16 KB page sizes, `MediaMuxer` with AV1/Opus streams across Android API levels, and a grammar-constrained tool-calling test of a small model on a mid-range device.
+
+## Repository layout
+
+```
+docs/                    research report and notes (copied from the research folder)
+settings.gradle.kts      Gradle settings (single :app module)
+build.gradle.kts         root build file (AGP 9.3.2)
+app/                     Android app: placeholder stub only (package dev.download.app)
+gradle/wrapper/          Gradle 9.5.0 wrapper
+```
+
+## Building
+
+Requires a full JDK 17 (with `javac`; a JRE alone is not enough) and the Android SDK with platform 37.
+
+```
+./gradlew :app:assembleDebug
+```
