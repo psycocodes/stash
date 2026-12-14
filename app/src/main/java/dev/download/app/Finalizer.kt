@@ -40,7 +40,7 @@ object Finalizer {
                 Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.str("lang"))
             }
         }
-        val stem = out.getString("stem")
+        var stem = out.getString("stem")
         val wanted = out.getString("ext")
         val dir = Saf.dir(cr, tree, out.str("folder"))
         val results = mutableListOf<Uri>()
@@ -72,6 +72,8 @@ object Finalizer {
             }
             results += Saf.writeFile(cr, tree, dir, stem, ext, file)
         }
+        // Subtitles follow the media file's final name ("x (1).webm" → "x (1).en.vtt") so players pair them.
+        results.firstOrNull()?.let { Saf.name(cr, it) }?.let { stem = it.substringBeforeLast('.') }
         for (s in parts.filter { it.role == "subtitle" }) {
             results += Saf.writeFile(cr, tree, dir, "$stem.${s.lang ?: "und"}", s.ext, s.file)
         }

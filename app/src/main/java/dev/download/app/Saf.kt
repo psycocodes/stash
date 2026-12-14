@@ -63,6 +63,11 @@ object Saf {
         return doc
     }
 
+    fun name(cr: ContentResolver, doc: Uri): String? =
+        cr.query(doc, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+
     fun writeFile(cr: ContentResolver, tree: Uri, dir: Uri, stem: String, ext: String, file: File): Uri =
         file.inputStream().use { write(cr, tree, dir, stem, ext, mimeFor(ext), it) }
 }

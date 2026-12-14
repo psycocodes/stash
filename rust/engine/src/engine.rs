@@ -161,14 +161,13 @@ impl Engine {
     /// when nothing is queued. Blocking; call from a worker thread.
     pub fn run_next(&self) -> Option<u64> {
         let _guard = self.runner.lock().unwrap();
-        let (id, url, options, attempts) = {
+        let (id, url, options) = {
             let mut st = self.store.lock().unwrap();
             let j = st.jobs.iter_mut().find(|j| j.state == State::Queued && j.kind != Kind::Import)?;
             j.state = State::Running;
-            j.attempts += 1;
             j.error = None;
             j.updated = now();
-            (j.id, j.url.clone(), j.options.clone(), j.attempts)
+            (j.id, j.url.clone(), j.options.clone())
         };
         self.save();
         let flag = Arc::new(AtomicBool::new(false));
@@ -184,13 +183,19 @@ impl Engine {
                 }
             }
             Err(DlError::Failed(e)) => {
-                let retry = !permanent(&e) && attempts < MAX_ATTEMPTS;
-                self.update(id, |j| {
-                    if j.state == State::Running {
-                        j.state = if retry { State::Queued } else { State::Failed };
-                    }
-                    j.error = Some(e);
-                });
+                // Count failures, not starts: a restart after process death must not use up retries.
+                let permanent = permanent(&e);
+                let (retry, attempts) = self
+                    .update(id, |j| {
+                        j.attempts += 1;
+                        let retry = !permanent && j.attempts < MAX_ATTEMPTS;
+                        if j.state == State::Running {
+                            j.state = if retry { State::Queued } else { State::Failed };
+                        }
+                        j.error = Some(e);
+                        (retry, j.attempts)
+                    })
+                    .unwrap_or((false, 0));
                 if retry {
                     std::thread::sleep(Duration::from_secs(2u64.pow(attempts)));
                 }
