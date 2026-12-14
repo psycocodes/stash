@@ -1,0 +1,379 @@
+//! The queue runner shared by every platform.
+
+use crate::command::{self, Command};
+use crate::download::{self, Error as DlError};
+use crate::extract;
+use crate::http::Http;
+use crate::jobs::{Job, Kind, Output, Part, Role, State, Store, now, sanitize};
+use crate::model::{Extracted, Options};
+use crate::select::{self, Caps};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const MAX_ATTEMPTS: u32 = 3;
+
+pub struct Engine {
+    dir: PathBuf,
+    http: Http,
+    caps: Caps,
+    store: Mutex<Store>,
+    cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    /// Serialises `run_next` so one job runs at a time.
+    runner: Mutex<()>,
+}
+
+fn permanent(e: &str) -> bool {
+    ["Unsupported", "YouTube says", "No ", "This X post", "X returned", "Not a valid", "Encrypted", "The server answered"]
+        .iter()
+        .any(|p| e.starts_with(p))
+}
+
+impl Engine {
+    pub fn open(dir: &Path, caps: Caps) -> Result<Engine, String> {
+        std::fs::create_dir_all(dir.join("work")).map_err(|e| format!("cannot create data folder: {e}"))?;
+        let store = Store::load(dir)?;
+        let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), runner: Mutex::new(()) };
+        e.save();
+        Ok(e)
+    }
+
+    fn save(&self) {
+        let st = self.store.lock().unwrap();
+        if let Err(e) = st.save(&self.dir) {
+            eprintln!("download-engine: {e}");
+        }
+    }
+
+    fn update<R>(&self, id: u64, f: impl FnOnce(&mut Job) -> R) -> Option<R> {
+        let r = {
+            let mut st = self.store.lock().unwrap();
+            st.get(id).map(|j| {
+                j.updated = now();
+                f(j)
+            })
+        };
+        self.save();
+        r
+    }
+
+    fn work_dir(&self, id: u64) -> PathBuf {
+        self.dir.join("work").join(id.to_string())
+    }
+
+    pub fn prefs(&self) -> Options {
+        self.store.lock().unwrap().prefs.clone()
+    }
+
+    pub fn set_prefs(&self, o: Options) -> Result<(), String> {
+        o.validate()?;
+        self.store.lock().unwrap().prefs = o;
+        self.save();
+        Ok(())
+    }
+
+    /// Parse without touching the network, for the confirmation UI.
+    pub fn preview(&self, text: &str, base: &Options) -> Result<Command, String> {
+        command::parse(text, base)
+    }
+
+    /// Queue every link in `text`. Options come from `base` plus any words in the text.
+    pub fn submit(&self, text: &str, base: &Options) -> Result<Vec<Job>, String> {
+        let cmd = command::parse(text, base)?;
+        if cmd.urls.is_empty() {
+            return Err("No link found in the text".into());
+        }
+        let mut out = Vec::new();
+        {
+            let mut st = self.store.lock().unwrap();
+            for u in cmd.urls {
+                let j = st.add(Kind::Download, u.clone(), cmd.options.clone());
+                j.site = extract::site_for(&u).map(str::to_string);
+                out.push(j.clone());
+            }
+        }
+        self.save();
+        Ok(out)
+    }
+
+    pub fn jobs(&self) -> Vec<Job> {
+        self.store.lock().unwrap().jobs.clone()
+    }
+
+    pub fn has_work(&self) -> bool {
+        self.store.lock().unwrap().jobs.iter().any(|j| matches!(j.state, State::Queued | State::Running))
+    }
+
+    /// pause | resume | cancel | retry | remove
+    pub fn control(&self, id: u64, action: &str) -> Result<(), String> {
+        let flag = self.cancels.lock().unwrap().get(&id).cloned();
+        let running = flag.is_some();
+        let mut st = self.store.lock().unwrap();
+        let children: Vec<u64> = st.jobs.iter().filter(|j| j.parent == Some(id)).map(|j| j.id).collect();
+        let j = st.get(id).ok_or("No such job")?;
+        if j.kind == Kind::Playlist {
+            // A playlist entry is a group: act on its items.
+            if action == "remove" {
+                st.jobs.retain(|x| x.id != id);
+            }
+            drop(st);
+            for c in children {
+                let _ = self.control(c, action);
+            }
+            self.save();
+            return Ok(());
+        }
+        let mut wipe = false;
+        match action {
+            "pause" if matches!(j.state, State::Queued | State::Running) => j.state = State::Paused,
+            "resume" | "retry" if matches!(j.state, State::Paused | State::Failed | State::Canceled) => {
+                j.state = State::Queued;
+                j.error = None;
+                j.attempts = 0;
+            }
+            "cancel" if !matches!(j.state, State::Done) => {
+                j.state = State::Canceled;
+                wipe = !running;
+            }
+            "remove" if !running => {
+                st.jobs.retain(|x| x.id != id);
+                wipe = true;
+            }
+            "remove" => return Err("Pause or cancel the download before removing it".into()),
+            _ => return Err(format!("Cannot {action} a job that is {:?}", j.state).to_lowercase()),
+        }
+        drop(st);
+        if let Some(f) = flag {
+            if matches!(action, "pause" | "cancel") {
+                f.store(true, Ordering::Relaxed);
+            }
+        }
+        if wipe {
+            let _ = std::fs::remove_dir_all(self.work_dir(id));
+        }
+        self.save();
+        Ok(())
+    }
+
+    /// Run the oldest queued job to completion (or pause/failure). Returns its ID, or `None`
+    /// when nothing is queued. Blocking; call from a worker thread.
+    pub fn run_next(&self) -> Option<u64> {
+        let _guard = self.runner.lock().unwrap();
+        let (id, url, options, attempts) = {
+            let mut st = self.store.lock().unwrap();
+            let j = st.jobs.iter_mut().find(|j| j.state == State::Queued && j.kind != Kind::Import)?;
+            j.state = State::Running;
+            j.attempts += 1;
+            j.error = None;
+            j.updated = now();
+            (j.id, j.url.clone(), j.options.clone(), j.attempts)
+        };
+        self.save();
+        let flag = Arc::new(AtomicBool::new(false));
+        self.cancels.lock().unwrap().insert(id, flag.clone());
+        let res = self.process(id, &url, &options, &flag);
+        self.cancels.lock().unwrap().remove(&id);
+        match res {
+            Ok(()) => {}
+            Err(DlError::Canceled) => {
+                // State was set by control(); clean up a cancelled job's files.
+                if self.update(id, |j| j.state) == Some(State::Canceled) {
+                    let _ = std::fs::remove_dir_all(self.work_dir(id));
+                }
+            }
+            Err(DlError::Failed(e)) => {
+                let retry = !permanent(&e) && attempts < MAX_ATTEMPTS;
+                self.update(id, |j| {
+                    if j.state == State::Running {
+                        j.state = if retry { State::Queued } else { State::Failed };
+                    }
+                    j.error = Some(e);
+                });
+                if retry {
+                    std::thread::sleep(Duration::from_secs(2u64.pow(attempts)));
+                }
+            }
+        }
+        Some(id)
+    }
+
+    fn process(&self, id: u64, url: &str, options: &Options, cancel: &AtomicBool) -> Result<(), DlError> {
+        let extracted = extract::extract(&self.http, url, options)?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(DlError::Canceled);
+        }
+        let media = match extracted {
+            Extracted::Playlist(p) => {
+                let folder = sanitize(&p.title);
+                {
+                    let mut st = self.store.lock().unwrap();
+                    let parent_folder = st.get(id).and_then(|j| j.folder.clone());
+                    for (i, e) in p.entries.iter().enumerate() {
+                        let o = Options { playlist: Some(false), ..options.clone() };
+                        let c = st.add(Kind::Download, e.url.clone(), o);
+                        c.parent = Some(id);
+                        c.index = Some(i as u32 + 1);
+                        c.title = e.title.clone();
+                        c.site = Some(p.extractor.clone());
+                        c.folder = Some(parent_folder.clone().map(|f| format!("{f}/{folder}")).unwrap_or_else(|| folder.clone()));
+                    }
+                    let j = st.get(id).unwrap();
+                    j.kind = Kind::Playlist;
+                    j.title = Some(format!("{} ({} items)", p.title, p.entries.len()));
+                    j.site = Some(p.extractor.clone());
+                    j.state = State::Done;
+                    j.progress = Some(1.0);
+                }
+                self.save();
+                return Ok(());
+            }
+            Extracted::Media(m) => m,
+        };
+        let plan = select::choose(&media, options, &self.caps)?;
+        let ids: Vec<String> = [&plan.single, &plan.video, &plan.audio].iter().filter_map(|f| f.as_ref().map(|f| f.id.clone())).collect();
+        let work = self.work_dir(id);
+        let (index, folder, stale) = self
+            .update(id, |j| {
+                j.title = Some(media.title.clone());
+                j.site = Some(media.extractor.clone());
+                let stale = j.formats != ids;
+                j.formats = ids.clone();
+                (j.index, j.folder.clone(), stale)
+            })
+            .unwrap();
+        if stale {
+            let _ = std::fs::remove_dir_all(&work);
+        }
+        std::fs::create_dir_all(&work)?;
+
+        let total: Option<u64> = [&plan.single, &plan.video, &plan.audio]
+            .iter()
+            .filter_map(|f| f.as_ref())
+            .map(|f| f.filesize)
+            .sum::<Option<u64>>();
+        let mut parts: Vec<Part> = Vec::new();
+        let mut base = 0u64;
+        let mut last = Instant::now();
+        let streams: Vec<(Role, &crate::model::Format)> = [(Role::Media, &plan.single), (Role::Video, &plan.video), (Role::Audio, &plan.audio)]
+            .into_iter()
+            .filter_map(|(r, f)| f.as_ref().map(|f| (r, f)))
+            .collect();
+        for (role, f) in streams {
+            let name = match role {
+                Role::Video => "video",
+                Role::Audio => "audio",
+                _ => "media",
+            };
+            let dest = work.join(format!("{name}.{}", f.ext));
+            let mut progress = |done: u64, t: Option<u64>| {
+                if last.elapsed() < Duration::from_millis(500) {
+                    return;
+                }
+                last = Instant::now();
+                let mut st = self.store.lock().unwrap();
+                if let Some(j) = st.get(id) {
+                    if download::is_hls(f) {
+                        j.progress = t.map(|t| done as f32 / t.max(1) as f32);
+                    } else {
+                        j.bytes = base + done;
+                        j.progress = total.map(|t| (base + done) as f32 / t.max(1) as f32);
+                    }
+                }
+                drop(st);
+                self.save();
+            };
+            if download::is_hls(f) {
+                let out = download::hls(&self.http, f, options.max_height, &dest, cancel, &mut progress)?;
+                let ext = out.ext.clone();
+                if let Some(aext) = out.audio {
+                    let apath = work.join(format!("audio.{aext}"));
+                    std::fs::rename(dest.with_extension("audio"), &apath)?;
+                    parts.push(Part { role: Role::Audio, path: apath.to_string_lossy().into(), ext: aext, lang: None });
+                }
+                let fixed = work.join(format!("{name}.{ext}"));
+                if fixed != dest {
+                    std::fs::rename(&dest, &fixed)?;
+                }
+                let role = if parts.iter().any(|p| p.role == Role::Audio) { Role::Video } else { role };
+                parts.push(Part { role, path: fixed.to_string_lossy().into(), ext, lang: None });
+            } else {
+                base += download::http(&self.http, f, &dest, cancel, &mut progress)?;
+                parts.push(Part { role, path: dest.to_string_lossy().into(), ext: f.ext.clone(), lang: None });
+            }
+        }
+        for s in &plan.subtitles {
+            let dest = work.join(format!("sub.{}.{}", sanitize(&s.lang), s.ext));
+            if dest.exists() || download::small(&self.http, &s.url, &dest).is_ok() {
+                parts.push(Part { role: Role::Subtitle, path: dest.to_string_lossy().into(), ext: s.ext.clone(), lang: Some(s.lang.clone()) });
+            }
+        }
+        let title_stem = match (&media.filename, index) {
+            (Some(n), _) => n.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or_else(|| n.clone()),
+            (None, Some(i)) => format!("{i:02} - {}", media.title),
+            (None, None) => format!("{} [{}]", media.title, media.id),
+        };
+        let ext = plan.ext.clone();
+        self.update(id, |j| {
+            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts });
+            j.state = if j.state == State::Running { State::Downloaded } else { j.state };
+            j.progress = Some(1.0);
+        });
+        Ok(())
+    }
+
+    /// Jobs whose streams are ready for the platform finaliser.
+    pub fn ready(&self) -> Vec<Job> {
+        self.store.lock().unwrap().jobs.iter().filter(|j| j.state == State::Downloaded).cloned().collect()
+    }
+
+    /// Record the result of finalising a job; on success the work folder is removed.
+    pub fn finalized(&self, id: u64, results: Vec<String>, error: Option<String>) {
+        let ok = error.is_none();
+        self.update(id, |j| {
+            j.results = results;
+            j.state = if ok { State::Done } else { State::Failed };
+            j.error = error;
+        });
+        if ok {
+            let _ = std::fs::remove_dir_all(self.work_dir(id));
+        }
+    }
+
+    /// Record a shared file that the platform copied to the output folder.
+    pub fn record_import(&self, title: &str, results: Vec<String>, error: Option<String>) -> Job {
+        let j = {
+            let mut st = self.store.lock().unwrap();
+            let j = st.add(Kind::Import, String::new(), Options::default());
+            j.title = Some(title.to_string());
+            j.state = if error.is_none() { State::Done } else { State::Failed };
+            j.error = error;
+            j.results = results;
+            j.progress = Some(1.0);
+            j.clone()
+        };
+        self.save();
+        j
+    }
+
+    /// Drop finished, failed and cancelled entries from the history list.
+    pub fn clear_finished(&self) {
+        let mut st = self.store.lock().unwrap();
+        st.jobs.retain(|j| !matches!(j.state, State::Done | State::Canceled | State::Failed));
+        drop(st);
+        self.save();
+    }
+
+    /// Desktop finaliser: merge/remux with ffmpeg when available and move results into `out_dir`.
+    pub fn finalize_local(&self, id: u64, out_dir: &Path, ffmpeg: Option<&Path>) -> Result<Vec<String>, String> {
+        let job = self.jobs().into_iter().find(|j| j.id == id).ok_or("No such job")?;
+        let out = job.output.ok_or("Job has no downloaded output")?;
+        let res = crate::finalize::local(&out, out_dir, ffmpeg);
+        match &res {
+            Ok(r) => self.finalized(id, r.clone(), None),
+            Err(e) => self.finalized(id, vec![], Some(e.clone())),
+        }
+        res
+    }
+}

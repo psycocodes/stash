@@ -1,0 +1,13 @@
+[package]
+name = "download-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "download"
+path = "src/main.rs"
+
+[dependencies]
+download-engine = { path = "../engine" }
+serde_json.workspace = true

@@ -1,0 +1,364 @@
+//! YouTube and YouTube Music: single videos, Shorts, playlists and existing caption tracks.
+//!
+//! Independent implementation. yt-dlp's `extractor/youtube` (Unlicense) was read as a reference
+//! for InnerTube client parameters only. Verified live on 2026-12-15: the JS-less `VISIONOS`
+//! client returns direct, unthrottled stream URLs when given watch-page visitor data.
+//! Limits: no JS challenge solver, so clients that need one are not used; "made for kids"
+//! videos are not served to `VISIONOS`; age-restricted and members-only videos need sign-in,
+//! which v1 does not offer.
+
+use crate::http::{BROWSER_UA, Http};
+use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, Subtitle};
+use regex::Regex;
+use serde_json::{Value, json};
+
+pub const NAME: &str = "youtube";
+
+pub fn matches(host: &str) -> bool {
+    let h = host.trim_start_matches("www.").trim_start_matches("m.").trim_start_matches("music.");
+    h == "youtube.com" || h == "youtu.be" || h == "youtube-nocookie.com"
+}
+
+struct Client {
+    name: &'static str,
+    number: &'static str,
+    version: &'static str,
+    ua: &'static str,
+    extra: fn() -> Value,
+}
+
+/// Clients tried in order. Values are volatile; see docs/COMPATIBILITY.md.
+const CLIENTS: &[Client] = &[
+    Client {
+        name: "VISIONOS",
+        number: "101",
+        version: "1.02",
+        ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        extra: || json!({"deviceMake": "Apple", "deviceModel": "RealityDevice17,1", "osName": "visionOS", "osVersion": "26.5.23O471"}),
+    },
+    Client {
+        name: "IOS_PRODUCER",
+        number: "92",
+        version: "0.147.945",
+        ua: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        extra: || json!({"deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"}),
+    },
+];
+
+const WEB_VERSION: &str = "2.20260708.00.00";
+
+pub fn video_id(u: &url::Url) -> Option<String> {
+    let id_re = Regex::new(r"^[A-Za-z0-9_-]{11}$").unwrap();
+    let host = u.host_str().unwrap_or("");
+    let cand = if host.ends_with("youtu.be") {
+        u.path_segments().and_then(|mut s| s.next()).map(str::to_string)
+    } else if let Some(v) = u.query_pairs().find(|(k, _)| k == "v") {
+        Some(v.1.to_string())
+    } else {
+        let segs: Vec<&str> = u.path_segments().map(|s| s.collect()).unwrap_or_default();
+        match segs.as_slice() {
+            ["shorts" | "live" | "embed" | "v" | "e", id, ..] => Some(id.to_string()),
+            _ => None,
+        }
+    };
+    cand.filter(|c| id_re.is_match(c))
+}
+
+pub fn playlist_id(u: &url::Url) -> Option<String> {
+    u.query_pairs()
+        .find(|(k, _)| k == "list")
+        .map(|(_, v)| v.to_string())
+        .filter(|v| Regex::new(r"^[A-Za-z0-9_-]{10,}$").unwrap().is_match(v))
+}
+
+pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
+    let u = url::Url::parse(url).map_err(|e| e.to_string())?;
+    let vid = video_id(&u);
+    let list = playlist_id(&u);
+    let want_list = match (opts.playlist, &vid) {
+        (Some(p), Some(_)) => p,
+        (_, None) => true,
+        (None, Some(_)) => false,
+    };
+    match (want_list, list, vid) {
+        (true, Some(list), _) => playlist(http, &list),
+        (_, _, Some(vid)) => video(http, &vid).map(Extracted::Media),
+        _ => Err("Unsupported YouTube link: no video or playlist ID found (channels are not supported yet)".into()),
+    }
+}
+
+fn visitor_data(http: &Http, vid: &str) -> Result<(String, Value), String> {
+    let page = http.get(
+        &format!("https://www.youtube.com/watch?v={vid}&hl=en&bpctr=9999999999&has_verified=1"),
+        &[("Cookie", "SOCS=CAI; PREF=hl=en"), ("Accept-Language", "en"), ("User-Agent", BROWSER_UA)],
+    )?;
+    let vd = Regex::new(r#""VISITOR_DATA":"([^"]+)""#)
+        .unwrap()
+        .captures(&page.body)
+        .map(|c| c[1].to_string())
+        .ok_or("YouTube watch page did not include visitor data (consent or bot check page?)")?;
+    let initial = Regex::new(r"ytInitialPlayerResponse\s*=\s*(\{.+?\})\s*;\s*(?:var\s|</script>)")
+        .unwrap()
+        .captures(&page.body)
+        .and_then(|c| serde_json::from_str(&c[1]).ok())
+        .unwrap_or(Value::Null);
+    Ok((vd, initial))
+}
+
+fn player(http: &Http, c: &Client, vid: &str, vd: &str) -> Result<Value, String> {
+    let mut client = (c.extra)();
+    let m = client.as_object_mut().unwrap();
+    m.insert("clientName".into(), c.name.into());
+    m.insert("clientVersion".into(), c.version.into());
+    m.insert("userAgent".into(), c.ua.into());
+    m.insert("hl".into(), "en".into());
+    m.insert("visitorData".into(), vd.into());
+    let body = json!({"context": {"client": client}, "videoId": vid, "contentCheckOk": true, "racyCheckOk": true});
+    http.post_json(
+        "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+        &[
+            ("User-Agent", c.ua),
+            ("X-YouTube-Client-Name", c.number),
+            ("X-YouTube-Client-Version", c.version),
+            ("X-Goog-Visitor-Id", vd),
+            ("Origin", "https://www.youtube.com"),
+        ],
+        &body,
+    )
+}
+
+fn video(http: &Http, vid: &str) -> Result<Media, String> {
+    let (vd, initial) = visitor_data(http, vid)?;
+    let mut last_reason = String::from("no client returned streams");
+    for c in CLIENTS {
+        let pr = match player(http, c, vid, &vd) {
+            Ok(v) => v,
+            Err(e) => {
+                last_reason = e;
+                continue;
+            }
+        };
+        let status = pr.pointer("/playabilityStatus/status").and_then(Value::as_str).unwrap_or("");
+        if status != "OK" {
+            let reason = pr.pointer("/playabilityStatus/reason").and_then(Value::as_str).unwrap_or(status);
+            last_reason = format!("YouTube says: {reason}");
+            continue;
+        }
+        let formats = parse_formats(&pr, c.ua);
+        if formats.is_empty() {
+            last_reason = format!("{} client returned no direct stream URLs", c.name);
+            continue;
+        }
+        let details = pr.get("videoDetails").unwrap_or(&initial["videoDetails"]);
+        let mut subtitles = parse_captions(&pr);
+        if subtitles.is_empty() {
+            subtitles = parse_captions(&initial);
+        }
+        return Ok(Media {
+            id: vid.to_string(),
+            title: details["title"].as_str().unwrap_or(vid).to_string(),
+            uploader: details["author"].as_str().map(str::to_string),
+            duration: details["lengthSeconds"].as_str().and_then(|s| s.parse().ok()),
+            extractor: NAME.into(),
+            webpage_url: format!("https://www.youtube.com/watch?v={vid}"),
+            thumbnail: Some(format!("https://i.ytimg.com/vi/{vid}/hqdefault.jpg")),
+            formats,
+            subtitles,
+            filename: None,
+        });
+    }
+    Err(last_reason)
+}
+
+fn parse_codecs(mime: &str) -> (String, String, Vec<String>) {
+    // video/mp4; codecs="avc1.64002A, mp4a.40.2"
+    let (kind, rest) = mime.split_once('/').unwrap_or((mime, ""));
+    let container = rest.split(';').next().unwrap_or("").trim().to_string();
+    let codecs = mime
+        .split("codecs=")
+        .nth(1)
+        .map(|c| c.trim_matches('"').split(',').map(|s| s.trim().to_string()).collect())
+        .unwrap_or_default();
+    (kind.to_string(), container, codecs)
+}
+
+fn parse_formats(pr: &Value, ua: &str) -> Vec<Format> {
+    let mut out = Vec::new();
+    let sd = &pr["streamingData"];
+    let all = sd["formats"].as_array().into_iter().flatten().chain(sd["adaptiveFormats"].as_array().into_iter().flatten());
+    for f in all {
+        let Some(url) = f["url"].as_str() else { continue }; // ciphered: needs a JS solver
+        if f.get("drmFamilies").is_some() {
+            continue; // never touch DRM-protected streams
+        }
+        let mime = f["mimeType"].as_str().unwrap_or("");
+        let (kind, container, codecs) = parse_codecs(mime);
+        let (mut vcodec, mut acodec) = (None, None);
+        for c in &codecs {
+            if c.starts_with("mp4a") || c.starts_with("opus") || c.starts_with("vorbis") || c.starts_with("ec-3") || c.starts_with("ac-3") {
+                acodec = Some(c.clone());
+            } else {
+                vcodec = Some(c.clone());
+            }
+        }
+        if kind == "audio" {
+            vcodec = None;
+        }
+        let ext = match (kind.as_str(), container.as_str()) {
+            ("audio", "mp4") => "m4a",
+            (_, "webm") => "webm",
+            (_, "3gpp") => "3gp",
+            _ => "mp4",
+        };
+        let track = &f["audioTrack"];
+        let is_default_track = track["audioIsDefault"].as_bool().unwrap_or(true);
+        let drc = f["isDrc"].as_bool().unwrap_or(false);
+        let itag = f["itag"].as_u64().unwrap_or(0);
+        out.push(Format {
+            id: format!("{itag}{}{}", if drc { "-drc" } else { "" }, track["id"].as_str().map(|t| format!("-{t}")).unwrap_or_default()),
+            url: url.to_string(),
+            protocol: Protocol::Https,
+            ext: ext.into(),
+            vcodec,
+            acodec,
+            height: f["height"].as_u64().map(|h| h as u32).filter(|_| kind == "video"),
+            fps: f["fps"].as_u64().map(|v| v as u32),
+            bitrate: f["bitrate"].as_u64().or(f["averageBitrate"].as_u64()),
+            filesize: f["contentLength"].as_str().and_then(|s| s.parse().ok()),
+            language: track["id"].as_str().map(|s| s.split('.').next().unwrap_or(s).to_string()),
+            preferred: is_default_track && !drc,
+            headers: vec![("User-Agent".into(), ua.into())],
+        });
+    }
+    out
+}
+
+fn text_of(v: &Value) -> Option<String> {
+    v["simpleText"].as_str().map(str::to_string).or_else(|| {
+        v["runs"].as_array().map(|r| r.iter().filter_map(|x| x["text"].as_str()).collect::<String>())
+    })
+}
+
+fn parse_captions(pr: &Value) -> Vec<Subtitle> {
+    let tracks = pr.pointer("/captions/playerCaptionsTracklistRenderer/captionTracks").and_then(Value::as_array);
+    let mut out = Vec::new();
+    for t in tracks.into_iter().flatten() {
+        let Some(base) = t["baseUrl"].as_str() else { continue };
+        let Ok(mut u) = url::Url::parse(base).or_else(|_| url::Url::parse(&format!("https://www.youtube.com{base}"))) else { continue };
+        let pairs: Vec<(String, String)> = u.query_pairs().filter(|(k, _)| k != "fmt").map(|(k, v)| (k.into(), v.into())).collect();
+        u.query_pairs_mut().clear().extend_pairs(pairs).append_pair("fmt", "vtt");
+        let lang = t["languageCode"].as_str().unwrap_or("und").to_string();
+        out.push(Subtitle {
+            name: text_of(&t["name"]).unwrap_or_else(|| lang.clone()),
+            lang,
+            url: u.to_string(),
+            ext: "vtt".into(),
+            auto: t["kind"].as_str() == Some("asr"),
+        });
+    }
+    out
+}
+
+fn browse(http: &Http, body: Value) -> Result<Value, String> {
+    let mut body = body;
+    body["context"] = json!({"client": {"clientName": "WEB", "clientVersion": WEB_VERSION, "hl": "en"}});
+    http.post_json(
+        "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false",
+        &[("X-YouTube-Client-Name", "1"), ("X-YouTube-Client-Version", WEB_VERSION), ("Origin", "https://www.youtube.com")],
+        &body,
+    )
+}
+
+/// Collect (video id, title) pairs and continuation tokens from any browse response shape.
+fn walk(v: &Value, items: &mut Vec<(String, Option<String>)>, tokens: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(l) = m.get("lockupViewModel") {
+                if l["contentType"].as_str() == Some("LOCKUP_CONTENT_TYPE_VIDEO") {
+                    if let Some(id) = l["contentId"].as_str() {
+                        let title = l.pointer("/metadata/lockupMetadataViewModel/title/content").and_then(Value::as_str);
+                        items.push((id.to_string(), title.map(str::to_string)));
+                    }
+                }
+            }
+            if let Some(r) = m.get("playlistVideoRenderer") {
+                if let Some(id) = r["videoId"].as_str() {
+                    items.push((id.to_string(), text_of(&r["title"])));
+                }
+            }
+            if let Some(t) = m.get("continuationCommand").and_then(|c| c["token"].as_str()) {
+                tokens.push(t.to_string());
+            }
+            for (k, x) in m {
+                if k != "lockupViewModel" && k != "playlistVideoRenderer" {
+                    walk(x, items, tokens);
+                }
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| walk(x, items, tokens)),
+        _ => {}
+    }
+}
+
+fn playlist(http: &Http, list: &str) -> Result<Extracted, String> {
+    let first = browse(http, json!({"browseId": format!("VL{list}")}))?;
+    let title = first
+        .pointer("/metadata/playlistMetadataRenderer/title")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("Playlist {list}"));
+    let mut entries: Vec<PlaylistEntry> = Vec::new();
+    let mut seen_tokens: Vec<String> = Vec::new();
+    let mut page = first;
+    for _ in 0..200 {
+        let (mut items, mut tokens) = (Vec::new(), Vec::new());
+        walk(&page, &mut items, &mut tokens);
+        let before = entries.len();
+        for (id, t) in items {
+            let url = format!("https://www.youtube.com/watch?v={id}");
+            if !entries.iter().any(|e| e.url == url) {
+                entries.push(PlaylistEntry { url, title: t });
+            }
+        }
+        let next = tokens.into_iter().find(|t| !seen_tokens.contains(t));
+        match next {
+            Some(t) if entries.len() > before => {
+                seen_tokens.push(t.clone());
+                page = browse(http, json!({"continuation": t}))?;
+            }
+            _ => break,
+        }
+    }
+    if entries.is_empty() {
+        return Err("YouTube playlist is empty, private or unavailable".into());
+    }
+    Ok(Extracted::Playlist(Playlist { id: list.into(), title, extractor: NAME.into(), entries }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn u(s: &str) -> url::Url {
+        url::Url::parse(s).unwrap()
+    }
+
+    #[test]
+    fn ids() {
+        assert_eq!(video_id(&u("https://youtu.be/jNQXAC9IVRw?si=abc")).as_deref(), Some("jNQXAC9IVRw"));
+        assert_eq!(video_id(&u("https://www.youtube.com/shorts/jNQXAC9IVRw")).as_deref(), Some("jNQXAC9IVRw"));
+        assert_eq!(video_id(&u("https://music.youtube.com/watch?v=jNQXAC9IVRw&list=PLx")).as_deref(), Some("jNQXAC9IVRw"));
+        assert_eq!(video_id(&u("https://www.youtube.com/playlist?list=PLzCxunOM5WFI6sgbAppnSgLQxxNg_d10L")), None);
+        assert_eq!(
+            playlist_id(&u("https://www.youtube.com/playlist?list=PLzCxunOM5WFI6sgbAppnSgLQxxNg_d10L")).as_deref(),
+            Some("PLzCxunOM5WFI6sgbAppnSgLQxxNg_d10L")
+        );
+    }
+
+    #[test]
+    fn codecs() {
+        let (k, c, cs) = parse_codecs("video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"");
+        assert_eq!((k.as_str(), c.as_str()), ("video", "mp4"));
+        assert_eq!(cs, vec!["avc1.42001E", "mp4a.40.2"]);
+    }
+}

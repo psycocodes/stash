@@ -1,0 +1,139 @@
+//! JNI bridge for `dev.download.app.Core`. Every call takes and returns JSON strings, so the
+//! Kotlin side never mirrors engine types. Errors come back as `{"error": "..."}`.
+
+use download_engine::{Caps, Engine, Options};
+use jni::JNIEnv;
+use jni::objects::{JClass, JString};
+use jni::sys::{jlong, jstring};
+use serde_json::{Value, json};
+use std::sync::OnceLock;
+
+static ENGINE: OnceLock<Engine> = OnceLock::new();
+
+fn engine() -> Result<&'static Engine, String> {
+    ENGINE.get().ok_or_else(|| "engine not initialised".to_string())
+}
+
+fn arg(env: &mut JNIEnv, s: &JString) -> String {
+    env.get_string(s).map(Into::into).unwrap_or_default()
+}
+
+fn respond(env: &mut JNIEnv, f: impl FnOnce() -> Result<Value, String> + std::panic::UnwindSafe) -> jstring {
+    let v = match std::panic::catch_unwind(f) {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => json!({ "error": e }),
+        Err(_) => json!({ "error": "internal error in download engine" }),
+    };
+    env.new_string(v.to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+fn options(s: &str) -> Result<Options, String> {
+    if s.trim().is_empty() {
+        return engine().map(|e| e.prefs());
+    }
+    let o: Options = serde_json::from_str(s).map_err(|e| format!("bad options: {e}"))?;
+    o.validate()?;
+    Ok(o)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_init(mut env: JNIEnv, _: JClass, dir: JString, caps: JString) -> jstring {
+    let (dir, caps) = (arg(&mut env, &dir), arg(&mut env, &caps));
+    respond(&mut env, move || {
+        if ENGINE.get().is_none() {
+            let caps: Caps = serde_json::from_str(&caps).map_err(|e| format!("bad caps: {e}"))?;
+            let e = Engine::open(std::path::Path::new(&dir), caps)?;
+            let _ = ENGINE.set(e);
+        }
+        Ok(json!({ "version": download_engine::VERSION }))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_preview(mut env: JNIEnv, _: JClass, text: JString, opts: JString) -> jstring {
+    let (text, opts) = (arg(&mut env, &text), arg(&mut env, &opts));
+    respond(&mut env, move || {
+        let c = engine()?.preview(&text, &options(&opts)?)?;
+        let sites: Vec<_> = c.urls.iter().map(|u| download_engine::extract::site_for(u)).collect();
+        Ok(json!({ "command": c, "sites": sites }))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_submit(mut env: JNIEnv, _: JClass, text: JString, opts: JString) -> jstring {
+    let (text, opts) = (arg(&mut env, &text), arg(&mut env, &opts));
+    respond(&mut env, move || Ok(json!({ "jobs": engine()?.submit(&text, &options(&opts)?)? })))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_jobs(mut env: JNIEnv, _: JClass) -> jstring {
+    respond(&mut env, || Ok(json!({ "jobs": engine()?.jobs(), "prefs": engine()?.prefs() })))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_setPrefs(mut env: JNIEnv, _: JClass, opts: JString) -> jstring {
+    let opts = arg(&mut env, &opts);
+    respond(&mut env, move || {
+        engine()?.set_prefs(options(&opts)?)?;
+        Ok(json!({}))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_control(mut env: JNIEnv, _: JClass, id: jlong, action: JString) -> jstring {
+    let action = arg(&mut env, &action);
+    respond(&mut env, move || {
+        engine()?.control(id as u64, &action)?;
+        Ok(json!({}))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_runNext(mut env: JNIEnv, _: JClass) -> jstring {
+    respond(&mut env, || Ok(json!({ "ran": engine()?.run_next() })))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_ready(mut env: JNIEnv, _: JClass) -> jstring {
+    respond(&mut env, || Ok(json!({ "jobs": engine()?.ready() })))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_finalized(mut env: JNIEnv, _: JClass, id: jlong, result: JString) -> jstring {
+    let result = arg(&mut env, &result);
+    respond(&mut env, move || {
+        let v: Value = serde_json::from_str(&result).map_err(|e| e.to_string())?;
+        let files = v["files"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        engine()?.finalized(id as u64, files, v["error"].as_str().map(str::to_string));
+        Ok(json!({}))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_recordImport(mut env: JNIEnv, _: JClass, result: JString) -> jstring {
+    let result = arg(&mut env, &result);
+    respond(&mut env, move || {
+        let v: Value = serde_json::from_str(&result).map_err(|e| e.to_string())?;
+        let files = v["files"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let j = engine()?.record_import(v["title"].as_str().unwrap_or("Shared file"), files, v["error"].as_str().map(str::to_string));
+        Ok(json!({ "job": j }))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_clearFinished(mut env: JNIEnv, _: JClass) -> jstring {
+    respond(&mut env, || {
+        engine()?.clear_finished();
+        Ok(json!({}))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_hasWork(mut env: JNIEnv, _: JClass) -> jstring {
+    respond(&mut env, || Ok(json!({ "work": engine()?.has_work() })))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_sites(mut env: JNIEnv, _: JClass) -> jstring {
+    respond(&mut env, || Ok(json!(download_engine::extract::SITES.iter().map(|(s, d)| json!({"site": s, "status": d})).collect::<Vec<_>>())))
+}

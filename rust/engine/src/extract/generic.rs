@@ -1,0 +1,223 @@
+//! Generic discovery for links no site extractor claims: direct files, HLS playlists, and pages
+//! that declare media in Open Graph / Twitter Card / JSON-LD metadata or `<video>` tags.
+//! This does not replace site extractors; pages that build players in JavaScript are reported as
+//! unsupported rather than guessed at.
+
+use crate::hls;
+use crate::http::Http;
+use crate::model::{Extracted, Format, Media, Options, Protocol};
+use regex::Regex;
+use std::io::Read;
+
+pub const NAME: &str = "generic";
+
+const HTML_LIMIT: u64 = 8 * 1024 * 1024;
+
+fn ext_from_mime(ct: &str) -> Option<&'static str> {
+    let ct = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    Some(match ct.as_str() {
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        "video/x-matroska" => "mkv",
+        "video/quicktime" => "mov",
+        "video/mp2t" => "ts",
+        "audio/mpeg" => "mp3",
+        "audio/mp4" | "audio/x-m4a" => "m4a",
+        "audio/ogg" | "audio/opus" => "ogg",
+        "audio/webm" => "weba",
+        "audio/flac" | "audio/x-flac" => "flac",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "application/pdf" => "pdf",
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "text/plain" => "txt",
+        "text/markdown" => "md",
+        "application/zip" => "zip",
+        "application/json" => "json",
+        _ => return None,
+    })
+}
+
+fn ext_from_path(url: &str) -> Option<String> {
+    let path = url::Url::parse(url).ok()?.path().to_string();
+    let name = path.rsplit('/').next()?;
+    let (_, ext) = name.rsplit_once('.')?;
+    (ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric())).then(|| ext.to_ascii_lowercase())
+}
+
+fn filename_from(url: &str, disposition: Option<&str>) -> Option<String> {
+    if let Some(d) = disposition {
+        let re = Regex::new(r#"(?i)filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?"#).unwrap();
+        if let Some(c) = re.captures(d) {
+            let raw = c.get(1).or(c.get(2)).unwrap().as_str();
+            let decoded = url::form_urlencoded::parse(format!("x={raw}").as_bytes()).next().map(|(_, v)| v.to_string());
+            return decoded.filter(|s| !s.is_empty());
+        }
+    }
+    let u = url::Url::parse(url).ok()?;
+    let last = u.path_segments()?.next_back()?.to_string();
+    let decoded = url::form_urlencoded::parse(format!("x={last}").as_bytes()).next().map(|(_, v)| v.to_string())?;
+    (!decoded.is_empty()).then_some(decoded)
+}
+
+fn media_kind(ext: &str) -> (Option<String>, Option<String>) {
+    match ext {
+        "mp4" | "webm" | "mkv" | "mov" | "ts" | "m4v" | "3gp" | "m3u8" => (Some("unknown".into()), Some("unknown".into())),
+        "mp3" | "m4a" | "ogg" | "opus" | "weba" | "flac" | "wav" | "aac" => (None, Some("unknown".into())),
+        _ => (None, None),
+    }
+}
+
+fn format(id: &str, url: &str, ext: &str, protocol: Protocol) -> Format {
+    let (vcodec, acodec) = media_kind(ext);
+    Format {
+        id: id.into(),
+        url: url.into(),
+        protocol,
+        ext: ext.into(),
+        vcodec,
+        acodec,
+        height: None,
+        fps: None,
+        bitrate: None,
+        filesize: None,
+        language: None,
+        preferred: true,
+        headers: vec![],
+    }
+}
+
+fn meta(html: &str, key: &str) -> Option<String> {
+    let k = regex::escape(key);
+    let a = Regex::new(&format!(r#"(?is)<meta[^>]+(?:property|name)\s*=\s*["']{k}["'][^>]*content\s*=\s*["']([^"']+)"#)).unwrap();
+    let b = Regex::new(&format!(r#"(?is)<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]*(?:property|name)\s*=\s*["']{k}["']"#)).unwrap();
+    a.captures(html).or_else(|| b.captures(html)).map(|c| html_unescape(&c[1]))
+}
+
+fn html_unescape(s: &str) -> String {
+    s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+}
+
+/// Media URLs declared by the page, in priority order.
+pub fn discover(html: &str, base: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |u: String| {
+        let u = hls::resolve(base, &html_unescape(&u));
+        if u.starts_with("http") && !out.contains(&u) {
+            out.push(u);
+        }
+    };
+    for k in ["og:video:secure_url", "og:video:url", "og:video", "twitter:player:stream", "og:audio:secure_url", "og:audio"] {
+        if let Some(v) = meta(html, k) {
+            push(v);
+        }
+    }
+    for re in [
+        r#""contentUrl"\s*:\s*"([^"]+)""#,
+        r#"(?is)<(?:video|audio|source)[^>]+src\s*=\s*["']([^"']+)["']"#,
+        r#"["'](https?:[^"'\s]+\.(?:m3u8|mp4|webm|mp3|m4a)(?:\?[^"'\s]*)?)["']"#,
+    ] {
+        for c in Regex::new(re).unwrap().captures_iter(html) {
+            push(c[1].replace("\\/", "/"));
+        }
+    }
+    out
+}
+
+pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extracted, String> {
+    let mut s = http.open(url, &[], None)?;
+    if s.status >= 400 {
+        return Err(format!("The server answered HTTP {} for this link", s.status));
+    }
+    let ct = s.content_type.to_ascii_lowercase();
+    let final_url = s.final_url.clone();
+    let path_ext = ext_from_path(&final_url);
+    if ct.contains("mpegurl") || path_ext.as_deref() == Some("m3u8") {
+        let mut f = format("hls", &final_url, "mp4", Protocol::Hls);
+        f.ext = "mp4".into();
+        return Ok(Extracted::Media(simple_media(url, &final_url, None, vec![f], None)));
+    }
+    if !(ct.contains("text/html") || ct.contains("xhtml")) {
+        // A direct file: keep the server's bytes and name as they are.
+        let name = filename_from(&final_url, s.content_disposition.as_deref());
+        let ext = name
+            .as_deref()
+            .and_then(|n| n.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()))
+            .or(path_ext)
+            .or(ext_from_mime(&ct).map(str::to_string))
+            .unwrap_or_else(|| "bin".into());
+        let mut f = format("direct", &final_url, &ext, Protocol::Https);
+        f.filesize = s.content_length;
+        return Ok(Extracted::Media(simple_media(url, &final_url, name.clone(), vec![f], name)));
+    }
+    let mut buf = Vec::new();
+    s.reader.by_ref().take(HTML_LIMIT).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    let html = String::from_utf8_lossy(&buf).into_owned();
+    let title = meta(&html, "og:title")
+        .or_else(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap().captures(&html).map(|c| html_unescape(c[1].trim())));
+    for cand in discover(&html, &final_url) {
+        // An embed of a site we support natively (a YouTube iframe, for example).
+        if depth < 2 {
+            if let Some(site) = super::site_for(&cand) {
+                if site != NAME {
+                    return super::extract_depth(http, &cand, opts, depth + 1);
+                }
+            }
+        }
+        let ext = ext_from_path(&cand).unwrap_or_else(|| "mp4".into());
+        let (proto, ext) = if ext == "m3u8" { (Protocol::Hls, "mp4".to_string()) } else { (Protocol::Https, ext) };
+        if media_kind(&ext) == (None, None) {
+            continue;
+        }
+        let f = format(if proto == Protocol::Hls { "hls" } else { "direct" }, &cand, &ext, proto);
+        let thumb = meta(&html, "og:image");
+        let mut m = simple_media(url, &final_url, title, vec![f], None);
+        m.thumbnail = thumb;
+        return Ok(Extracted::Media(m));
+    }
+    Err(format!(
+        "Unsupported link: no site extractor for {} and the page declares no downloadable media",
+        crate::http::host_of(&final_url)
+    ))
+}
+
+fn simple_media(url: &str, final_url: &str, title: Option<String>, formats: Vec<Format>, filename: Option<String>) -> Media {
+    let host = crate::http::host_of(final_url);
+    let id = format!("{:x}", fnv(final_url));
+    Media {
+        title: title.unwrap_or_else(|| format!("{host} {id}")),
+        id,
+        uploader: None,
+        duration: None,
+        extractor: NAME.into(),
+        webpage_url: url.into(),
+        thumbnail: None,
+        formats,
+        subtitles: vec![],
+        filename,
+    }
+}
+
+/// Stable short hash for IDs of generic media.
+pub fn fnv(s: &str) -> u32 {
+    s.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_meta_and_tags() {
+        let html = r#"<meta property="og:video" content="https://cdn.example/v.mp4?a=1&amp;b=2"><video src="/media/clip.webm"></video>"#;
+        assert_eq!(discover(html, "https://site.example/page"), vec!["https://cdn.example/v.mp4?a=1&b=2", "https://site.example/media/clip.webm"]);
+    }
+
+    #[test]
+    fn filenames() {
+        assert_eq!(filename_from("https://h/x.pdf", Some("attachment; filename=\"Report 1.pdf\"")).as_deref(), Some("Report 1.pdf"));
+        assert_eq!(filename_from("https://h/dir/My%20File.txt?x=1", None).as_deref(), Some("My File.txt"));
+    }
+}

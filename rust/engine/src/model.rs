@@ -1,0 +1,127 @@
+//! Data shared by extractors, format selection, jobs and the platform bindings.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    #[default]
+    Video,
+    Audio,
+}
+
+/// User-facing download options. Every field is validated by [`Options::validate`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub mode: Mode,
+    /// Upper bound on video height in pixels.
+    pub max_height: Option<u32>,
+    /// Compatibility preset: H.264 + AAC in MP4 (or AAC in M4A for audio).
+    pub compat: bool,
+    /// Save existing subtitle tracks as sidecar files.
+    pub subtitles: bool,
+    /// `Some(true)` expands a playlist link, `Some(false)` keeps only the linked item,
+    /// `None` follows the link's shape.
+    pub playlist: Option<bool>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { mode: Mode::Video, max_height: None, compat: false, subtitles: true, playlist: None }
+    }
+}
+
+impl Options {
+    pub fn validate(&self) -> Result<(), String> {
+        if let Some(h) = self.max_height {
+            if !(144..=4320).contains(&h) {
+                return Err(format!("max height {h} is outside 144–4320"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Protocol {
+    Https,
+    Hls,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Format {
+    pub id: String,
+    pub url: String,
+    pub protocol: Protocol,
+    /// File extension for the stream as served (mp4, m4a, webm, ts, jpg, pdf ...).
+    pub ext: String,
+    pub vcodec: Option<String>,
+    pub acodec: Option<String>,
+    pub height: Option<u32>,
+    pub fps: Option<u32>,
+    /// Bits per second.
+    pub bitrate: Option<u64>,
+    pub filesize: Option<u64>,
+    /// Audio language when the source offers several tracks.
+    pub language: Option<String>,
+    /// False for secondary audio tracks or dynamic-range-compressed variants.
+    pub preferred: bool,
+    pub headers: Vec<(String, String)>,
+}
+
+impl Format {
+    pub fn has_video(&self) -> bool {
+        self.vcodec.is_some()
+    }
+    pub fn has_audio(&self) -> bool {
+        self.acodec.is_some()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Subtitle {
+    pub lang: String,
+    pub name: String,
+    pub url: String,
+    pub ext: String,
+    /// Site-generated (automatic) captions. These already exist on the site; the app never runs speech recognition.
+    pub auto: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Media {
+    pub id: String,
+    pub title: String,
+    pub uploader: Option<String>,
+    pub duration: Option<u64>,
+    pub extractor: String,
+    pub webpage_url: String,
+    pub thumbnail: Option<String>,
+    pub formats: Vec<Format>,
+    pub subtitles: Vec<Subtitle>,
+    /// Name to use for single files that are not media (a direct PDF link, for example).
+    pub filename: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlaylistEntry {
+    pub url: String,
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: String,
+    pub title: String,
+    pub extractor: String,
+    pub entries: Vec<PlaylistEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Extracted {
+    Media(Media),
+    Playlist(Playlist),
+}
