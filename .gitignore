@@ -25,3 +25,7 @@ local.properties
 .DS_Store
 captures/
 *.hprof
+
+# Rust build outputs and generated native libraries
+target/
+app/src/main/jniLibs/

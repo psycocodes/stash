@@ -2,6 +2,8 @@
 
 Research into an on-device media downloader for phones: embedding `yt-dlp` on Android (and what the iOS situation looks like), what can be trimmed from the APK, how YouTube's current challenges affect the runtime, and which small on-device models are realistic to bundle.
 
+> **Architecture superseded (2026-12-15).** The user has since decided against the Python + yt-dlp runtime described below. The app is being built on its own Rust engine, with no yt-dlp or Python runtime. See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the confirmed requirements and [docs/PRODUCTION.md](docs/PRODUCTION.md) for implementation progress. The research below is kept as historical reference.
+
 ## Status
 
 **Research only.** The repository contains the research write-up, its sources, and a placeholder Android app that does nothing yet. No download features are implemented. The findings are a snapshot as of December 2026 and several items are explicitly unverified (see the docs). Reported sizes and benchmark figures are research observations, not measurements of this app.

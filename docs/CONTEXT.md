@@ -15,7 +15,11 @@ The synthesized report is `docs/On device ytdlp mobile architecture.md`; support
 
 The preceding wrap-up checked coverage, not independent correctness of every external claim. Research is a December 2026 snapshot. Recheck time-sensitive upstream behavior, availability, licensing, distribution rules, and benchmark claims when implementation depends on them.
 
-## Proposed architecture
+## Superseded architecture note (2026-12-15)
+
+The user confirmed new requirements in [REQUIREMENTS.md](REQUIREMENTS.md). They replace the embedded CPython + yt-dlp + QuickJS plan below with an independent Rust extraction and download engine, shared across Android, Arch Linux and Windows. That engine has no yt-dlp runtime and no Python. The proposal below is kept as historical research, and its claims have not been re-verified. Implementation progress is tracked in [PRODUCTION.md](PRODUCTION.md).
+
+## Proposed architecture (historical, superseded)
 
 - Android first: embedded CPython + official yt-dlp zipapp + QuickJS. Preserve broad site coverage rather than rewriting every extractor.
 - Minimize base size by using MediaExtractor/MediaMuxer for supported stream combinations. Keep ffmpeg postprocessing optional; transcoding requires an appropriate codec-capable package, not merely a remuxer.
