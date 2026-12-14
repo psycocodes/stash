@@ -37,12 +37,12 @@ object Finalizer {
         val cr = ctx.contentResolver
         val parts = out.getJSONArray("parts").let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.map {
-                Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.optString("lang").ifEmpty { null })
+                Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.str("lang"))
             }
         }
         val stem = out.getString("stem")
         val wanted = out.getString("ext")
-        val dir = Saf.dir(cr, tree, out.optString("folder").ifEmpty { null })
+        val dir = Saf.dir(cr, tree, out.str("folder"))
         val results = mutableListOf<Uri>()
         val video = parts.firstOrNull { it.role == "video" }
         val audio = parts.firstOrNull { it.role == "audio" }

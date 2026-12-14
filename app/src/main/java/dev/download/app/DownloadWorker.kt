@@ -93,7 +93,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         val all = (0 until jobs.length()).map { jobs.getJSONObject(it) }
         val running = all.firstOrNull { it.optString("state") == "running" } ?: return null
         val waiting = all.count { it.optString("state") == "queued" }
-        val title = running.optString("title").ifEmpty { running.optString("url") }
+        val title = running.str("title") ?: running.str("url") ?: "Download"
         val p = if (running.isNull("progress")) null else (running.getDouble("progress") * 100).toInt()
         return (if (waiting > 0) "$title · $waiting waiting" else title) to p
     }

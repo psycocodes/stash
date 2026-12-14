@@ -89,16 +89,15 @@ class MainActivity : Activity() {
         }
         val list = ListView(ctx).apply {
             divider = null
-            adapter = this@MainActivity.adapter
-            setOnItemClickListener { _, _, pos, _ -> actions(this@MainActivity.adapter.getItem(pos)) }
+            setOnItemClickListener { _, _, pos, _ -> actions(this@MainActivity.adapter.getItem(pos - headerViewsCount)) }
         }
         empty = Ui.text(ctx, "meta", "Nothing here yet. Paste a link above, or share a link or file to Download from any app. Files land in the folder you choose.").apply {
             setPadding(0, Ui.dp(ctx, 16), 0, 0)
         }
 
-        val root = LinearLayout(ctx).apply {
+        // The form is the list header, so the whole screen scrolls as one surface.
+        val form = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, 0, pad, 0)
             fun gap(dp: Int) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(ctx, dp) }
             addView(header, gap(8))
             addView(inputBox, gap(12))
@@ -107,8 +106,13 @@ class MainActivity : Activity() {
             addView(download, gap(16))
             addView(queueHeader, gap(24))
             addView(empty)
-            addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
+        list.addHeaderView(form, null, false)
+        list.adapter = adapter
+        list.clipToPadding = false
+        list.setPadding(pad, 0, pad, 0)
+        list.isVerticalScrollBarEnabled = false
+        val root = list
         val frame = FrameLayout(ctx).apply { addView(root) }
         Ui.applyInsets(frame)
         setContentView(frame)
@@ -150,7 +154,7 @@ class MainActivity : Activity() {
             val sites = p.getJSONArray("sites")
             options.playlist.visibility = if ((0 until urls.length()).any { urls.getString(it).contains("list=") }) View.VISIBLE else View.GONE
             if (urls.length() == 0) "No link found yet" else {
-                val parts = mutableListOf(if (urls.length() == 1) siteName(sites.optString(0)) else "${urls.length()} links")
+                val parts = mutableListOf(if (urls.length() == 1) siteName(if (sites.isNull(0)) null else sites.getString(0)) else "${urls.length()} links")
                 val u = cmd.getJSONArray("understood")
                 for (k in 0 until u.length()) parts += u.getString(k)
                 parts.joinToString(" · ")
@@ -202,8 +206,13 @@ class MainActivity : Activity() {
         }
     }
 
+    private var lastJobs = ""
+
     private fun refresh() {
         val jobs = runCatching { Core.ok(Core.jobs()).getJSONArray("jobs") }.getOrNull() ?: return
+        val snapshot = jobs.toString()
+        if (snapshot == lastJobs) return // nothing changed: keep the UI idle
+        lastJobs = snapshot
         adapter.items = (jobs.length() - 1 downTo 0).map { jobs.getJSONObject(it) }
         empty.visibility = if (adapter.items.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()

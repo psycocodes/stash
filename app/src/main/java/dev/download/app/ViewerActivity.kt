@@ -145,8 +145,10 @@ class ViewerActivity : Activity() {
         setBackgroundColor(getColor(R.color.bg))
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+            // The document itself is our inline data; every subresource it asks for is refused.
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) =
-                WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), null)
+                if (request.isForMainFrame) null
+                else WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), java.io.ByteArrayInputStream(ByteArray(0)))
         }
         loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
     }

@@ -64,17 +64,19 @@ class ShareActivity : Activity() {
                 action = Ui.primary(ctx, "Close").apply { setOnClickListener { finish() } }
             } else {
                 val first = urls.getString(0)
-                val site = MainActivity.siteName(preview!!.getJSONArray("sites").optString(0))
+                val site = MainActivity.siteName(preview!!.getJSONArray("sites").let { if (it.isNull(0)) null else it.getString(0) })
                 add(Ui.text(ctx, "body", if (urls.length() == 1) first else "${urls.length()} links").apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE })
                 add(Ui.text(ctx, "meta", site), 2)
-                val prefs = Core.ok(Core.jobs()).getJSONObject("prefs")
-                val opts = OptionsView(ctx, prefs) { o -> runCatching { Core.ok(Core.setPrefs(o.toString())) } }
+                // Chips start from remembered preferences plus any words in the shared text ("as music").
+                val parsed = preview.getJSONObject("command").getJSONObject("options")
+                val opts = OptionsView(ctx, parsed) { o -> runCatching { Core.ok(Core.setPrefs(o.toString())) } }
+                val links = (0 until urls.length()).joinToString(" ") { urls.getString(it) }
                 if ((0 until urls.length()).any { urls.getString(it).contains("list=") }) opts.playlist.visibility = android.view.View.VISIBLE
                 add(opts, 16)
                 add(folder, 8)
                 add(status, 0)
                 action = Ui.primary(ctx, "Download").apply {
-                    setOnClickListener { ensureFolder { queue(text, opts.options()) } }
+                    setOnClickListener { ensureFolder { queue(links, opts.options()) } }
                 }
             }
         }
@@ -174,6 +176,9 @@ class ShareActivity : Activity() {
                         Saf.write(contentResolver, tree, Saf.root(tree), stem, ext, mime, input)
                     }
                     result.put("files", JSONArray().put(out.toString()))
+                } catch (e: SecurityException) {
+                    failed++
+                    result.put("error", "The sharing app did not give access to this file. Share it again from that app.")
                 } catch (e: Exception) {
                     failed++
                     result.put("error", "Could not save: ${e.message}")
