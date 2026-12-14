@@ -4,16 +4,21 @@
 //! rust-anything (record → port → diff) outside this repository. Python-only details that do
 //! not exist in Rust (an `int` versus a `float` result) are noted where they matter.
 
+mod entities;
 pub mod py;
+pub mod pyjson;
+mod text;
+
+pub use text::{clean_html, js_to_json, unescape_html, url_or_none};
 
 use regex::Regex;
 use std::sync::LazyLock;
 
-fn re(p: &str) -> Regex {
+pub(crate) fn re(p: &str) -> Regex {
     Regex::new(p).expect("valid regex")
 }
 
-fn fre(p: &str) -> fancy_regex::Regex {
+pub(crate) fn fre(p: &str) -> fancy_regex::Regex {
     fancy_regex::Regex::new(p).expect("valid regex")
 }
 
