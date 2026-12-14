@@ -31,25 +31,25 @@ This is the durable log for the two five-hour implementation blocks. A scheduled
 2. **Android** (`app/`) uses plain Views, like the existing scaffold. A JNI `cdylib` (`rust/android`) exposes a small JSON-in/JSON-out API. WorkManager runs the queue as foreground work (`dataSync`), which covers process death and reboot without a boot receiver. Rust writes to app-private storage. Kotlin muxes there with `MediaMuxer`, then copies the result into the user's SAF folder.
 3. **Muxing.** Android uses `MediaMuxer`: H.264 + AAC goes to MP4 and VP9 + Opus goes to WebM. The default format selection only picks pairs the muxer can handle. Desktop uses the system `ffmpeg` when it is present. AV1 in MP4 on Android is unverified per API level, so the default selection avoids it.
 4. **YouTube.** Live probe on 2026-12-15:
-   - The JS-less `VISIONOS` InnerTube client returns direct stream URLs. It needs watch-page visitor data and cookies; without them YouTube answers `LOGIN_REQUIRED`.
+   - The JS-less `VISIONOS` InnerTube client returns direct stream URLs. It needs the watch page's visitor data, sent as `X-Goog-Visitor-Id` and in the client context; without it YouTube answers `LOGIN_REQUIRED`. No cookie jar is needed.
    - A 5 MB range downloaded at about 3–4 MB/s.
    - Fallback is `IOS_PRODUCER`, which offers H.264/AAC only.
    - Known limit: visionos cannot play "made for kids" videos.
    - No JS challenge solver is implemented yet.
-5. **Updateable extractor parameters.** Volatile values (client versions, public tokens) live in a versioned parameter set. Extractor code ships with the app. See the compatibility matrix for status.
+5. **Updateable extractor parameters (planned, not built yet).** Volatile values (client versions, public tokens) are meant to live in a versioned parameter set. Extractor code ships with the app. See the compatibility matrix for status.
 
 ## Slice checklist
 
 - [x] 0. Toolchain set up; baseline `:app:assembleDebug` is green.
-- [ ] 1. Durable docs and a superseded-architecture note committed.
-- [ ] 2. Rust engine and host CLI: a single YouTube video.
-- [ ] 3. JNI `.so` packaged in the APK, with the 16 KB alignment checked.
-- [ ] 4. Android paste/share → download → SAF folder.
-- [ ] 5. Queue persistence, pause/resume/cancel/retry, WorkManager recovery.
-- [ ] 6. YouTube playlists, captions, audio-only / music.
-- [ ] 7. X video.
-- [ ] 8. Viewers (HTML, TXT, Markdown, PDF, video, audio).
-- [ ] 9. Natural-language command parser wired into the UI.
+- [x] 1. Durable docs and a superseded-architecture note committed.
+- [x] 2. Rust engine and host CLI: a single YouTube video.
+- [x] 3. JNI `.so` packaged in the APK, with the 16 KB alignment checked.
+- [x] 4. Android paste/share → download → SAF folder.
+- [x] 5. Queue persistence, pause/resume/cancel/retry, WorkManager recovery.
+- [x] 6. YouTube playlists, captions, audio-only / music.
+- [x] 7. X video.
+- [x] 8. Viewers (HTML, TXT, Markdown, PDF, video, audio).
+- [x] 9. Natural-language command parser wired into the UI.
 - [ ] 10. Desktop GUI (GPUI evaluation, then a toolkit choice).
 - [ ] 11. More extractors and a generic/HLS fallback.
 - [ ] 12. Compatibility matrix, APK delivery, limitations.
@@ -57,3 +57,12 @@ This is the durable log for the two five-hour implementation blocks. A scheduled
 ## Checkpoint notes
 
 - 2026-12-14T22:30Z: oriented; toolchain installed; baseline build green; live YouTube probe done. Next: Rust engine.
+- 2026-12-14T22:50Z: engine (8b9b091) and Android app (aae15bf) committed. Host CLI end-to-end: YouTube single video with captions, a 1,048-entry playlist probe, X video, and a playlist as music (6 `.opus` files).
+- 2026-12-14T23:05Z: emulator checks passed (Android 15 x86_64 emulator; not real-device evidence):
+  - Shared PDF, Markdown and HTML from the Files app were saved byte-identical (`cmp`).
+  - Viewers: PDF renders. Markdown renders. HTML shows static text, does not run the page's script, and blocks the remote image. The X MP4 plays, and so does an `.opus` track.
+  - Process death mid-download (`kill -9` at 50%): WorkManager restarted the job. It resumed from the part file and produced a 1080p VP9+Opus WebM (634 s) that decodes fully.
+  - Pause held the byte count for 10 s. Resume continued from 14.4%. Cancel deleted the work directory.
+  - Downloading the same video twice gives `name (1).webm`.
+  - Fixes from these runs: the HTML/Markdown sandbox blocked its own document; retries counted restarts instead of failures; subtitle names did not follow the deduplicated media name; the UI refreshed even when nothing had changed.
+  - Not tested: reboot recovery and network-loss retry.
