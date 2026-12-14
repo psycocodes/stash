@@ -1,0 +1,48 @@
+package dev.download.app
+
+import android.content.Context
+import org.json.JSONObject
+
+class CoreError(message: String) : Exception(message)
+
+/** JNI bridge to the shared Rust engine (rust/android). Calls exchange JSON strings. */
+object Core {
+    init {
+        System.loadLibrary("download_core")
+    }
+
+    @JvmStatic external fun init(dir: String, caps: String): String
+    @JvmStatic external fun preview(text: String, opts: String): String
+    @JvmStatic external fun submit(text: String, opts: String): String
+    @JvmStatic external fun jobs(): String
+    @JvmStatic external fun setPrefs(opts: String): String
+    @JvmStatic external fun control(id: Long, action: String): String
+    @JvmStatic external fun runNext(): String
+    @JvmStatic external fun ready(): String
+    @JvmStatic external fun finalized(id: Long, result: String): String
+    @JvmStatic external fun recordImport(result: String): String
+    @JvmStatic external fun clearFinished(): String
+    @JvmStatic external fun hasWork(): String
+    @JvmStatic external fun sites(): String
+
+    @Volatile private var started = false
+
+    /** Open the engine once per process; data lives in app-private storage. */
+    fun ensure(ctx: Context) {
+        if (started) return
+        synchronized(this) {
+            if (started) return
+            // MediaMuxer merges H.264/H.265+AAC (MP4) and VP9+Opus (WebM). AV1-in-MP4 stays off: unverified on devices.
+            val caps = JSONObject().put("media_muxer", true).put("av1_mux", false).put("ffmpeg", false)
+            ok(init(ctx.applicationContext.filesDir.resolve("engine").path, caps.toString()))
+            started = true
+        }
+    }
+
+    /** Parse an engine response, turning `{"error": ...}` into [CoreError]. */
+    fun ok(response: String): JSONObject {
+        val o = JSONObject(response)
+        if (o.has("error")) throw CoreError(o.getString("error"))
+        return o
+    }
+}

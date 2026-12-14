@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Download</string>
-    <string name="stub_message">Download is a stub. No download features are implemented yet. See the docs folder for the research.</string>
+    <string name="share_label">Download</string>
+    <string name="viewer_label">Download viewer</string>
+    <color name="icon_bg">#1F6F6B</color>
 </resources>

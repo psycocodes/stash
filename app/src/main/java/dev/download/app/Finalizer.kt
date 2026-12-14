@@ -1,0 +1,135 @@
+package dev.download.app
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.ByteBuffer
+
+/**
+ * Android finaliser: merges or re-containers downloaded streams with MediaMuxer (no re-encoding),
+ * then copies the results into the user's folder. Mirrors rust/engine/src/finalize.rs.
+ */
+object Finalizer {
+    fun runAll(ctx: Context) {
+        val jobs = Core.ok(Core.ready()).getJSONArray("jobs")
+        for (i in 0 until jobs.length()) {
+            val job = jobs.getJSONObject(i)
+            val id = job.getLong("id")
+            val result = try {
+                JSONObject().put("files", JSONArray(finalize(ctx, job.getJSONObject("output"))))
+            } catch (e: Exception) {
+                JSONObject().put("error", e.message ?: e.javaClass.simpleName)
+            }
+            Core.ok(Core.finalized(id, result.toString()))
+        }
+    }
+
+    private class Part(val role: String, val file: File, val ext: String, val lang: String?)
+
+    private fun finalize(ctx: Context, out: JSONObject): List<String> {
+        val tree = Store.folder(ctx) ?: throw CoreError("Choose an output folder, then retry")
+        val cr = ctx.contentResolver
+        val parts = out.getJSONArray("parts").let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map {
+                Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.optString("lang").ifEmpty { null })
+            }
+        }
+        val stem = out.getString("stem")
+        val wanted = out.getString("ext")
+        val dir = Saf.dir(cr, tree, out.optString("folder").ifEmpty { null })
+        val results = mutableListOf<Uri>()
+        val video = parts.firstOrNull { it.role == "video" }
+        val audio = parts.firstOrNull { it.role == "audio" }
+        val media = parts.firstOrNull { it.role == "media" }
+        if (video != null && audio != null) {
+            val merged = File(video.file.parentFile, "merged.$wanted")
+            try {
+                mux(listOf(video.file to "video/", audio.file to "audio/"), merged, containerFor(wanted))
+            } catch (e: Exception) {
+                merged.delete()
+                throw CoreError("Could not merge video and audio on this device (${e.message})")
+            }
+            results += Saf.writeFile(cr, tree, dir, stem, wanted, merged)
+        } else if (media != null) {
+            var file = media.file
+            var ext = media.ext
+            if (wanted != media.ext) {
+                // Container change only (Opus WebM → .opus, HLS TS → MP4). Keep the original on failure.
+                val target = File(media.file.parentFile, "remux.$wanted")
+                val prefix = if (wanted == "opus" || wanted == "m4a") "audio/" else ""
+                if (runCatching { mux(listOf(media.file to prefix), target, containerFor(wanted)) }.isSuccess) {
+                    file = target
+                    ext = wanted
+                } else {
+                    target.delete()
+                }
+            }
+            results += Saf.writeFile(cr, tree, dir, stem, ext, file)
+        }
+        for (s in parts.filter { it.role == "subtitle" }) {
+            results += Saf.writeFile(cr, tree, dir, "$stem.${s.lang ?: "und"}", s.ext, s.file)
+        }
+        if (results.isEmpty()) throw CoreError("Nothing was downloaded")
+        return results.map { it.toString() }
+    }
+
+    private fun containerFor(ext: String) = when (ext) {
+        "webm" -> MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+        "opus", "ogg" -> MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG
+        else -> MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+    }
+
+    private class Src(val ex: MediaExtractor, var track: Int = -1, var done: Boolean = false)
+
+    /** Copy the first track whose MIME starts with each prefix ("" = all tracks) into one container. */
+    fun mux(inputs: List<Pair<File, String>>, out: File, format: Int) {
+        val muxer = MediaMuxer(out.path, format)
+        val srcs = mutableListOf<Src>()
+        try {
+            var maxSize = 1 shl 20
+            for ((file, prefix) in inputs) {
+                val ex = MediaExtractor()
+                ex.setDataSource(file.path)
+                var picked = false
+                for (i in 0 until ex.trackCount) {
+                    val f = ex.getTrackFormat(i)
+                    val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                    if (mime.startsWith(prefix) && (prefix.isNotEmpty() || !picked)) {
+                        ex.selectTrack(i)
+                        if (f.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxSize = maxOf(maxSize, f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                        srcs += Src(ex, muxer.addTrack(f))
+                        picked = true
+                        break
+                    }
+                }
+                if (!picked) throw CoreError("no ${prefix.ifEmpty { "media" }} track in ${file.name}")
+            }
+            muxer.start()
+            val buf = ByteBuffer.allocateDirect(maxOf(maxSize, 4 shl 20))
+            val info = MediaCodec.BufferInfo()
+            while (true) {
+                // Interleave by timestamp so players can stream the result.
+                val s = srcs.filter { !it.done }.minByOrNull { it.ex.sampleTime } ?: break
+                val size = s.ex.readSampleData(buf, 0)
+                if (size < 0) {
+                    s.done = true
+                    continue
+                }
+                val flags = if (s.ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                info.set(0, size, s.ex.sampleTime, flags)
+                muxer.writeSampleData(s.track, buf, info)
+                s.ex.advance()
+            }
+            muxer.stop()
+        } finally {
+            runCatching { muxer.release() }
+            srcs.forEach { it.ex.release() }
+        }
+    }
+}
