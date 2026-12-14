@@ -17,6 +17,7 @@ This is the durable log for the two five-hour implementation blocks. A scheduled
 | When (UTC) | What | Resumed |
 | --- | --- | --- |
 | (none yet) | | |
+| 2026-12-14T23:32Z | Scope change from the user (not an interruption): Rust core only; Android and the desktop GUI paused. | Continuing on the engine. |
 
 ## Toolchain (local, not in Git)
 
@@ -66,3 +67,7 @@ This is the durable log for the two five-hour implementation blocks. A scheduled
   - Downloading the same video twice gives `name (1).webm`.
   - Fixes from these runs: the HTML/Markdown sandbox blocked its own document; retries counted restarts instead of failures; subtitle names did not follow the deduplicated media name; the UI refreshed even when nothing had changed.
   - Not tested: reboot recovery and network-loss retry.
+- 2026-12-14T23:32Z: **scope change from the user.** Port yt-dlp logic into the Rust core and cover as many sites as possible. Android and the desktop GUI are paused.
+  - Utility functions are checked against yt-dlp with rust-anything (record → port → diff). Extractors are checked live by a separate tester agent (Gemini 4 Hydrogen), which the user explicitly asked for.
+  - yt-dlp, the oracle harness and the rust-anything bridge crates live in `~/.cache/download-dev/`. They are development-only, outside the repo and the build. `cargo test` never needs Python.
+  - Resource limits: one cargo build at a time, 3 jobs, `nice`. The tester never runs cargo; it uses copied binaries.
