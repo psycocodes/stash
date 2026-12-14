@@ -161,7 +161,7 @@ impl Store {
 pub fn sanitize(s: &str) -> String {
     let cleaned: String = s
         .chars()
-        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c })
+        .map(|c| if c.is_whitespace() { ' ' } else if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c })
         .collect();
     let mut t = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     t = t.trim_matches(|c: char| c == '.' || c == ' ').to_string();
@@ -185,6 +185,7 @@ mod tests {
         assert_eq!(sanitize("a/b: c?  \"d\"."), "a_b_ c_ _d_");
         assert_eq!(sanitize(".."), "_");
         assert_eq!(sanitize("CON"), "_CON");
+        assert_eq!(sanitize("live!\n\nNow\tshare"), "live! Now share");
         assert_eq!(sanitize(&"é".repeat(200)).chars().count(), 150);
     }
 

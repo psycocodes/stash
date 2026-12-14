@@ -102,10 +102,7 @@ pub struct HlsOut {
 /// Download an HLS stream (master or media playlist) by concatenating its segments.
 /// Resume restarts at the first segment not fully written, tracked in `<dest>.state`.
 pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<HlsOut, Error> {
-    let page = client.get(&f.url, &[])?;
-    if page.status >= 400 {
-        return Err(Error::Failed(format!("HTTP {} for HLS playlist", page.status)));
-    }
+    let page = playlist(client, &f.url, &f.headers)?;
     let (media_url, audio_url) = if hls::is_master(&page.body) {
         let vs = hls::parse_master(&page.body, &page.final_url);
         let pick = vs
@@ -118,11 +115,11 @@ pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, canc
     } else {
         (page.final_url.clone(), None)
     };
-    let ext = segments(client, &media_url, dest, cancel, progress)?;
+    let ext = segments(client, &media_url, &f.headers, dest, cancel, progress)?;
     let audio = match audio_url {
         Some(a) => {
             let adest = dest.with_extension("audio");
-            let aext = segments(client, &a, &adest, cancel, &mut |_, _| {})?;
+            let aext = segments(client, &a, &f.headers, &adest, cancel, &mut |_, _| {})?;
             Some(aext)
         }
         None => None,
@@ -130,8 +127,25 @@ pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, canc
     Ok(HlsOut { ext, audio })
 }
 
-fn segments(client: &Http, media_url: &str, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<String, Error> {
-    let page = client.get(media_url, &[])?;
+/// Fetch a playlist, retrying a few times: some CDNs (Dailymotion) answer 403 intermittently.
+fn playlist(client: &Http, url: &str, headers: &[(String, String)]) -> Result<crate::http::Page, Error> {
+    let h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let mut attempt = 0;
+    loop {
+        let page = client.get(url, &h)?;
+        if page.status < 400 {
+            return Ok(page);
+        }
+        if attempt >= 3 {
+            return Err(Error::Failed(format!("HTTP {} for HLS playlist", page.status)));
+        }
+        attempt += 1;
+        std::thread::sleep(std::time::Duration::from_secs(attempt));
+    }
+}
+
+fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<String, Error> {
+    let page = playlist(client, media_url, headers)?;
     let pl = hls::parse_media(&page.body, &page.final_url);
     if pl.encrypted {
         return Err(Error::Failed("Encrypted HLS streams are not supported".into()));
@@ -157,7 +171,7 @@ fn segments(client: &Http, media_url: &str, dest: &Path, cancel: &AtomicBool, pr
         let mut attempt = 0;
         loop {
             let res = (|| -> Result<(), Error> {
-                let mut s = client.open(&urls[next], &[], None)?;
+                let mut s = client.open(&urls[next], headers, None)?;
                 if s.status >= 400 {
                     return Err(Error::Failed(format!("HTTP {} for HLS segment", s.status)));
                 }

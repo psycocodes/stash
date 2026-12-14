@@ -166,7 +166,14 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
                 }
             }
         }
-        let ext = ext_from_path(&cand).unwrap_or_else(|| "mp4".into());
+        // No file extension (often an HTML player page in og:video): trust only a media content type.
+        let ext = match ext_from_path(&cand) {
+            Some(e) => e,
+            None => match probe_type(http, &cand) {
+                Some(e) => e,
+                None => continue,
+            },
+        };
         let (proto, ext) = if ext == "m3u8" { (Protocol::Hls, "mp4".to_string()) } else { (Protocol::Https, ext) };
         if media_kind(&ext) == (None, None) {
             continue;
@@ -181,6 +188,21 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
         "Unsupported link: no site extractor for {} and the page declares no downloadable media",
         crate::http::host_of(&final_url)
     ))
+}
+
+/// Extension for a URL whose server says it is audio, video or HLS; `None` for pages and errors.
+fn probe_type(http: &Http, url: &str) -> Option<String> {
+    let s = http.open(url, &[], Some((0, Some(0)))).ok()?;
+    let ct = s.content_type.to_ascii_lowercase();
+    if s.status >= 400 {
+        None
+    } else if ct.contains("mpegurl") {
+        Some("m3u8".into())
+    } else if ct.starts_with("video/") || ct.starts_with("audio/") {
+        ext_from_mime(&ct).map(str::to_string)
+    } else {
+        None
+    }
 }
 
 fn simple_media(url: &str, final_url: &str, title: Option<String>, formats: Vec<Format>, filename: Option<String>) -> Media {

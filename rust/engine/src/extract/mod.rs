@@ -1,11 +1,14 @@
 //! Extractor registry: maps a link to the site extractor that owns it.
 
+pub mod bluesky;
+pub mod dailymotion;
 pub mod generic;
 pub mod twitter;
+pub mod vimeo;
 pub mod youtube;
 
 use crate::http::Http;
-use crate::model::{Extracted, Options};
+use crate::model::{Extracted, Format, Options, Protocol};
 
 /// Name of the extractor that will handle `url`.
 pub fn site_for(url: &str) -> Option<&'static str> {
@@ -15,6 +18,12 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         youtube::NAME
     } else if twitter::matches(&host) {
         twitter::NAME
+    } else if vimeo::matches(&host) {
+        vimeo::NAME
+    } else if dailymotion::matches(&host) {
+        dailymotion::NAME
+    } else if bluesky::matches(&host) {
+        bluesky::NAME
     } else {
         generic::NAME
     })
@@ -28,7 +37,29 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
     match site_for(url).ok_or_else(|| format!("Not a valid web link: {url}"))? {
         youtube::NAME => youtube::extract(http, url, opts),
         twitter::NAME => twitter::extract(http, url, opts),
+        vimeo::NAME => vimeo::extract(http, url, opts),
+        dailymotion::NAME => dailymotion::extract(http, url, opts),
+        bluesky::NAME => bluesky::extract(http, url, opts),
         _ => generic::extract(http, url, opts, depth),
+    }
+}
+
+/// An HLS master playlist; the downloader picks the variant (and separate audio) at download time.
+pub(crate) fn hls_format(url: &str) -> Format {
+    Format {
+        id: "hls".into(),
+        url: url.into(),
+        protocol: Protocol::Hls,
+        ext: "mp4".into(),
+        vcodec: Some("avc1".into()),
+        acodec: Some("mp4a".into()),
+        height: None,
+        fps: None,
+        bitrate: None,
+        filesize: None,
+        language: None,
+        preferred: true,
+        headers: vec![],
     }
 }
 
@@ -36,6 +67,9 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
 pub const SITES: &[(&str, &str)] = &[
     ("YouTube / YouTube Music", "Videos, Shorts, playlists, audio-only, existing captions. No sign-in; 'made for kids' and age-restricted videos fail."),
     ("X / Twitter", "Public posts with video, GIF or photos via the public embed endpoint. No sign-in."),
+    ("Vimeo", "Partial: metadata and captions resolve, but videos served with DRM (FairPlay/Widevine) fail with an honest error. Seen on the sample tested 2026-12-15."),
+    ("Dailymotion", "Not working yet: metadata resolves, but the CDN answered HTTP 403 to this engine (curl succeeds) in tests on 2026-12-15."),
+    ("Bluesky", "Public posts with video via the public API."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "Unencrypted HLS streams, including separate audio renditions."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
