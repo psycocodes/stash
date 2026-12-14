@@ -140,6 +140,7 @@ dependencies = [
  "serde_json",
  "ureq",
  "url",
+ "ytdlp-utils",
 ]
 
 [[package]]
@@ -974,6 +975,13 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "synstructure",
+]
+
+[[package]]
+name = "ytdlp-utils"
+version = "0.1.0"
+dependencies = [
+ "regex",
 ]
 
 [[package]]

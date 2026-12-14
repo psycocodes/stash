@@ -1,0 +1,10 @@
+[package]
+name = "ytdlp-utils"
+version = "0.1.0"
+edition = "2024"
+description = "Rust ports of yt-dlp helper functions (Unlicense original), checked against yt-dlp with rust-anything"
+license = "Unlicense"
+publish = false
+
+[dependencies]
+regex.workspace = true
