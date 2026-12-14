@@ -71,3 +71,15 @@ This is the durable log for the two five-hour implementation blocks. A scheduled
   - Utility functions are checked against yt-dlp with rust-anything (record → port → diff). Extractors are checked live by a separate tester agent (Gemini 4 Hydrogen), which the user explicitly asked for.
   - yt-dlp, the oracle harness and the rust-anything bridge crates live in `~/.cache/download-dev/`. They are development-only, outside the repo and the build. `cargo test` never needs Python.
   - Resource limits: one cargo build at a time, 3 jobs, `nice`. The tester never runs cargo; it uses copied binaries.
+- 2026-12-15T00:40Z: `ytdlp-utils` crate (no network, no Python at build or test time). The ports and their differential checks against yt-dlp 2026.12.12:
+
+  | Commit | Helpers | Recorded cases | Held-out inputs (fresh + perturbed) |
+  |---|---|---|---|
+  | 99fac02 | `parse_duration` | 265/265 | 19 + 50 |
+  | 7f398f3 | `determine_ext`, `mimetype2ext`, `parse_codecs`, `parse_resolution`, `str_to_int`, `parse_count`/`parse_filesize`/`parse_bitrate` | 1821/1821 | 155 + 400 |
+  | b3fe7fa | `unescape_html` (full HTML5 entity table), `clean_html`, `url_or_none`, `js_to_json` (with a Python-compatible `json` module) | 1044/1044 | 124 + 200 |
+
+  - Each rust-anything gate passes every check except `size`. That check is not meaningful here because the bridge is a one-line shim over the crate.
+  - Known limits: lone UTF-16 surrogates (`&#xD800;`) stay literal; integers in the number parsers are bounded to i64.
+  - Tester round 1 (live extractor checks against binary 99fac02) is still running.
+  - Next: use these helpers in the engine (generic extractor, meta/JSON-LD), then DASH, then more site extractors.
