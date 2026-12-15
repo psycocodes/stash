@@ -30,7 +30,18 @@ The user allowed at most two five-hour blocks for this request.
   - Extractors are now a registry table instead of an if-chain. The connection pool keeps 32 idle connections per host, up from ureq's default of 3. Progress is written to disk at most every 2 s.
   - `Http::get_cached` gives a 120 s page cache, used for Bilibili's video page.
   - Result: a 23-item Bilibili playlist downloads as audio in 13.1 s, against 44.0 s for yt-dlp.
-  - Haiku swarm research for new extractors was relaunched after the limit reset; the drafts are integrated and verified by the main session.
+  - YouTube reuses watch-page visitor data across videos (`8867132`): a 10-item playlist as audio takes 9.1 s with 4 jobs, against 59.2 s for yt-dlp.
+  - Haiku swarm, 8 groups (Claude Haiku 5.5), 32 sites researched. Each group drafted extractors from yt-dlp's source and live API checks into a scratch folder. The main session reviewed, fixed, compiled and verified every draft live before committing it.
+    - Commits: `bdefc3f`, `61bb4fd`, `205b0c9`, `53a5ff4`, `a9678a5`, `8856fad`.
+    - Downloads verified: Dropbox, Telegram, BitChute, OK.ru, JW Player, Vidyard, Mastodon, Snapchat Spotlight, LinkedIn, Tumblr, Medal, 9GAG, Coub, Loom, Naver TV, Chzzk VODs, AcFun, Vidio, ARD, SVT Play, NRK.
+    - Probe or stream range verified only: Google Drive, Mixcloud, Apple Podcasts, Podbean, Wistia, ZDF.
+    - Unverified from this network: Rutube (stream host times out) and Flickr (API answered 502).
+    - Not added: VK (no anonymous request found), Threads (client-side media loading), Audiomack (needs an API key), Gofile (needs its client token reproduced; yt-dlp dropped it).
+  - Engine fixes found by the new sites:
+    - HLS child playlists inherit a signed parent query (CloudFront `Key-Pair-Id`, Akamai `__gda__`/`hdnts`/`hdnea`).
+    - A height cap below every rendition picks the smallest one instead of failing.
+    - The generic extractor hands embedded Wistia, JW Player, Vidyard and Mastodon players off to their extractors.
+  - `download --sites` lists 51 entries. Engine tests: 101.
 
 ## Interruptions log
 
