@@ -163,11 +163,15 @@ pub fn sanitize(s: &str) -> String {
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c })
         .collect();
-    let mut t = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    t = t.trim_matches(|c: char| c == '.' || c == ' ').to_string();
-    if t.chars().count() > 150 {
-        t = t.chars().take(150).collect::<String>().trim_end().to_string();
-    }
+    // Linux and Android commonly limit each component to 255 bytes. Reserve space
+    // for duplicate counters, subtitle language and extension, e.g. " (1).hi.vtt".
+    const MAX_STEM_BYTES: usize = 220;
+    let compact = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = compact.trim_matches(['.', ' ']);
+    let end = name.char_indices().nth(150).map_or(name.len(), |(i, _)| i);
+    let mut t = name[..name.floor_char_boundary(end.min(MAX_STEM_BYTES))]
+        .trim_end_matches(['.', ' '])
+        .to_string();
     let upper = t.to_ascii_uppercase();
     let reserved = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "LPT1", "LPT2", "LPT3"];
     if t.is_empty() || reserved.contains(&upper.as_str()) {
@@ -186,7 +190,9 @@ mod tests {
         assert_eq!(sanitize(".."), "_");
         assert_eq!(sanitize("CON"), "_CON");
         assert_eq!(sanitize("live!\n\nNow\tshare"), "live! Now share");
-        assert_eq!(sanitize(&"é".repeat(200)).chars().count(), 150);
+        assert_eq!(sanitize(&"a".repeat(200)), "a".repeat(150));
+        assert_eq!(sanitize(&"é".repeat(200)), "é".repeat(110));
+        assert_eq!(sanitize(&format!("{}🏏", "अ".repeat(73))), "अ".repeat(73));
     }
 
     #[test]

@@ -314,3 +314,12 @@ The user allowed at most two five-hour blocks for this request.
    - CBS: 275 s at 1080p with English WebVTT, and 52 s of the 24/7 live stream.
    - TwitCasting: a 20-minute movie at 396p.
 - Disk: `/tmp` is a RAM-backed tmpfs (6.8 GB). The ARTE check filled the quota when it reached mux. Verified media in scratch is now deleted after each check.
+
+### Tester round 6 (2026-12-16)
+
+- Linux CLI `d33fee9` compared with `ed25850`. None of the three apparent regressions reproduced as a difference between builds. OK.ru and Pinterest passed on retry. Snapchat returned 403 on both. This run predates parallel DASH audio in `74d5569`.
+- Of 138 real links, 68 matched the reference, 38 were partial, 4 failed only in our engine and 28 failed in both. Routing matched 82 of 92 real URL forms. These are probe results, not a download success rate.
+- The tester reported 20 complete, decodable downloads from 22 checks. The long Picarto VOD was only sampled. Personal OneDrive was untested. The seven-file parallel batch matched byte for byte. Nine Opus playlist files differed at the container level.
+- DW 1080p HLS without ffmpeg peaked at 75,308 KiB (73.54 MiB) when measured directly. No real-device measurements.
+- Moj `3881241022` exposed a filename bug. After the 150-character cutoff, the Hindi and emoji filename was still 279 bytes including the extension. Shared filename sanitization now also limits stems to 220 UTF-8 bytes on a character boundary, leaving 35 bytes for ordinary extensions, duplicate counters and subtitle tags. The regression test writes a duplicate and a Hindi subtitle to disk.
+- After the fix, the Linux debug CLI saved that Moj link with a 223-byte filename. The 2,840,898-byte MP4 contained H.264 and AAC and passed full ffmpeg decoding. All 237 Rust workspace tests passed. Android debug assembly succeeded for arm64-v8a and x86_64. The Android unit-test task had no sources.

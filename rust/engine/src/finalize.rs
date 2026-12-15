@@ -109,6 +109,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn long_unicode_title_with_duplicate_and_caption() {
+        use crate::jobs::{Part, sanitize};
+
+        let dir = std::env::temp_dir().join(format!("dl-unicode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let part = |ext: &str, role, lang| {
+            let path = dir.join(format!("input.{ext}"));
+            std::fs::write(&path, ext).unwrap();
+            Part { role, path: path.to_string_lossy().into_owned(), ext: ext.into(), lang }
+        };
+        let out = Output {
+            stem: sanitize(&"खेल🏏".repeat(25)),
+            ext: "mp4".into(),
+            folder: None,
+            parts: vec![part("mp4", Role::Media, None), part("vtt", Role::Subtitle, Some("hi".into()))],
+        };
+        std::fs::write(dir.join(format!("{}.mp4", out.stem)), "original").unwrap();
+        let files = local(&out, &dir, None).unwrap();
+        let base = dir.join(format!("{} (1)", out.stem));
+        assert_eq!(std::fs::read_to_string(base.with_extension("mp4")).unwrap(), "mp4");
+        assert_eq!(std::fs::read_to_string(base.with_extension("hi.vtt")).unwrap(), "vtt");
+        assert_eq!(files.len(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn unique_names() {
         let d = std::env::temp_dir().join(format!("dl-uniq-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
