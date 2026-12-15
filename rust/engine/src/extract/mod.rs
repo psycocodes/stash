@@ -7,6 +7,7 @@ pub mod dailymotion;
 pub mod generic;
 pub mod imgur;
 pub mod peertube;
+pub mod reddit;
 pub mod soundcloud;
 pub mod twitter;
 pub mod vimeo;
@@ -40,6 +41,8 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         imgur::NAME
     } else if soundcloud::matches(&host) {
         soundcloud::NAME
+    } else if reddit::matches(&host) {
+        reddit::NAME
     } else if peertube::video_id(url).is_some() {
         peertube::NAME
     } else {
@@ -72,6 +75,7 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
         imgur::NAME => imgur::extract(http, url, opts),
         soundcloud::NAME => soundcloud::extract(http, url, opts),
         peertube::NAME => peertube::extract(http, url, opts),
+        reddit::NAME => reddit::extract(http, url, opts),
         _ => generic::extract(http, url, opts, depth),
     }
 }

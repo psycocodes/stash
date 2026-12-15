@@ -6,10 +6,19 @@ use crate::model::{Format, Protocol};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 /// Range size for chunked downloads; googlevideo throttles single huge responses.
 const CHUNK: u64 = 10 * 1024 * 1024;
+/// Part size for parallel ranged downloads, and the number of connections per stream.
+/// Bounded so a phone keeps a few sockets and no file data in memory (parts stream to disk).
+const PART: u64 = 4 * 1024 * 1024;
+const WORKERS: usize = 4;
+/// HLS segments fetched ahead of the one being written (each held in memory until its turn).
+const HLS_WINDOW: usize = 2 * WORKERS;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -47,8 +56,139 @@ fn copy(r: &mut dyn Read, out: &mut File, cancel: &AtomicBool, done: &mut u64, t
     }
 }
 
-/// Download `f` (HTTPS) to `dest`, continuing from any bytes already there.
+#[cfg(unix)]
+fn write_at(f: &File, buf: &[u8], off: u64) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::write_all_at(f, buf, off)
+}
+
+#[cfg(windows)]
+fn write_at(f: &File, mut buf: &[u8], mut off: u64) -> std::io::Result<()> {
+    while !buf.is_empty() {
+        let n = std::os::windows::fs::FileExt::seek_write(f, buf, off)?;
+        buf = &buf[n..];
+        off += n as u64;
+    }
+    Ok(())
+}
+
+/// Download `f` (HTTPS) to `dest`: in parallel ranged parts when the size is known and the
+/// server honours ranges, else as one resumable stream.
 pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
+    let parts_file = dest.with_extension(format!("{}.parts", dest.extension().and_then(|e| e.to_str()).unwrap_or("part")));
+    // A partial file without a parts record came from the sequential path: keep resuming it that way.
+    let sequential_partial = dest.metadata().is_ok_and(|m| m.len() > 0) && !parts_file.exists();
+    if !sequential_partial {
+        let total = f.filesize.or_else(|| range_total(client, f));
+        if let Some(t) = total.filter(|&t| t >= 2 * PART) {
+            match parallel(client, f, t, dest, &parts_file, cancel, progress) {
+                Err(Error::Failed(e)) if e == NO_RANGES => {
+                    let _ = std::fs::remove_file(&parts_file);
+                    let _ = std::fs::remove_file(dest);
+                }
+                r => return r,
+            }
+        }
+    }
+    sequential(client, f, dest, cancel, progress)
+}
+
+const NO_RANGES: &str = "server ignores byte ranges";
+
+/// Total size from a one-byte range probe; `None` when the server does not honour ranges.
+fn range_total(client: &Http, f: &Format) -> Option<u64> {
+    let s = client.open(&f.url, &f.headers, Some((0, Some(0)))).ok()?;
+    (s.status == 206).then_some(s.total).flatten()
+}
+
+/// `WORKERS` connections each take the next missing `PART` and stream it straight to its offset.
+/// Finished part indices are appended to `parts_file`, so a resume skips them.
+fn parallel(client: &Http, f: &Format, total: u64, dest: &Path, parts_file: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
+    let count = total.div_ceil(PART) as usize;
+    let finished: Vec<usize> = std::fs::read_to_string(parts_file).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).filter(|&i| i < count).collect();
+    let todo: Vec<usize> = (0..count).filter(|i| !finished.contains(i)).collect();
+    let span = |i: usize| (i as u64 * PART, ((i as u64 + 1) * PART).min(total) - 1);
+    let out = OpenOptions::new().create(true).write(true).truncate(false).open(dest)?;
+    out.set_len(total)?;
+    let record = Mutex::new(OpenOptions::new().create(true).append(true).open(parts_file)?);
+    let done = AtomicU64::new(finished.iter().map(|&i| span(i).1 - span(i).0 + 1).sum());
+    let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let failure: Mutex<Option<Error>> = Mutex::new(None);
+    let fetch = |i: usize| -> Result<(), Error> {
+        let (start, end) = span(i);
+        let mut s = client.open(&f.url, &f.headers, Some((start, Some(end))))?;
+        match s.status {
+            206 => {}
+            200 => return Err(Error::Failed(NO_RANGES.into())),
+            403 | 410 => return Err(Error::Failed(format!("HTTP {}: the stream link expired or was refused", s.status))),
+            code => return Err(Error::Failed(format!("HTTP {code} while downloading"))),
+        }
+        let (mut buf, mut off) = (vec![0u8; 256 * 1024], start);
+        while off <= end {
+            if cancel.load(Ordering::Relaxed) || stop.load(Ordering::Relaxed) {
+                done.fetch_sub(off - start, Ordering::Relaxed);
+                return Err(Error::Canceled);
+            }
+            let n = match s.reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n.min((end + 1 - off) as usize),
+                Err(e) => {
+                    done.fetch_sub(off - start, Ordering::Relaxed);
+                    return Err(Error::Failed(format!("connection error: {e}")));
+                }
+            };
+            write_at(&out, &buf[..n], off)?;
+            off += n as u64;
+            done.fetch_add(n as u64, Ordering::Relaxed);
+        }
+        if off <= end {
+            done.fetch_sub(off - start, Ordering::Relaxed);
+            return Err(Error::Failed("connection closed early".into()));
+        }
+        Ok(())
+    };
+    std::thread::scope(|sc| {
+        let workers: Vec<_> = (0..WORKERS.min(todo.len()))
+            .map(|_| {
+                sc.spawn(|| {
+                    while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let mut attempt = 0;
+                        let r = loop {
+                            match fetch(i) {
+                                Err(Error::Failed(e)) if attempt < 3 && e != NO_RANGES && !e.starts_with("HTTP 4") => {
+                                    attempt += 1;
+                                    std::thread::sleep(Duration::from_secs(attempt));
+                                }
+                                r => break r,
+                            }
+                        };
+                        if let Err(e) = r {
+                            stop.store(true, Ordering::Relaxed);
+                            failure.lock().unwrap().get_or_insert(e);
+                            return;
+                        }
+                        let mut r = record.lock().unwrap();
+                        let _ = write!(r, "{i} ").and_then(|_| r.flush());
+                    }
+                })
+            })
+            .collect();
+        while !workers.iter().all(|w| w.is_finished()) {
+            progress(done.load(Ordering::Relaxed), Some(total));
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    });
+    if let Some(e) = failure.into_inner().unwrap() {
+        // A cancel is reported as such even if a worker saw it as a stop first.
+        return Err(if cancel.load(Ordering::Relaxed) { Error::Canceled } else { e });
+    }
+    out.sync_data()?;
+    let _ = std::fs::remove_file(parts_file);
+    progress(total, Some(total));
+    Ok(total)
+}
+
+/// One resumable stream (in `CHUNK` ranges when the size is known), appending to `dest`.
+fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
     let mut out = OpenOptions::new().create(true).append(true).open(dest)?;
     let mut done = out.metadata()?.len();
     let mut total = f.filesize;
@@ -144,6 +284,45 @@ fn playlist(client: &Http, url: &str, headers: &[(String, String)]) -> Result<cr
     }
 }
 
+/// Bytes of one segment (or its byte range), retried a few times.
+fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)], cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
+    let mut attempt = 0;
+    loop {
+        let r = (|| -> Result<Vec<u8>, Error> {
+            let range = seg.range.map(|(off, len)| (off, Some(off + len - 1)));
+            let mut s = client.open(&seg.url, headers, range)?;
+            if s.status >= 400 {
+                return Err(Error::Failed(format!("HTTP {} for HLS segment", s.status)));
+            }
+            if range.is_some() && s.status != 206 {
+                return Err(Error::Failed("server ignored the HLS byte range".into()));
+            }
+            let mut buf = Vec::with_capacity(seg.range.map_or(1 << 20, |(_, n)| n as usize));
+            let mut chunk = vec![0u8; 256 * 1024];
+            loop {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(Error::Canceled);
+                }
+                match s.reader.read(&mut chunk) {
+                    Ok(0) => return Ok(buf),
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    Err(e) => return Err(Error::Failed(format!("connection error: {e}"))),
+                }
+            }
+        })();
+        match r {
+            Err(Error::Failed(_)) if attempt < 3 => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_secs(attempt));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Download a media playlist's segments with `WORKERS` connections, written in order to `dest`.
+/// At most `HLS_WINDOW` segments are held in memory; `<dest>.state` records "next-index length"
+/// after each write so a resume continues at the first missing segment.
 fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<String, Error> {
     let page = playlist(client, media_url, headers)?;
     let pl = hls::parse_media(&page.body, &page.final_url);
@@ -154,54 +333,84 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
         return Err(Error::Failed("HLS playlist has no segments (live streams are not supported)".into()));
     }
     let state = dest.with_extension(format!("{}.state", dest.extension().and_then(|e| e.to_str()).unwrap_or("part")));
-    let (mut next, mut len) = std::fs::read_to_string(&state)
+    let (first, mut len) = std::fs::read_to_string(&state)
         .ok()
         .and_then(|s| s.split_once(' ').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.trim().parse::<u64>().ok()?))))
         .unwrap_or((0, 0));
     let mut out = OpenOptions::new().create(true).write(true).truncate(false).open(dest)?;
     out.set_len(len)?;
     out.seek(SeekFrom::End(0))?;
-    let mut urls: Vec<String> = Vec::new();
-    if let Some(i) = &pl.init {
-        urls.push(i.clone());
-    }
-    urls.extend(pl.segments.iter().cloned());
-    let count = urls.len() as u64;
-    while next < urls.len() {
-        let mut attempt = 0;
-        loop {
-            let res = (|| -> Result<(), Error> {
-                let mut s = client.open(&urls[next], headers, None)?;
-                if s.status >= 400 {
-                    return Err(Error::Failed(format!("HTTP {} for HLS segment", s.status)));
+    let segs: Vec<hls::Segment> = pl.init.iter().chain(pl.segments.iter()).cloned().collect();
+    let count = segs.len();
+    // (next index to fetch, next index to write, fetched-but-unwritten segments)
+    let shared = Mutex::new((first, first, BTreeMap::<usize, Result<Vec<u8>, Error>>::new()));
+    let (ready, room) = (Condvar::new(), Condvar::new());
+    let stop = AtomicBool::new(false);
+    let result = std::thread::scope(|sc| -> Result<(), Error> {
+        for _ in 0..WORKERS.min(count - first.min(count)) {
+            sc.spawn(|| loop {
+                let i = {
+                    let mut g = shared.lock().unwrap();
+                    while g.0 < count && g.0 >= g.1 + HLS_WINDOW && !stop.load(Ordering::Relaxed) {
+                        g = room.wait(g).unwrap();
+                    }
+                    if g.0 >= count || stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    g.0 += 1;
+                    g.0 - 1
+                };
+                let r = fetch_segment(client, &segs[i], headers, cancel);
+                let failed = r.is_err();
+                shared.lock().unwrap().2.insert(i, r);
+                ready.notify_all();
+                if failed {
+                    return;
                 }
-                let mut done = len;
-                copy(&mut s.reader, &mut out, cancel, &mut done, None, &mut |_, _| {})?;
-                Ok(())
-            })();
-            match res {
-                Ok(()) => break,
-                Err(Error::Canceled) => {
-                    out.set_len(len)?;
-                    return Err(Error::Canceled);
-                }
-                Err(e) if attempt >= 3 => return Err(e),
-                Err(_) => {
-                    attempt += 1;
-                    out.set_len(len)?;
-                    out.seek(SeekFrom::End(0))?;
-                    std::thread::sleep(std::time::Duration::from_secs(attempt));
-                }
-            }
+            });
         }
-        out.flush()?;
-        len = out.metadata()?.len();
-        next += 1;
-        std::fs::write(&state, format!("{next} {len}"))?;
-        progress(next as u64, Some(count));
+        let finish = |r: Result<(), Error>| {
+            stop.store(true, Ordering::Relaxed);
+            room.notify_all();
+            r
+        };
+        loop {
+            let (i, data) = {
+                let mut g = shared.lock().unwrap();
+                loop {
+                    if g.1 >= count {
+                        return finish(Ok(()));
+                    }
+                    let i = g.1;
+                    if let Some(d) = g.2.remove(&i) {
+                        g.1 += 1;
+                        break (i, d);
+                    }
+                    g = ready.wait_timeout(g, Duration::from_millis(500)).unwrap().0;
+                    if cancel.load(Ordering::Relaxed) {
+                        return finish(Err(Error::Canceled));
+                    }
+                }
+            };
+            room.notify_all();
+            let data = match data {
+                Ok(d) => d,
+                Err(e) => return finish(Err(e)),
+            };
+            out.write_all(&data)?;
+            len += data.len() as u64;
+            std::fs::write(&state, format!("{} {len}", i + 1))?;
+            progress(i as u64 + 1, Some(count as u64));
+        }
+    });
+    if let Err(e) = result {
+        out.set_len(len)?; // drop any partial write; the state file already points at `len`
+        return Err(e);
     }
+    out.flush()?;
     let _ = std::fs::remove_file(&state);
-    let fmp4 = pl.init.is_some() || urls.last().is_some_and(|u| u.contains(".m4s") || u.contains(".mp4"));
+    let last = segs.last().map(|s| s.url.as_str()).unwrap_or("");
+    let fmp4 = pl.init.is_some() || last.contains(".m4s") || last.contains(".mp4");
     Ok(if fmp4 { "mp4" } else { "ts" }.into())
 }
 

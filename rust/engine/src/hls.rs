@@ -10,12 +10,28 @@ pub struct Variant {
     pub audio_url: Option<String>,
 }
 
+/// One media segment: a URL, or a byte range `(offset, length)` of it (`#EXT-X-BYTERANGE`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Segment {
+    pub url: String,
+    pub range: Option<(u64, u64)>,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct MediaPlaylist {
     /// fMP4 initialisation segment (`#EXT-X-MAP`).
-    pub init: Option<String>,
-    pub segments: Vec<String>,
+    pub init: Option<Segment>,
+    pub segments: Vec<Segment>,
     pub encrypted: bool,
+}
+
+/// `"length[@offset]"`; without an offset the range continues where the previous one of the same URL ended.
+fn byterange(v: &str, prev_end: u64) -> Option<(u64, u64)> {
+    let (len, off) = match v.trim().split_once('@') {
+        Some((l, o)) => (l.parse().ok()?, o.parse().ok()?),
+        None => (v.trim().parse().ok()?, prev_end),
+    };
+    Some((off, len))
 }
 
 fn attr(line: &str, key: &str) -> Option<String> {
@@ -85,13 +101,20 @@ pub fn parse_master(text: &str, base: &str) -> Vec<Variant> {
 
 pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
     let mut p = MediaPlaylist::default();
+    let (mut pending, mut prev_end): (Option<String>, u64) = (None, 0);
     for l in text.lines().map(str::trim) {
         if l.starts_with("#EXT-X-MAP:") {
-            p.init = attr(l, "URI").map(|u| resolve(base, &u));
+            p.init = attr(l, "URI").map(|u| Segment { url: resolve(base, &u), range: attr(l, "BYTERANGE").and_then(|r| byterange(&r, 0)) });
         } else if l.starts_with("#EXT-X-KEY:") && attr(l, "METHOD").is_some_and(|m| m != "NONE") {
             p.encrypted = true;
+        } else if let Some(r) = l.strip_prefix("#EXT-X-BYTERANGE:") {
+            pending = Some(r.to_string());
         } else if !l.is_empty() && !l.starts_with('#') {
-            p.segments.push(resolve(base, l));
+            let url = resolve(base, l);
+            let same = p.segments.last().is_some_and(|s| s.url == url);
+            let range = pending.take().and_then(|r| byterange(&r, if same { prev_end } else { 0 }));
+            prev_end = range.map_or(0, |(o, n)| o + n);
+            p.segments.push(Segment { url, range });
         }
     }
     p
@@ -117,8 +140,19 @@ mod tests {
     fn media_segments() {
         let m = "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\nseg1.m4s\n#EXTINF:4,\nseg2.m4s\n#EXT-X-ENDLIST\n";
         let p = parse_media(m, "https://h.example/a/b.m3u8");
-        assert_eq!(p.init.as_deref(), Some("https://h.example/a/init.mp4"));
-        assert_eq!(p.segments, vec!["https://h.example/a/seg1.m4s", "https://h.example/a/seg2.m4s"]);
+        assert_eq!(p.init.map(|s| s.url).as_deref(), Some("https://h.example/a/init.mp4"));
+        assert_eq!(p.segments.iter().map(|s| s.url.as_str()).collect::<Vec<_>>(), vec!["https://h.example/a/seg1.m4s", "https://h.example/a/seg2.m4s"]);
+        assert!(p.segments.iter().all(|s| s.range.is_none()));
         assert!(!p.encrypted);
+    }
+
+    #[test]
+    fn byte_ranges() {
+        // Reddit's audio renditions: one file, consecutive ranges (with and without explicit offsets).
+        let m = "#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:100@0\na.aac\n#EXTINF:4,\n#EXT-X-BYTERANGE:50\na.aac\n#EXTINF:4,\n#EXT-X-BYTERANGE:7@200\na.aac\n";
+        let p = parse_media(m, "https://h/x/p.m3u8");
+        assert_eq!(p.segments.iter().map(|s| s.range).collect::<Vec<_>>(), vec![Some((0, 100)), Some((100, 50)), Some((200, 7))]);
+        let m = "#EXTM3U\n#EXT-X-MAP:URI=\"v.mp4\",BYTERANGE=\"720@0\"\n#EXTINF:4,\nv.mp4\n";
+        assert_eq!(parse_media(m, "https://h/p.m3u8").init.unwrap().range, Some((0, 720)));
     }
 }
