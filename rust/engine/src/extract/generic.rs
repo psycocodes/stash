@@ -93,18 +93,43 @@ fn meta(html: &str, key: &str) -> Option<String> {
     let k = regex::escape(key);
     let a = Regex::new(&format!(r#"(?is)<meta[^>]+(?:property|name)\s*=\s*["']{k}["'][^>]*content\s*=\s*["']([^"']+)"#)).unwrap();
     let b = Regex::new(&format!(r#"(?is)<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]*(?:property|name)\s*=\s*["']{k}["']"#)).unwrap();
-    a.captures(html).or_else(|| b.captures(html)).map(|c| html_unescape(&c[1]))
+    a.captures(html).or_else(|| b.captures(html)).map(|c| ytdlp_utils::unescape_html(&c[1]))
 }
 
-fn html_unescape(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+/// `VideoObject` / `AudioObject` entries of the page's JSON-LD blocks, `@graph`s included.
+fn json_ld(html: &str) -> Vec<serde_json::Value> {
+    fn walk(v: serde_json::Value, out: &mut Vec<serde_json::Value>) {
+        match v {
+            serde_json::Value::Array(items) => items.into_iter().for_each(|i| walk(i, out)),
+            serde_json::Value::Object(mut o) => {
+                if let Some(g) = o.remove("@graph") {
+                    walk(g, out);
+                }
+                let ty = o.get("@type").map(|t| t.to_string()).unwrap_or_default();
+                if ty.contains("VideoObject") || ty.contains("AudioObject") {
+                    out.push(serde_json::Value::Object(o));
+                } else if let Some(v) = o.remove("video").or_else(|| o.remove("audio")) {
+                    walk(v, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let re = Regex::new(r#"(?is)<script[^>]+type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>"#).unwrap();
+    let mut out = Vec::new();
+    for c in re.captures_iter(html) {
+        if let Ok(v) = serde_json::from_str(c[1].trim()) {
+            walk(v, &mut out);
+        }
+    }
+    out
 }
 
 /// Media URLs declared by the page, in priority order.
 pub fn discover(html: &str, base: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut push = |u: String| {
-        let u = hls::resolve(base, &html_unescape(&u));
+        let u = hls::resolve(base, &ytdlp_utils::unescape_html(&u));
         if u.starts_with("http") && !out.contains(&u) {
             out.push(u);
         }
@@ -112,6 +137,13 @@ pub fn discover(html: &str, base: &str) -> Vec<String> {
     for k in ["og:video:secure_url", "og:video:url", "og:video", "twitter:player:stream", "og:audio:secure_url", "og:audio"] {
         if let Some(v) = meta(html, k) {
             push(v);
+        }
+    }
+    for o in json_ld(html) {
+        for k in ["contentUrl", "embedUrl"] {
+            if let Some(u) = o.get(k).and_then(|v| v.as_str()) {
+                push(u.to_string());
+            }
         }
     }
     for re in [
@@ -156,7 +188,9 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
     s.reader.by_ref().take(HTML_LIMIT).read_to_end(&mut buf).map_err(|e| e.to_string())?;
     let html = String::from_utf8_lossy(&buf).into_owned();
     let title = meta(&html, "og:title")
-        .or_else(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap().captures(&html).map(|c| html_unescape(c[1].trim())));
+        .or_else(|| json_ld(&html).iter().find_map(|o| o.get("name")?.as_str().map(ytdlp_utils::clean_html)))
+        .or_else(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap().captures(&html).map(|c| ytdlp_utils::clean_html(&c[1])))
+        .filter(|t| !t.is_empty());
     for cand in discover(&html, &final_url) {
         // An embed of a site we support natively (a YouTube iframe, for example).
         if depth < 2 {
@@ -235,6 +269,13 @@ mod tests {
     fn discovers_meta_and_tags() {
         let html = r#"<meta property="og:video" content="https://cdn.example/v.mp4?a=1&amp;b=2"><video src="/media/clip.webm"></video>"#;
         assert_eq!(discover(html, "https://site.example/page"), vec!["https://cdn.example/v.mp4?a=1&b=2", "https://site.example/media/clip.webm"]);
+    }
+
+    #[test]
+    fn discovers_json_ld() {
+        let html = r#"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},
+            {"@type":"VideoObject","name":"Talk","contentUrl":"https:\/\/cdn.example\/t.mp4","embedUrl":"https://www.youtube.com/embed/abc"}]}</script>"#;
+        assert_eq!(discover(html, "https://site.example/"), vec!["https://cdn.example/t.mp4", "https://www.youtube.com/embed/abc"]);
     }
 
     #[test]
