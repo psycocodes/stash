@@ -10,11 +10,13 @@ pub struct Variant {
     pub audio_url: Option<String>,
 }
 
-/// One media segment: a URL, or a byte range `(offset, length)` of it (`#EXT-X-BYTERANGE`).
+/// One media segment: a URL, or a byte range `(offset, length)` of it (`#EXT-X-BYTERANGE`),
+/// and for AES-128 streams the key URL and IV.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
     pub url: String,
     pub range: Option<(u64, u64)>,
+    pub key: Option<(String, [u8; 16])>,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -22,7 +24,14 @@ pub struct MediaPlaylist {
     /// fMP4 initialisation segment (`#EXT-X-MAP`).
     pub init: Option<Segment>,
     pub segments: Vec<Segment>,
+    /// Encrypted with something other than AES-128 (SAMPLE-AES, DRM), which is not supported.
     pub encrypted: bool,
+}
+
+/// `0x…` hex IV.
+fn iv(v: &str) -> Option<[u8; 16]> {
+    let h = v.strip_prefix("0x").or(v.strip_prefix("0X"))?;
+    u128::from_str_radix(h, 16).ok().map(u128::to_be_bytes)
 }
 
 /// `"length[@offset]"`; without an offset the range continues where the previous one of the same URL ended.
@@ -102,11 +111,24 @@ pub fn parse_master(text: &str, base: &str) -> Vec<Variant> {
 pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
     let mut p = MediaPlaylist::default();
     let (mut pending, mut prev_end): (Option<String>, u64) = (None, 0);
+    // Active AES-128 key (URL, explicit IV); without an IV the segment's media sequence number is used.
+    let (mut key, mut seq): (Option<(String, Option<[u8; 16]>)>, u128) = (None, 0);
+    let seg_key = |key: &Option<(String, Option<[u8; 16]>)>, seq: u128| key.as_ref().map(|(u, iv)| (u.clone(), iv.unwrap_or(seq.to_be_bytes())));
     for l in text.lines().map(str::trim) {
         if l.starts_with("#EXT-X-MAP:") {
-            p.init = attr(l, "URI").map(|u| Segment { url: resolve(base, &u), range: attr(l, "BYTERANGE").and_then(|r| byterange(&r, 0)) });
-        } else if l.starts_with("#EXT-X-KEY:") && attr(l, "METHOD").is_some_and(|m| m != "NONE") {
-            p.encrypted = true;
+            let k = seg_key(&key, seq);
+            p.init = attr(l, "URI").map(|u| Segment { url: resolve(base, &u), range: attr(l, "BYTERANGE").and_then(|r| byterange(&r, 0)), key: k });
+        } else if let Some(n) = l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
+            seq = n.trim().parse().unwrap_or(0);
+        } else if l.starts_with("#EXT-X-KEY:") {
+            match attr(l, "METHOD").as_deref() {
+                Some("NONE") | None => key = None,
+                Some("AES-128") => match attr(l, "URI") {
+                    Some(u) => key = Some((resolve(base, &u), attr(l, "IV").and_then(|v| iv(&v)))),
+                    None => p.encrypted = true,
+                },
+                Some(_) => p.encrypted = true,
+            }
         } else if let Some(r) = l.strip_prefix("#EXT-X-BYTERANGE:") {
             pending = Some(r.to_string());
         } else if !l.is_empty() && !l.starts_with('#') {
@@ -114,7 +136,8 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
             let same = p.segments.last().is_some_and(|s| s.url == url);
             let range = pending.take().and_then(|r| byterange(&r, if same { prev_end } else { 0 }));
             prev_end = range.map_or(0, |(o, n)| o + n);
-            p.segments.push(Segment { url, range });
+            p.segments.push(Segment { url, range, key: seg_key(&key, seq) });
+            seq += 1;
         }
     }
     p
@@ -123,6 +146,20 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aes_keys() {
+        let m = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:7\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.key\"\n#EXTINF:6,\na.ts\n#EXT-X-KEY:METHOD=AES-128,URI=\"https://k.example/2\",IV=0x000102030405060708090a0b0c0d0e0f\n#EXTINF:6,\nb.ts\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:6,\nc.ts\n";
+        let p = parse_media(m, "https://h.example/v/m.m3u8");
+        assert!(!p.encrypted);
+        assert_eq!(p.init.unwrap().key, None);
+        let mut seven = [0u8; 16];
+        seven[15] = 7;
+        assert_eq!(p.segments[0].key, Some(("https://h.example/v/k.key".into(), seven)));
+        assert_eq!(p.segments[1].key, Some(("https://k.example/2".into(), core::array::from_fn(|i| i as u8))));
+        assert_eq!(p.segments[2].key, None);
+        assert!(parse_media("#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k\"\na.ts\n", "https://h.example/").encrypted);
+    }
 
     #[test]
     fn master_with_audio_group() {

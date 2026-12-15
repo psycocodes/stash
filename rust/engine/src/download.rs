@@ -286,8 +286,31 @@ fn playlist(client: &Http, url: &str, headers: &[(String, String)]) -> Result<cr
     }
 }
 
-/// Bytes of one segment (or its byte range), retried a few times.
-fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)], cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
+/// AES-128 keys by URL, fetched once per stream.
+type Keys = Mutex<std::collections::HashMap<String, Vec<u8>>>;
+
+/// Bytes of one segment (or its byte range), retried a few times, decrypted when it has an AES-128 key.
+fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)], keys: &Keys, cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
+    let mut data = fetch_bytes(client, seg, headers, cancel)?;
+    let Some((url, iv)) = &seg.key else { return Ok(data) };
+    let cached = keys.lock().unwrap().get(url).cloned();
+    let key = match cached {
+        Some(k) => k,
+        None => {
+            let k = fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None }, headers, cancel)?;
+            keys.lock().unwrap().insert(url.clone(), k.clone());
+            k
+        }
+    };
+    use aws_lc_rs::cipher::{DecryptionContext, PaddedBlockDecryptingKey, UnboundCipherKey, AES_128};
+    let bad = |_| Error::Failed("could not decrypt an HLS segment (bad key)".into());
+    let dk = UnboundCipherKey::new(&AES_128, &key).and_then(PaddedBlockDecryptingKey::cbc_pkcs7).map_err(bad)?;
+    let n = dk.decrypt(&mut data, DecryptionContext::Iv128((*iv).into())).map_err(bad)?.len();
+    data.truncate(n);
+    Ok(data)
+}
+
+fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
     let mut attempt = 0;
     loop {
         let r = (|| -> Result<Vec<u8>, Error> {
@@ -329,7 +352,7 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
     let page = playlist(client, media_url, headers)?;
     let pl = hls::parse_media(&page.body, &page.final_url);
     if pl.encrypted {
-        return Err(Error::Failed("Encrypted HLS streams are not supported".into()));
+        return Err(Error::Failed("This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported".into()));
     }
     if pl.segments.is_empty() {
         return Err(Error::Failed("HLS playlist has no segments (live streams are not supported)".into()));
@@ -346,6 +369,7 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
     let count = segs.len();
     // (next index to fetch, next index to write, fetched-but-unwritten segments)
     let shared = Mutex::new((first, first, BTreeMap::<usize, Result<Vec<u8>, Error>>::new()));
+    let keys = Keys::default();
     let (ready, room) = (Condvar::new(), Condvar::new());
     let stop = AtomicBool::new(false);
     let result = std::thread::scope(|sc| -> Result<(), Error> {
@@ -362,7 +386,7 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
                     g.0 += 1;
                     g.0 - 1
                 };
-                let r = fetch_segment(client, &segs[i], headers, cancel);
+                let r = fetch_segment(client, &segs[i], headers, &keys, cancel);
                 let failed = r.is_err();
                 shared.lock().unwrap().2.insert(i, r);
                 ready.notify_all();

@@ -150,6 +150,7 @@ dependencies = [
 name = "download-engine"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "regex",
  "serde",
  "serde_json",
