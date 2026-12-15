@@ -2,7 +2,7 @@
 
 use crate::hls;
 use crate::http::Http;
-use crate::model::{Format, Protocol};
+use crate::model::{Format, Protocol, Subtitle};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -265,12 +265,18 @@ fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progr
 pub struct HlsOut {
     pub ext: String,
     pub audio: Option<String>,
+    /// The master playlist's subtitle renditions (WebVTT segment playlists), for sites whose extractor lists none.
+    pub subtitles: Vec<Subtitle>,
 }
 
 /// Download an HLS stream (master or media playlist) by concatenating its segments.
 /// Resume restarts at the first segment not fully written, tracked in `<dest>.state`.
 pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<HlsOut, Error> {
     let page = playlist(client, &f.url, &f.headers)?;
+    let subtitles = hls::subtitle_renditions(&page.body, &page.final_url)
+        .into_iter()
+        .map(|(lang, name, url)| Subtitle { lang, name, url, ext: "vtt".into(), auto: false })
+        .collect();
     let (media_url, audio_url) = if hls::is_master(&page.body) {
         let vs = hls::parse_master(&page.body, &page.final_url);
         let pick = hls::pick_variant(&vs, max_height).ok_or_else(|| Error::Failed("HLS master playlist has no variants".into()))?;
@@ -290,7 +296,7 @@ pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, canc
         }),
         |stop| segments(client, &media_url, &f.headers, dest, stop, progress, &start),
     )?;
-    Ok(HlsOut { ext, audio })
+    Ok(HlsOut { ext, audio, subtitles })
 }
 
 /// Run `side` on its own thread while `main` runs here; either failing (or `cancel`) stops both.
@@ -623,12 +629,19 @@ fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Pat
     Ok(if fmp4 { "mp4" } else { "ts" }.into())
 }
 
-/// Download a small text resource (subtitles) to `dest`. A segmented WebVTT playlist (`.m3u8`) is fetched
-/// segment by segment and merged into one document.
+/// Download a small text resource (subtitles) to `dest`. A segmented WebVTT playlist is fetched segment by
+/// segment and merged into one document; a live one is refused, since only its current window would be saved.
 pub fn small(client: &Http, url: &str, dest: &Path) -> Result<(), Error> {
-    if url.split(['?', '#']).next().is_some_and(|p| p.ends_with(".m3u8")) {
-        let page = playlist(client, url, &[])?;
+    let page = client.get(url, &[])?;
+    if page.status >= 400 {
+        return Err(Error::Failed(format!("subtitle download failed (HTTP {})", page.status)));
+    }
+    // HLS subtitle renditions are segment playlists whatever their URL looks like.
+    if page.body.trim_start().starts_with("#EXTM3U") {
         let pl = hls::parse_media(&page.body, &page.final_url);
+        if pl.live {
+            return Err(Error::Failed("live subtitles are not saved".into())); // only the current window would be
+        }
         let mut bodies = Vec::with_capacity(pl.segments.len());
         for seg in &pl.segments {
             let s = client.get(&seg.url, &[])?;
@@ -644,9 +657,8 @@ pub fn small(client: &Http, url: &str, dest: &Path) -> Result<(), Error> {
         std::fs::write(dest, merged)?;
         return Ok(());
     }
-    let page = client.get(url, &[])?;
-    if page.status >= 400 || page.body.trim().is_empty() {
-        return Err(Error::Failed(format!("subtitle download failed (HTTP {})", page.status)));
+    if page.body.trim().is_empty() {
+        return Err(Error::Failed("subtitle download failed (empty file)".into()));
     }
     std::fs::write(dest, page.body)?;
     Ok(())
@@ -864,6 +876,30 @@ mod tests {
             let _ = std::fs::remove_file(&dest);
         }
         assert_eq!(got, ["v13v14v15", "a13a14a15a16"]);
+    }
+
+    #[test]
+    fn subtitle_playlist_without_m3u8_suffix_is_merged() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                while { let mut h = String::new(); r.read_line(&mut h).unwrap() > 2 } {}
+                let body = match line.split(' ').nth(1).unwrap_or("") {
+                    "/subs" => "#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\nc1\n#EXT-X-ENDLIST\n",
+                    _ => "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n",
+                };
+                let _ = write!(&c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let dest = std::env::temp_dir().join(format!("dl-subs-{}.vtt", std::process::id()));
+        super::small(&crate::http::Http::new(), &format!("{base}/subs"), &dest).unwrap();
+        let got = std::fs::read_to_string(&dest).unwrap();
+        let _ = std::fs::remove_file(&dest);
+        assert!(got.starts_with("WEBVTT") && got.contains("--> 00:00:02.000\nHello"), "{got}");
     }
 
     #[test]

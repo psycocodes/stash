@@ -198,24 +198,29 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
     p
 }
 
-/// Subtitle renditions of a master playlist: `(language, name, absolute playlist URL)`.
+/// Subtitle renditions of a master playlist: `(language, name, absolute playlist URL)`. Forced ones
+/// (only the foreign-language lines) come after full ones, so a pick of one per language gets the full track.
 pub fn subtitle_renditions(text: &str, base: &str) -> Vec<(String, String, String)> {
-    text.lines()
+    let mut subs: Vec<(bool, (String, String, String))> = text
+        .lines()
         .map(str::trim)
         .filter(|l| l.starts_with("#EXT-X-MEDIA:") && attr(l, "TYPE").as_deref() == Some("SUBTITLES"))
         .filter_map(|l| {
             let lang = attr(l, "LANGUAGE")?;
             let uri = attr(l, "URI")?;
             let name = attr(l, "NAME").unwrap_or_else(|| lang.clone());
-            Some((lang, name, resolve(base, &uri)))
+            Some((attr(l, "FORCED").as_deref() == Some("YES"), (lang, name, resolve(base, &uri))))
         })
-        .collect()
+        .collect();
+    subs.sort_by_key(|(forced, _)| *forced);
+    subs.into_iter().map(|(_, s)| s).collect()
 }
 
 /// One WebVTT document from the bodies of a segmented playlist. Each segment is a standalone file:
 /// its header and `X-TIMESTAMP-MAP` lines drop out with the other non-cue blocks, and a cue repeated
 /// across a segment boundary is kept once. Cues with no text (TED's placeholder segment) are dropped.
-/// shortcut: an `X-TIMESTAMP-MAP` offset is ignored because TED's cue times are absolute; apply it when a site sends relative times.
+/// shortcut: an `X-TIMESTAMP-MAP` offset is ignored. TED's cue times are absolute and ARTE sends one whole file; a site whose
+/// segmented WebVTT has relative times would get wrong timings. Apply the offset when one turns up.
 pub fn merge_webvtt<S: AsRef<str>>(bodies: &[S]) -> String {
     let mut seen = std::collections::HashSet::new();
     let mut out = String::from("WEBVTT\n");
@@ -241,6 +246,13 @@ pub fn merge_webvtt<S: AsRef<str>>(bodies: &[S]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forced_subtitles_come_after_full_ones() {
+        let m = "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",LANGUAGE=\"fr\",NAME=\"forced\",FORCED=YES,URI=\"f.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",LANGUAGE=\"fr\",NAME=\"full\",FORCED=NO,URI=\"a.m3u8\"\n";
+        let names: Vec<String> = subtitle_renditions(m, "https://x/m.m3u8").into_iter().map(|s| s.1).collect();
+        assert_eq!(names, ["full", "forced"]);
+    }
 
     #[test]
     fn subtitle_renditions_are_absolute() {

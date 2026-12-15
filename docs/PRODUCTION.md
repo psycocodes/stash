@@ -280,3 +280,28 @@ The user allowed at most two five-hour blocks for this request.
   5. Live HLS with separate audio.
   6. Re-dispatch NHK World, TwitCasting and CBS News, then tester round 6.
   7. Benchmark round 3.
+
+### Progress (2026-12-16)
+
+1. Retry classification: done in `981947b`. An expired Vocaroo link now fails after 1 attempt in 726 ms, where it took 3 attempts before.
+2. HLS memory: done in `4589893`. The test was DW's 8-minute 1080p HLS (52 segments, 411 MB), engine only (`--no-ffmpeg`), and the output hash is unchanged.
+   - Peak RSS went from 96–97 MB to 73 MB.
+   - Live heap went from 81 MB to 53 MB, measured with a temporary counting allocator that was not committed.
+   - Cause: the window was sized from the average segment so far. DW's first segments are about 2 MB and later ones about 10 MB, so up to 8 large segments were in flight at once.
+   - Fix: each segment reserves its Content-Length against `HLS_WINDOW_BYTES`, and the segment written next never waits. Buffers come from a pool only after admission, and use `reserve_exact`.
+   - Without the pool, RSS was 114 MB, because glibc's per-thread arenas keep freed buffers.
+   - New test: segments bigger than half the window download in order. It fails, with a stall, when the exemption is removed.
+3. Generic HLS subtitles: done. `hls()` returns the master's subtitle renditions, and the engine saves them when the extractor listed none.
+   - Verified on an ARTE 43-minute episode: six WebVTT sidecars (fr, de, en, es, pl, it), each with 530–778 cues ending near 42:40, against a runtime of 43:08.
+   - `small()` now recognises a playlist by its `#EXTM3U` body. The HLS spec makes every SUBTITLES URI a playlist, whatever its name.
+   - Unverified: segmented WebVTT with relative cue times (`X-TIMESTAMP-MAP`), which the merge still ignores.
+   - Forced tracks sort after full ones, so the one-per-language pick gets the full track.
+   - Live subtitle playlists are refused rather than saved partially. NHK live: the recording is kept and no subtitle file is written.
+5. Live HLS with a separate audio track: done in `7d56d01`. Video and audio share one start sequence, and `alongside()` keeps a stopped live pair.
+   - NHK live, 45 s: both tracks were fetched at sequences 1465842–1465850. The output is H.264 720p plus AAC, 54.054 s and 54.059 s.
+   - Known limit: pausing and resuming such a pair can drift by the difference in where each track stopped.
+6. NHK WORLD-JAPAN, CBS News and TwitCasting: integrated in `9663b4b`, verified live:
+   - NHK: a 28-minute episode at 720p, the top variant.
+   - CBS: 275 s at 1080p with English WebVTT, and 52 s of the 24/7 live stream.
+   - TwitCasting: a 20-minute movie at 396p.
+- Disk: `/tmp` is a RAM-backed tmpfs (6.8 GB). The ARTE check filled the quota when it reached mux. Verified media in scratch is now deleted after each check.

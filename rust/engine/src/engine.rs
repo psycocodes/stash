@@ -318,6 +318,8 @@ impl Engine {
             .map(|f| f.filesize)
             .sum::<Option<u64>>();
         let mut parts: Vec<Part> = Vec::new();
+        // Subtitle renditions found in HLS masters, used when the extractor listed none.
+        let mut hls_subs: Vec<crate::model::Subtitle> = Vec::new();
         let mut base = 0u64;
         let mut last = Instant::now();
         // A separate (non-HLS) audio stream downloads alongside the video; its bytes count in progress.
@@ -372,6 +374,13 @@ impl Engine {
                     return Err(DlError::Canceled);
                 }
                 let ext = out.ext.clone();
+                if options.subtitles && options.mode == crate::model::Mode::Video && plan.subtitles.is_empty() {
+                    for s in out.subtitles {
+                        if !hls_subs.iter().any(|h| h.lang == s.lang) {
+                            hls_subs.push(s); // one file per language: files are named by it
+                        }
+                    }
+                }
                 if let Some(aext) = out.audio {
                     let apath = work.join(format!("audio.{aext}"));
                     std::fs::rename(dest.with_extension("audio"), &apath)?;
@@ -393,7 +402,7 @@ impl Engine {
         if let (Some(_), Some(a), Some(dest)) = (side_bytes, side_audio, audio_dest) {
             parts.push(Part { role: Role::Audio, path: dest.to_string_lossy().into(), ext: a.ext.clone(), lang: None });
         }
-        for s in &plan.subtitles {
+        for s in plan.subtitles.iter().chain(&hls_subs) {
             let dest = work.join(format!("sub.{}.{}", sanitize(&s.lang), s.ext));
             if dest.exists() || download::small(&self.http, &s.url, &dest).is_ok() {
                 parts.push(Part { role: Role::Subtitle, path: dest.to_string_lossy().into(), ext: s.ext.clone(), lang: Some(s.lang.clone()) });
