@@ -8,7 +8,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Range size for chunked downloads; googlevideo throttles single huge responses.
@@ -278,13 +278,17 @@ pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, canc
     } else {
         (page.final_url.clone(), None)
     };
-    // A separate audio rendition downloads alongside the video instead of after it.
-    let has_audio = audio_url.is_some();
+    // A separate audio rendition downloads alongside the video instead of after it. Live renditions
+    // number their segments alike, so both recordings start at the same sequence and stay in sync.
     let adest = dest.with_extension("audio");
+    let start = OnceLock::new();
     let (ext, audio) = alongside(
         cancel,
-        audio_url.map(|a| move |stop: &AtomicBool| segments(client, &a, &f.headers, &adest, stop, &mut |_, _| {}, false)),
-        |stop| segments(client, &media_url, &f.headers, dest, stop, progress, !has_audio),
+        audio_url.map(|a| {
+            let start = &start;
+            move |stop: &AtomicBool| segments(client, &a, &f.headers, &adest, stop, &mut |_, _| {}, start)
+        }),
+        |stop| segments(client, &media_url, &f.headers, dest, stop, progress, &start),
     )?;
     Ok(HlsOut { ext, audio })
 }
@@ -323,9 +327,7 @@ pub fn alongside<A: Send, B>(
         let a = h.join().unwrap_or_else(|_| Err(Error::Failed("download thread panicked".into())));
         stop.store(true, Ordering::Relaxed);
         let _ = watcher.join();
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Error::Canceled);
-        }
+        // Results decide, not `cancel`: a stopped live recording ends Ok and is kept.
         // Report the first real failure rather than the other stream's induced stop.
         match (m, a) {
             (Ok(b), Ok(a)) => Ok((b, Some(a))),
@@ -421,17 +423,14 @@ fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], 
 /// At most `HLS_WINDOW` segments and `HLS_WINDOW_BYTES` (by each response's length; the next segment to write is
 /// always allowed) are held in memory; `<dest>.state` records "next-index length"
 /// after each write so a resume continues at the first missing segment.
-fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress, live_ok: bool) -> Result<String, Error> {
+fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress, start: &OnceLock<u64>) -> Result<String, Error> {
     let page = playlist(client, media_url, headers)?;
     let pl = hls::parse_media(&page.body, &page.final_url);
     if pl.encrypted {
         return Err(Error::Failed("This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported".into()));
     }
     if pl.live {
-        if !live_ok {
-            return Err(Error::Failed("Live streams with a separate audio track cannot be recorded yet".into()));
-        }
-        return live(client, media_url, headers, dest, cancel, progress, pl);
+        return live(client, media_url, headers, dest, cancel, progress, pl, start);
     }
     if pl.segments.is_empty() {
         return Err(Error::Failed("HLS playlist has no segments".into()));
@@ -560,8 +559,10 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
 /// duration and append each new segment in order, until the playlist ends, stops answering or stops
 /// growing, or `stop` is set. Stopping keeps what was recorded. A resumed (paused) recording continues
 /// at the live edge in the same file, and a segment that cannot be fetched is skipped rather than
-/// ending the recording.
-fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, stop: &AtomicBool, progress: Progress, mut pl: hls::MediaPlaylist) -> Result<String, Error> {
+/// ending the recording. `start` holds the first sequence number, shared with a separate audio recording.
+/// shortcut: a paused and resumed video+audio recording can drift by the difference in where each stopped; resume both from aligned tails if that matters.
+#[allow(clippy::too_many_arguments)]
+fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, stop: &AtomicBool, progress: Progress, mut pl: hls::MediaPlaylist, start: &OnceLock<u64>) -> Result<String, Error> {
     let mut out = OpenOptions::new().create(true).append(true).open(dest)?;
     let mut bytes = out.metadata()?.len();
     let keys = Keys::default();
@@ -569,7 +570,7 @@ fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Pat
     if let Some(init) = pl.init.as_ref().filter(|_| bytes == 0) {
         out.write_all(&fetch_segment(client, init, headers, &keys, stop, &|_| Ok(Vec::new()))?)?;
     }
-    let mut next = pl.segments.iter().rev().nth(LIVE_EDGE - 1).or(pl.segments.first()).map_or(0, |s| s.seq);
+    let mut next = *start.get_or_init(|| pl.segments.iter().rev().nth(LIVE_EDGE - 1).or(pl.segments.first()).map_or(0, |s| s.seq));
     let mut fresh = Instant::now();
     let mut loaded = Instant::now();
     // One buffer, reused for every segment.
@@ -778,7 +779,7 @@ mod tests {
         let (http, url) = (crate::http::Http::new(), format!("{base}/live.m3u8"));
         for _ in 0..2 {
             let pl = crate::hls::parse_media(&http.get(&url, &[]).unwrap().body, &url);
-            assert_eq!(super::live(&http, &url, &[], &dest, &AtomicBool::new(false), &mut |_, _| {}, pl).unwrap(), "mp4");
+            assert_eq!(super::live(&http, &url, &[], &dest, &AtomicBool::new(false), &mut |_, _| {}, pl, &std::sync::OnceLock::new()).unwrap(), "mp4");
         }
         // The init segment once, then each session's segments.
         assert_eq!(std::fs::read(&dest).unwrap(), b"IAA");
@@ -812,7 +813,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let d = dest.clone();
         std::thread::spawn(move || {
-            let r = super::segments(&crate::http::Http::new(), &format!("{base}/v.m3u8"), &[], &d, &AtomicBool::new(false), &mut |_, _| {}, false);
+            let r = super::segments(&crate::http::Http::new(), &format!("{base}/v.m3u8"), &[], &d, &AtomicBool::new(false), &mut |_, _| {}, &std::sync::OnceLock::new());
             let _ = tx.send(r.map_err(|e| format!("{e:?}")));
         });
         // A wrong budget would deadlock here rather than fail.
@@ -821,6 +822,48 @@ mod tests {
         let _ = std::fs::remove_file(&dest);
         assert_eq!(got.len(), 3 * n);
         assert!(got[..n].iter().all(|&b| b == b'1') && got[n..2 * n].iter().all(|&b| b == b'2') && got[2 * n..].iter().all(|&b| b == b'3'));
+    }
+
+    #[test]
+    fn live_audio_rendition_starts_at_the_video_sequence() {
+        // The audio playlist was loaded one segment later, so on its own it would start at a14, not a13.
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut loads = std::collections::HashMap::<String, usize>::new();
+            for c in l.incoming().flatten() {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                while { let mut h = String::new(); r.read_line(&mut h).unwrap() > 2 } {}
+                let path = line.split(' ').nth(1).unwrap_or("").to_string();
+                let body = match path.as_str() {
+                    p @ ("/v.m3u8" | "/a.m3u8") => {
+                        let (k, first) = if p == "/v.m3u8" { ('v', 10) } else { ('a', 11) };
+                        let n = loads.entry(path.clone()).or_default();
+                        *n += 1;
+                        let segs: String = (first..first + 6).map(|i| format!("#EXTINF:1,\n{k}{i}\n")).collect();
+                        // Reloads end the stream, so each recording stops after its first pass.
+                        let end = if *n > 1 { "#EXT-X-ENDLIST\n" } else { "" };
+                        format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:{first}\n{segs}{end}")
+                    }
+                    p => p[1..].to_string(),
+                };
+                let _ = write!(&c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let http = crate::http::Http::new();
+        let start = std::sync::OnceLock::new();
+        let mut got = vec![];
+        for (k, i) in [("v", 0), ("a", 1)] {
+            let (url, dest) = (format!("{base}/{k}.m3u8"), std::env::temp_dir().join(format!("dl-sync-{}-{i}.ts", std::process::id())));
+            let _ = std::fs::remove_file(&dest);
+            let pl = crate::hls::parse_media(&http.get(&url, &[]).unwrap().body, &url);
+            super::live(&http, &url, &[], &dest, &AtomicBool::new(false), &mut |_, _| {}, pl, &start).unwrap();
+            got.push(String::from_utf8(std::fs::read(&dest).unwrap()).unwrap());
+            let _ = std::fs::remove_file(&dest);
+        }
+        assert_eq!(got, ["v13v14v15", "a13a14a15a16"]);
     }
 
     #[test]
