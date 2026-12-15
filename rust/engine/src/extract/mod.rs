@@ -58,6 +58,7 @@ pub mod twitter;
 pub mod vidio;
 pub mod vidyard;
 pub mod vimeo;
+pub mod vocaroo;
 pub mod wistia;
 pub mod youtube;
 pub mod zdf;
@@ -110,6 +111,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(applepodcasts),
     site!(podbean),
     site!(spreaker),
+    site!(vocaroo),
     site!(bitchute),
     site!(okru),
     site!(rutube),
@@ -267,6 +269,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Apple Podcasts", "Episode links (?i=<id>): the published MP3/M4A enclosure. Show-only links are not expanded."),
     ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
     ("Spreaker", "Podcast episodes and shows (spreaker.com/episode/...--<id>, podcast/...--<id>): MP3 audio and show playlists."),
+    ("Vocaroo", "Voice recordings (vocaroo.com/<id>, voca.ro/<id>, vocaroo.com/embed/<id>): the MP3 audio."),
     ("BitChute", "Videos (bitchute.com/video/<id>/): the MP4 or HLS stream. Channels and playlists are not supported."),
     ("OK.ru", "Videos (ok.ru/video/<id>): progressive MP4 renditions and HLS. Live streams and external players fail."),
     ("Rutube", "Videos via the public API (HLS). Unverified: Rutube's stream host was unreachable from the test network on 2026-12-15."),
