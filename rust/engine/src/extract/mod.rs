@@ -1,11 +1,13 @@
 //! Extractor registry: maps a link to the site extractor that owns it.
 
+pub mod acfun;
 pub mod applepodcasts;
 pub mod archiveorg;
 pub mod bandcamp;
 pub mod bilibili;
 pub mod bitchute;
 pub mod bluesky;
+pub mod chzzk;
 pub mod coub;
 pub mod dailymotion;
 pub mod dropbox;
@@ -22,6 +24,7 @@ pub mod loom;
 pub mod mastodon;
 pub mod medaltv;
 pub mod mixcloud;
+pub mod naver;
 pub mod niconico;
 pub mod ninegag;
 pub mod odysee;
@@ -39,6 +42,7 @@ pub mod tiktok;
 pub mod tumblr;
 pub mod twitch;
 pub mod twitter;
+pub mod vidio;
 pub mod vidyard;
 pub mod vimeo;
 pub mod wistia;
@@ -102,6 +106,10 @@ const SITES_BY_HOST: &[Site] = &[
     site!(coub),
     site!(flickr),
     site!(loom),
+    site!(naver),
+    site!(chzzk),
+    site!(acfun),
+    site!(vidio),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -236,6 +244,10 @@ pub const SITES: &[(&str, &str)] = &[
     ("Coub", "Coubs: the video loop and its separate audio, merged."),
     ("Flickr", "Videos. Unverified: Flickr's API answered 502 on 2026-12-15."),
     ("Loom", "Shared videos (HLS with signed URLs)."),
+    ("Naver TV", "Videos and clips (tv.naver.com/v/..., /h/...) via Naver's clip viewer: MP4 and HLS."),
+    ("Chzzk", "Past broadcasts (chzzk.naver.com/video/<no>), HLS. Clips and live streams are not supported."),
+    ("AcFun", "Videos (acfun.cn/v/ac<id>, multi-part with _<n>): HLS renditions."),
+    ("Vidio", "Free videos (HLS). Premium videos fail."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),

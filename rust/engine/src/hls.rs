@@ -72,10 +72,11 @@ pub fn resolve(base: &str, rel: &str) -> String {
         Err(_) => return rel.split('#').next().unwrap_or(rel).to_string(),
     };
     u.set_fragment(None);
-    // CloudFront-signed playlists (Loom) sign every child URL with the parent's query, which a
-    // relative reference drops.
+    // Signed playlists (CloudFront for Loom, Akamai tokens for Chzzk) need the parent's query on
+    // every child URL, which a relative reference drops.
+    const TOKENS: [&str; 4] = ["Key-Pair-Id=", "__gda__=", "hdnts=", "hdnea="];
     if u.query().is_none() {
-        if let Some(q) = url::Url::parse(base).ok().and_then(|b| b.query().filter(|q| q.contains("Key-Pair-Id=")).map(str::to_string)) {
+        if let Some(q) = url::Url::parse(base).ok().and_then(|b| b.query().filter(|q| TOKENS.iter().any(|t| q.contains(t))).map(str::to_string)) {
             u.set_query(Some(&q));
         }
     }
@@ -234,5 +235,6 @@ mod tests {
         assert_eq!(super::resolve(base, "720/index.m3u8"), "https://cdn.example/v/720/index.m3u8?Policy=p&Signature=s&Key-Pair-Id=k");
         assert_eq!(super::resolve(base, "seg1.ts?x=1"), "https://cdn.example/v/seg1.ts?x=1");
         assert_eq!(super::resolve("https://cdn.example/v/m.m3u8?token=t", "seg1.ts"), "https://cdn.example/v/seg1.ts");
+        assert_eq!(super::resolve("https://a.akamaized.net/hls/m.m3u8?__gda__=1_ab", "v.m3u8"), "https://a.akamaized.net/hls/v.m3u8?__gda__=1_ab");
     }
 }
