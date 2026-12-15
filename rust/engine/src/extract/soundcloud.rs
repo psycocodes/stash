@@ -18,7 +18,7 @@ const API: &str = "https://api-v2.soundcloud.com";
 static CLIENT_ID: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn matches(host: &str) -> bool {
-    matches!(host, "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com" | "on.soundcloud.com" | "w.soundcloud.com")
+    matches!(host, "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com" | "on.soundcloud.com" | "w.soundcloud.com" | "api.soundcloud.com" | "api-v2.soundcloud.com")
 }
 
 /// The client id from the newest script on soundcloud.com that carries one.
@@ -80,25 +80,62 @@ fn target(url: &str) -> (String, Option<String>) {
     (page, secret)
 }
 
+/// `url` with `pairs` set in its query, replacing any existing values of those keys.
+fn with_query(url: &str, pairs: &[(&str, &str)]) -> String {
+    let Ok(mut u) = url::Url::parse(url) else { return url.to_string() };
+    let kept: Vec<(String, String)> = u.query_pairs().filter(|(k, _)| !pairs.iter().any(|(p, _)| p == k)).map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+    u.query_pairs_mut().clear().extend_pairs(kept).extend_pairs(pairs);
+    u.to_string()
+}
+
+/// An artist page's tab and the api-v2 listing behind it (yt-dlp's map; the bare page is "all").
+fn user_tab(page: &str) -> Option<(String, &'static str, &'static str)> {
+    let c = Regex::new(r"^https?://(?:(?:www|m)\.)?soundcloud\.com/([^/?#]+)(?:/(tracks|albums|sets|reposts|likes|spotlight))?/?$").unwrap().captures(page)?;
+    let (endpoint, label) = match c.get(2).map(|m| m.as_str()) {
+        None => ("stream/users/{}", ""),
+        Some("tracks") => ("users/{}/tracks", "Tracks"),
+        Some("albums") => ("users/{}/albums", "Albums"),
+        Some("sets") => ("users/{}/playlists", "Sets"),
+        Some("reposts") => ("stream/users/{}/reposts", "Reposts"),
+        Some("likes") => ("users/{}/likes", "Likes"),
+        _ => ("users/{}/spotlight", "Spotlight"),
+    };
+    Some((format!("https://soundcloud.com/{}", &c[1]), endpoint, label))
+}
+
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
     let (page, secret) = target(url);
-    let d = api(http, &format!("{API}/resolve?url={}", enc(&page)))?;
+    let token: Vec<(&str, &str)> = secret.as_deref().map(|s| vec![("secret_token", s)]).unwrap_or_default();
+    // api.soundcloud.com/{tracks,playlists,users}/ID (also the soundcloud%3Atracks%3AID form) skips resolve.
+    let direct = Regex::new(r"^https?://api(?:-v2)?\.soundcloud\.com/(tracks|playlists|users)/(?:soundcloud(?::|%3A)\w+(?::|%3A))?(\d+)").unwrap().captures(&page);
+    let (d, tab) = match &direct {
+        Some(c) => (api(http, &with_query(&format!("{API}/{}/{}", &c[1], &c[2]), &token))?, None),
+        None => match user_tab(&page) {
+            Some((base, endpoint, label)) if !label.is_empty() => (api(http, &format!("{API}/resolve?url={}", enc(&base)))?, Some((endpoint, label))),
+            Some((_, endpoint, _)) => (api(http, &format!("{API}/resolve?url={}", enc(&page)))?, Some((endpoint, ""))),
+            None => (api(http, &format!("{API}/resolve?url={}", enc(&page)))?, None),
+        },
+    };
     match d["kind"].as_str() {
         Some("track") => track(http, &d, url, secret.as_deref()),
         Some("playlist") | Some("system-playlist") => set(http, &d),
-        Some("user") => user(http, &d),
+        Some("user") => {
+            let (endpoint, label) = tab.unwrap_or(("stream/users/{}", ""));
+            user(http, &d, endpoint, label)
+        }
         other => Err(format!("Unsupported SoundCloud page ({})", other.unwrap_or("unknown kind"))),
     }
 }
 
 fn track(http: &Http, d: &Value, url: &str, secret: Option<&str>) -> Result<Extracted, String> {
     let id = d["id"].to_string();
-    let mut query = String::new();
+    // Private links' transcoding URLs already carry ?secret_token=; a second "?" makes SoundCloud 404.
+    let mut query: Vec<(&str, &str)> = Vec::new();
     if let Some(t) = d["track_authorization"].as_str() {
-        query.push_str(&format!("track_authorization={}", enc(t)));
+        query.push(("track_authorization", t));
     }
     if let Some(s) = secret {
-        query.push_str(&format!("&secret_token={}", enc(s)));
+        query.push(("secret_token", s));
     }
     let mut formats: Vec<Format> = Vec::new();
     let (mut drm, mut previews, mut refused) = (false, 0, None);
@@ -117,7 +154,7 @@ fn track(http: &Http, d: &Value, url: &str, secret: Option<&str>) -> Result<Extr
         if preset.starts_with("abr") || hls && !aac {
             continue;
         }
-        let s = match api(http, &format!("{turl}?{query}")) {
+        let s = match api(http, &with_query(turl, &query)) {
             Ok(s) => s,
             Err(e) => {
                 refused = Some(e);
@@ -200,22 +237,25 @@ fn set(http: &Http, d: &Value) -> Result<Extracted, String> {
     }))
 }
 
-/// An artist page: their uploaded tracks, newest first (at most 2,000).
-fn user(http: &Http, d: &Value) -> Result<Extracted, String> {
+/// An artist page tab (`endpoint` has `{}` for the user id), newest first, at most 2,000 items.
+/// Stream, repost and like listings wrap each item as {track} or {playlist}.
+fn user(http: &Http, d: &Value, endpoint: &str, label: &str) -> Result<Extracted, String> {
     let mut entries = Vec::new();
-    let mut next = Some(format!("{API}/users/{}/tracks?limit=200&linked_partitioning=1", d["id"]));
+    let mut next = Some(format!("{API}/{}?limit=200&linked_partitioning=1", endpoint.replace("{}", &d["id"].to_string())));
     while let Some(u) = next.take() {
         let page = api(http, &u)?;
-        for t in page["collection"].as_array().into_iter().flatten() {
-            if let Some(p) = t["permalink_url"].as_str() {
-                entries.push(PlaylistEntry { url: p.to_string(), title: t["title"].as_str().map(str::to_string) });
+        for e in page["collection"].as_array().into_iter().flatten() {
+            let item = [e, &e["track"], &e["playlist"]].into_iter().find(|t| t["permalink_url"].is_string());
+            if let Some(t) = item {
+                entries.push(PlaylistEntry { url: t["permalink_url"].as_str().unwrap_or_default().to_string(), title: t["title"].as_str().map(str::to_string) });
             }
         }
         next = page["next_href"].as_str().filter(|_| entries.len() < 2000).map(str::to_string);
     }
+    let name = d["username"].as_str().unwrap_or("SoundCloud artist");
     Ok(Extracted::Playlist(Playlist {
         id: d["id"].to_string(),
-        title: d["username"].as_str().unwrap_or("SoundCloud artist").to_string(),
+        title: if label.is_empty() { name.to_string() } else { format!("{name} ({label})") },
         extractor: NAME.into(),
         entries,
     }))
@@ -223,7 +263,18 @@ fn user(http: &Http, d: &Value) -> Result<Extracted, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::target;
+    use super::{target, user_tab, with_query};
+
+    #[test]
+    fn queries_and_tabs() {
+        assert_eq!(
+            with_query("https://x/media/a/stream/hls?secret_token=s-1", &[("track_authorization", "t"), ("secret_token", "s-1")]),
+            "https://x/media/a/stream/hls?track_authorization=t&secret_token=s-1"
+        );
+        assert_eq!(user_tab("https://soundcloud.com/a-b/sets").map(|t| (t.0, t.1)), Some(("https://soundcloud.com/a-b".into(), "users/{}/playlists")));
+        assert_eq!(user_tab("https://soundcloud.com/a-b").map(|t| t.1), Some("stream/users/{}"));
+        assert_eq!(user_tab("https://soundcloud.com/a-b/track-c"), None);
+    }
 
     #[test]
     fn targets() {
