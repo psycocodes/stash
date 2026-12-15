@@ -304,7 +304,8 @@ The user allowed at most two five-hour blocks for this request.
      - axprod single files: 1080p plus AAC, 734 s.
      - nomor two-period manifest: refused.
    - Refused: live (`type="dynamic"`) manifests, multi-period manifests, and all-DRM manifests. Protected representations are skipped.
-   - Not done: video and audio download one after the other, not in parallel; segmented DASH subtitles are not saved.
+   - Video and audio now download in parallel (`alongside`, as HTTPS pairs do). Qualcomm vector: same output size (312,328,708 bytes), 123 s against 237 s sequential, with the network shared with tester round 6, so indicative only.
+   - Not done: segmented DASH subtitles are not saved.
 5. Live HLS with a separate audio track: done in `7d56d01`. Video and audio share one start sequence, and `alongside()` keeps a stopped live pair.
    - NHK live, 45 s: both tracks were fetched at sequences 1465842–1465850. The output is H.264 720p plus AAC, 54.054 s and 54.059 s.
    - Known limit: pausing and resuming such a pair can drift by the difference in where each track stopped.

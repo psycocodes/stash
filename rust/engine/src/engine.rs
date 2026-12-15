@@ -322,16 +322,22 @@ impl Engine {
         let mut hls_subs: Vec<crate::model::Subtitle> = Vec::new();
         let mut base = 0u64;
         let mut last = Instant::now();
-        // A separate (non-HLS) audio stream downloads alongside the video; its bytes count in progress.
+        // A separate audio stream downloads alongside the video: HTTPS with HTTPS (its bytes count in
+        // progress) and DASH with DASH (progress follows the video's segments).
+        let dash = crate::model::Protocol::Dash;
         let side_audio = match (&plan.video, &plan.audio) {
             (Some(v), Some(a)) if !download::is_segmented(v) && !download::is_segmented(a) => Some(a),
+            (Some(v), Some(a)) if v.protocol == dash && a.protocol == dash => Some(a),
             _ => None,
         };
         let audio_done = std::sync::atomic::AtomicU64::new(0);
         let audio_dest = side_audio.map(|a| work.join(format!("audio.{}", a.ext)));
         let side = side_audio.zip(audio_dest.clone()).map(|(a, dest)| {
             let (http, audio_done) = (&self.http, &audio_done);
-            move |stop: &AtomicBool| download::http(http, a, &dest, stop, &mut |done, _| audio_done.store(done, Ordering::Relaxed))
+            move |stop: &AtomicBool| match a.protocol {
+                crate::model::Protocol::Dash => download::hls(http, a, None, &dest, stop, &mut |_, _| {}).map(|_| 0),
+                _ => download::http(http, a, &dest, stop, &mut |done, _| audio_done.store(done, Ordering::Relaxed)),
+            }
         });
         let streams: Vec<(Role, &crate::model::Format)> = [(Role::Media, &plan.single), (Role::Video, &plan.video), (Role::Audio, &plan.audio)]
             .into_iter()
