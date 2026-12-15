@@ -27,6 +27,7 @@ pub mod linkedin;
 pub mod loom;
 pub mod mastodon;
 pub mod medaltv;
+pub mod mediafire;
 pub mod mixcloud;
 pub mod naver;
 pub mod niconico;
@@ -102,6 +103,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(dropbox),
     site!(googledrive),
     site!(pixeldrain),
+    site!(mediafire),
     site!(telegram),
     site!(mixcloud),
     site!(applepodcasts),
@@ -257,6 +259,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Dropbox", "Shared files (/s/..., /scl/fi/...): the original file. Shared folders and password-protected links fail."),
     ("Google Drive", "Files shared with anyone who has the link: the original file. Folders and Google Docs fail; the large-file warning page is handled but unverified."),
     ("Pixeldrain", "Shared files (/u/<id>, /api/file/<id>) and lists (/l/<id>): the original file with its real name. Captcha-gated and rate-limited files fail; list expansion is based on the API spec and unverified on a populated list."),
+    ("MediaFire", "Public files (/file/..., /?...) and folders (/folder/... as playlists): the original file. Password-protected, malware-flagged and taken-down files fail."),
     ("Telegram", "Public channel posts with a video (t.me/<channel>/<id>): the first video of the post. Private channels fail."),
     ("Mixcloud", "Shows (mixcloud.com/<user>/<show>/): the progressive M4A, HLS as fallback. Exclusive (Select) and region-restricted shows fail."),
     ("Apple Podcasts", "Episode links (?i=<id>): the published MP3/M4A enclosure. Show-only links are not expanded."),
