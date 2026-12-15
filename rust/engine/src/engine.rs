@@ -387,7 +387,12 @@ impl Engine {
             }
         }
         let title_stem = match (&media.filename, index) {
-            (Some(_), Some(i)) if listed.is_some() => format!("{i:02} - {}", listed.unwrap_or_default()),
+            (Some(n), Some(i)) if listed.is_some() => {
+                // File-host lists title entries with the file name; don't repeat its extension.
+                let t = listed.unwrap_or_default();
+                let ext = n.rsplit_once('.').map(|(_, e)| format!(".{e}"));
+                format!("{i:02} - {}", ext.and_then(|e| t.strip_suffix(e.as_str()).map(str::to_string)).unwrap_or(t))
+            }
             (Some(n), _) => n.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or_else(|| n.clone()),
             (None, Some(i)) => format!("{i:02} - {}", media.title),
             (None, None) => format!("{} [{}]", media.title, media.id),
