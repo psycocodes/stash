@@ -1,7 +1,8 @@
 //! OK.ru videos (`ok.ru/video/<id>`, `/videoembed/<id>`, `/web-api/video/moviePlayer/<id>`): the
 //! page's player options (a `data-options` attribute of escaped JSON) hold the metadata. Playable
-//! sources are the progressive `videos` list and the HLS `hlsManifestUrl`. Live streams and
-//! videos behind an external player are refused.
+//! sources are the progressive `videos` list and the HLS `hlsManifestUrl`. Live streams are
+//! refused; videos behind an external player are handed to the engine's extractor for the site
+//! that hosts them.
 //!
 //! Independent implementation; yt-dlp's `odnoklassniki.py` (Unlicense) was read for the page
 //! structure. Verified live on 2026-12-15: the page of a public video (ok.ru/video/20079905452)
@@ -35,13 +36,27 @@ fn player_options(html: &str) -> Option<Value> {
     })
 }
 
-pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
+/// The page on another site that an external-player video points at (yt-dlp's `contentId`, or the
+/// original link). Only http(s) links that the engine has an extractor for qualify, and never
+/// OK.ru itself, so the handoff cannot loop.
+fn external_url(meta: &Value) -> Option<String> {
+    let movie = &meta["movie"];
+    let mut urls = Vec::new();
+    let content = movie["contentId"].as_str().unwrap_or_default();
+    if meta["provider"].as_str() == Some("USER_YOUTUBE") && content.len() == 11 && content.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        urls.push(format!("https://www.youtube.com/watch?v={content}"));
+    }
+    urls.extend(movie["contentId"].as_str().map(str::to_string));
+    urls.extend(movie["originalUrl"].as_str().map(str::to_string));
+    urls.into_iter().find(|u| {
+        url::Url::parse(u).is_ok_and(|p| matches!(p.scheme(), "http" | "https") && !matches(p.host_str().unwrap_or("")))
+    })
+}
+
+pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
     let id = video_id(url).ok_or("Unsupported OK.ru link: expected a video page (ok.ru/video/<id>)")?;
     let page = http.get(&format!("https://ok.ru/video/{id}"), &[])?;
     let player = player_options(&page.body).ok_or("OK.ru gave no player for this video (it may be private, removed or restricted)")?;
-    if player["isExternalPlayer"].as_bool() == Some(true) {
-        return Err("This OK.ru video plays in an external player; open it on that site".into());
-    }
     let flashvars = &player["flashvars"];
     // Embedded players keep the metadata behind `metadataUrl` instead of inline.
     let meta = if flashvars["metadata"].is_object() {
@@ -52,6 +67,10 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         serde_json::from_str(&body.body).map_err(|_| format!("OK.ru answered HTTP {} without metadata", body.status))?
     };
     let movie = &meta["movie"];
+    if player["isExternalPlayer"].as_bool() == Some(true) {
+        let u = external_url(&meta).ok_or("This OK.ru video plays in an external player; open it on that site")?;
+        return super::extract(http, &u, opts);
+    }
     if movie["isLive"].as_bool() == Some(true) {
         return Err("OK.ru live streams are not supported".into());
     }
@@ -108,7 +127,23 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
 
 #[cfg(test)]
 mod tests {
-    use super::video_id;
+    use super::{external_url, video_id};
+    use serde_json::json;
+
+    #[test]
+    fn external_links() {
+        // The live page of ok.ru/video/1484130554189 (provider OPEN_GRAPH, hosted on Coub).
+        let coub = json!({"provider": "OPEN_GRAPH", "movie": {"contentId": "https://coub.com/embed/1keok9?autoplay=true", "originalUrl": "https://coub.com/view/1keok9"}});
+        assert_eq!(external_url(&coub).as_deref(), Some("https://coub.com/embed/1keok9?autoplay=true"));
+        let yt_id = json!({"provider": "USER_YOUTUBE", "movie": {"contentId": "dQw4w9WgXcQ"}});
+        assert_eq!(external_url(&yt_id).as_deref(), Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        let only_original = json!({"movie": {"contentId": "", "originalUrl": "https://coub.com/view/1keok9"}});
+        assert_eq!(external_url(&only_original).as_deref(), Some("https://coub.com/view/1keok9"));
+        assert_eq!(external_url(&json!({"movie": {"contentId": "https://ok.ru/video/1"}})), None);
+        // Any other host goes to its extractor (the generic one at worst).
+        assert_eq!(external_url(&json!({"movie": {"contentId": "https://example.com/x.mp4"}})).as_deref(), Some("https://example.com/x.mp4"));
+        assert_eq!(external_url(&json!({"movie": {"contentId": "javascript:alert(1)"}})), None);
+    }
 
     #[test]
     fn ids() {

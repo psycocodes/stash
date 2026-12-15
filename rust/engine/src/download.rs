@@ -485,8 +485,27 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
     Ok(if fmp4 { "mp4" } else { "ts" }.into())
 }
 
-/// Download a small text resource (subtitles) to `dest`.
+/// Download a small text resource (subtitles) to `dest`. A segmented WebVTT playlist (`.m3u8`) is fetched
+/// segment by segment and merged into one document.
 pub fn small(client: &Http, url: &str, dest: &Path) -> Result<(), Error> {
+    if url.split(['?', '#']).next().is_some_and(|p| p.ends_with(".m3u8")) {
+        let page = playlist(client, url, &[])?;
+        let pl = hls::parse_media(&page.body, &page.final_url);
+        let mut bodies = Vec::with_capacity(pl.segments.len());
+        for seg in &pl.segments {
+            let s = client.get(&seg.url, &[])?;
+            if s.status >= 400 {
+                return Err(Error::Failed(format!("subtitle segment failed (HTTP {})", s.status)));
+            }
+            bodies.push(s.body);
+        }
+        let merged = hls::merge_webvtt(&bodies);
+        if !merged.contains("-->") {
+            return Err(Error::Failed("subtitle playlist has no cues".into()));
+        }
+        std::fs::write(dest, merged)?;
+        return Ok(());
+    }
     let page = client.get(url, &[])?;
     if page.status >= 400 || page.body.trim().is_empty() {
         return Err(Error::Failed(format!("subtitle download failed (HTTP {})", page.status)));

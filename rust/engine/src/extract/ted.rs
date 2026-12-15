@@ -1,13 +1,15 @@
 //! TED talks from the talk page's Next.js data (`videoData`): the HLS master (all sizes,
 //! separate audio) and the progressive H.264 fallback; talks hosted elsewhere (YouTube) go
-//! to that extractor. Talk captions come with the HLS master but are not extracted yet.
+//! to that extractor. Captions are the HLS master's SUBTITLES renditions: each is a playlist
+//! of WebVTT segments, merged when downloaded.
 //!
 //! Independent implementation; yt-dlp's `ted.py` (Unlicense) was read for the field names.
 //! Verified live on 2026-12-15.
 
 use super::{file_format, hls_format};
+use crate::hls;
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options};
+use crate::model::{Extracted, Format, Media, Options, Subtitle};
 use regex::Regex;
 use serde_json::Value;
 
@@ -40,7 +42,8 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         x => x.clone(),
     };
     let mut formats: Vec<Format> = Vec::new();
-    if let Some(h) = pd.pointer("/resources/hls/stream").and_then(Value::as_str).or(v["hlsUrl"].as_str()) {
+    let master = pd.pointer("/resources/hls/stream").and_then(Value::as_str).or(v["hlsUrl"].as_str());
+    if let Some(h) = master {
         formats.push(hls_format(h));
     }
     for r in pd.pointer("/resources/h264").and_then(Value::as_array).into_iter().flatten() {
@@ -67,9 +70,18 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         webpage_url: format!("https://www.ted.com/talks/{slug}"),
         thumbnail: pd["thumb"].as_str().map(|t| t.split('?').next().unwrap_or(t).to_string()),
         formats,
-        subtitles: vec![],
+        subtitles: master.map(|m| captions(http, m)).unwrap_or_default(),
         filename: None,
     }))
+}
+
+/// Caption tracks listed in the HLS master. A failed master fetch means no captions, not a failed talk.
+fn captions(http: &Http, master: &str) -> Vec<Subtitle> {
+    let Ok(page) = http.get_cached(master, &[]) else { return vec![] };
+    hls::subtitle_renditions(&page.body, &page.final_url)
+        .into_iter()
+        .map(|(lang, name, url)| Subtitle { lang, name, url, ext: "vtt".into(), auto: false })
+        .collect()
 }
 
 #[cfg(test)]

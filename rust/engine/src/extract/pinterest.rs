@@ -22,6 +22,26 @@ pub fn pin_id(url: &str) -> Option<String> {
     Regex::new(r"^/pin/(?:[\w-]+--)?(\d+)").unwrap().captures(u.path()).map(|c| c[1].to_string())
 }
 
+fn video_formats(list: &Value) -> (Vec<Format>, Option<u64>) {
+    let mut formats: Vec<Format> = Vec::new();
+    let mut duration = None;
+    for (fid, f) in list.as_object().into_iter().flatten() {
+        let Some(u) = f["url"].as_str() else { continue };
+        if formats.iter().any(|x| x.url == u) {
+            continue;
+        }
+        duration = duration.or(f["duration"].as_f64().map(|ms| (ms / 1000.0).round() as u64));
+        if fid.to_ascii_lowercase().contains("hls") || u.contains(".m3u8") {
+            formats.push(hls_format(u));
+        } else {
+            let mut x = file_format(fid, u, "mp4");
+            x.height = f["height"].as_u64().map(|h| h as u32);
+            formats.push(x);
+        }
+    }
+    (formats, duration)
+}
+
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
     let mut url = url.to_string();
     if pin_id(&url).is_none() {
@@ -42,22 +62,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
     let list = d.pointer("/videos/video_list").filter(|v| v.is_object()).or_else(|| {
         d.pointer("/story_pin_data/pages")?.as_array()?.iter().flat_map(|p| p["blocks"].as_array().into_iter().flatten()).find_map(|b| b.pointer("/video/video_list").filter(|v| v.is_object()))
     });
-    let mut formats: Vec<Format> = Vec::new();
-    let mut duration = None;
-    for (fid, f) in list.and_then(Value::as_object).into_iter().flatten() {
-        let Some(u) = f["url"].as_str() else { continue };
-        if formats.iter().any(|x| x.url == u) {
-            continue;
-        }
-        duration = duration.or(f["duration"].as_f64().map(|ms| (ms / 1000.0).round() as u64));
-        if fid.to_ascii_lowercase().contains("hls") || u.contains(".m3u8") {
-            formats.push(hls_format(u));
-        } else {
-            let mut x = file_format(fid, u, "mp4");
-            x.height = f["height"].as_u64().map(|h| h as u32);
-            formats.push(x);
-        }
-    }
+    let (mut formats, duration) = list.map(video_formats).unwrap_or_default();
     if formats.is_empty() {
         if let Some(img) = d.pointer("/images/orig/url").and_then(Value::as_str) {
             let ext = ytdlp_utils::determine_ext(img, "jpg");
@@ -84,11 +89,25 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     #[test]
     fn ids_and_hosts() {
         assert_eq!(super::pin_id("https://www.pinterest.com/pin/664281013778109217/").as_deref(), Some("664281013778109217"));
         assert_eq!(super::pin_id("https://www.pinterest.ca/pin/some-title--441282463481903715/").as_deref(), Some("441282463481903715"));
         assert!(super::matches("www.pinterest.co.uk") && super::matches("in.pinterest.com") && super::matches("pin.it"));
         assert!(!super::matches("notpinterest.example"));
+    }
+
+    #[test]
+    fn per_rendition_heights() {
+        let list = json!({
+            "V_EXP3": {"url": "https://v1.pinimg.com/videos/mc/expMp4/a_t1.mp4", "height": 960, "duration": 14900},
+            "V_EXP7": {"url": "https://v1.pinimg.com/videos/mc/720p/a.mp4", "height": 1138, "duration": 14900}
+        });
+        let (formats, duration) = super::video_formats(&list);
+        assert_eq!(duration, Some(15));
+        assert_eq!(formats.iter().find(|f| f.id == "V_EXP3").and_then(|f| f.height), Some(960));
+        assert_eq!(formats.iter().find(|f| f.id == "V_EXP7").and_then(|f| f.height), Some(1138));
     }
 }

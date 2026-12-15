@@ -166,9 +166,72 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
     p
 }
 
+/// Subtitle renditions of a master playlist: `(language, name, absolute playlist URL)`.
+pub fn subtitle_renditions(text: &str, base: &str) -> Vec<(String, String, String)> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("#EXT-X-MEDIA:") && attr(l, "TYPE").as_deref() == Some("SUBTITLES"))
+        .filter_map(|l| {
+            let lang = attr(l, "LANGUAGE")?;
+            let uri = attr(l, "URI")?;
+            let name = attr(l, "NAME").unwrap_or_else(|| lang.clone());
+            Some((lang, name, resolve(base, &uri)))
+        })
+        .collect()
+}
+
+/// One WebVTT document from the bodies of a segmented playlist. Each segment is a standalone file:
+/// its header and `X-TIMESTAMP-MAP` lines drop out with the other non-cue blocks, and a cue repeated
+/// across a segment boundary is kept once. Cues with no text (TED's placeholder segment) are dropped.
+/// shortcut: an `X-TIMESTAMP-MAP` offset is ignored because TED's cue times are absolute; apply it when a site sends relative times.
+pub fn merge_webvtt<S: AsRef<str>>(bodies: &[S]) -> String {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = String::from("WEBVTT\n");
+    for body in bodies {
+        let mut block: Vec<&str> = Vec::new();
+        // A trailing "" flushes the last block; whitespace-only lines separate blocks too.
+        for line in body.as_ref().lines().chain(std::iter::once("")) {
+            if !line.trim().is_empty() {
+                block.push(line.trim_end());
+            } else if !block.is_empty() {
+                let text = block.join("\n");
+                let is_cue = block.iter().position(|l| l.contains("-->")).is_some_and(|t| block[t + 1..].iter().any(|l| !l.trim().is_empty()));
+                if is_cue && seen.insert(text.clone()) {
+                    out.push_str(&format!("\n{text}\n"));
+                }
+                block.clear();
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subtitle_renditions_are_absolute() {
+        let m = "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",LANGUAGE=\"en\",NAME=\"English\",AUTOSELECT=YES,URI=\"/project_masters/7506/subtitles/en.m3u8?intro_master_id=9294\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"audio.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",LANGUAGE=\"es\",URI=\"subtitles/es.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n";
+        assert_eq!(
+            subtitle_renditions(m, "https://hls.example/project_masters/7506/manifest.m3u8?intro_master_id=9294"),
+            vec![
+                ("en".to_string(), "English".to_string(), "https://hls.example/project_masters/7506/subtitles/en.m3u8?intro_master_id=9294".to_string()),
+                ("es".to_string(), "es".to_string(), "https://hls.example/project_masters/7506/subtitles/es.m3u8".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn webvtt_segments_merge() {
+        // Segment 0: CRLF, a per-segment header with X-TIMESTAMP-MAP, a placeholder cue, and a cue that segment 1 repeats.
+        let a = "WEBVTT\r\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\r\n\r\n00:00:00.001 --> 00:00:00.002\r\n \r\n\r\n00:00:01.000 --> 00:00:02.000\r\nHello\r\n\r\n00:00:28.066 --> 00:00:31.611\r\nI despise\r\n";
+        let b = "WEBVTT\n\n00:00:28.066 --> 00:00:31.611\nI despise\n\n00:00:31.611 --> 00:00:34.280\nNext\n";
+        assert_eq!(
+            merge_webvtt(&[a, b]),
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n\n00:00:28.066 --> 00:00:31.611\nI despise\n\n00:00:31.611 --> 00:00:34.280\nNext\n"
+        );
+    }
 
     #[test]
     fn bare_pointer_master() {
