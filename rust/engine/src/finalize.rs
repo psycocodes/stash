@@ -41,19 +41,25 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
             if a.ext == "ts" || a.ext == "aac" {
                 args.extend(["-bsf:a", "aac_adtstoasc"]);
             }
+            if v.ext == "ts" || a.ext == "ts" {
+                // HLS cut from a longer stream keeps its source clock (Twitch VODs start at 62 s).
+                args.extend(["-avoid_negative_ts", "make_zero"]);
+            }
             args.push(&t);
             ffmpeg(bin, &args)?;
             Some(target)
         }
         (_, _, Some(m)) => {
-            let wanted = out.ext != m.ext;
+            // Fragmented MP4 (concatenated HLS fMP4 segments) keeps the source clock, e.g. a
+            // Twitch VOD that "starts" at 62 s; a plain remux makes a regular, zero-based MP4.
+            let wanted = out.ext != m.ext || fragmented(&m.path);
             match ffmpeg_bin {
                 Some(bin) if wanted => {
                     let target = unique_path(&dir, &out.stem, &out.ext);
                     let t = target.to_string_lossy();
                     let mut args = vec!["-i", &m.path, "-map", "0", "-c", "copy"];
                     if m.ext == "ts" {
-                        args.extend(["-bsf:a", "aac_adtstoasc"]);
+                        args.extend(["-bsf:a", "aac_adtstoasc", "-avoid_negative_ts", "make_zero"]);
                     }
                     if out.ext == "opus" {
                         args.extend(["-vn"]);
@@ -109,4 +115,11 @@ mod tests {
         assert_eq!(unique_path(&d, "a", "mp4"), d.join("a (1).mp4"));
         std::fs::remove_dir_all(&d).unwrap();
     }
+}
+
+/// Whether an MP4 is fragmented (a `moof` box in its first megabyte).
+fn fragmented(path: &str) -> bool {
+    use std::io::Read;
+    let mut head = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut head)).is_ok() && head.windows(4).any(|w| w == b"moof")
 }

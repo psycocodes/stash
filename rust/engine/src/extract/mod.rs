@@ -12,6 +12,7 @@ pub mod peertube;
 pub mod reddit;
 pub mod soundcloud;
 pub mod tiktok;
+pub mod twitch;
 pub mod twitter;
 pub mod vimeo;
 pub mod youtube;
@@ -44,6 +45,8 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         imgur::NAME
     } else if soundcloud::matches(&host) {
         soundcloud::NAME
+    } else if twitch::matches(&host) {
+        twitch::NAME
     } else if tiktok::matches(&host) {
         tiktok::NAME
     } else if facebook::matches(&host) {
@@ -88,6 +91,7 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
         instagram::NAME => instagram::extract(http, url, opts),
         facebook::NAME => facebook::extract(http, url, opts),
         tiktok::NAME => tiktok::extract(http, url, opts),
+        twitch::NAME => twitch::extract(http, url, opts),
         _ => generic::extract(http, url, opts, depth),
     }
 }
