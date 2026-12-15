@@ -9,7 +9,7 @@ use std::path::Path;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Range size for chunked downloads; googlevideo throttles single huge responses.
 const CHUNK: u64 = 10 * 1024 * 1024;
@@ -19,8 +19,15 @@ const PART: u64 = 4 * 1024 * 1024;
 const WORKERS: usize = 4;
 /// HLS segments fetched ahead of the one being written (each held in memory until its turn).
 const HLS_WINDOW: usize = 2 * HLS_WORKERS;
+/// The window is also capped by size, estimated from the segments seen so far: a 12 Mbit/s stream
+/// has ~3 MB segments, which a 16-segment window would hold ~48 MB of.
+const HLS_WINDOW_BYTES: u64 = 24 * 1024 * 1024;
 /// HLS segments are small and latency-bound, so they get more connections than ranged parts.
 const HLS_WORKERS: usize = 8;
+/// A live recording starts this many segments behind the live edge, as players do.
+const LIVE_EDGE: usize = 3;
+/// A live playlist that stops growing for this long (or ten target durations) has ended.
+const LIVE_STALL: Duration = Duration::from_secs(60);
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -269,11 +276,12 @@ pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, canc
         (page.final_url.clone(), None)
     };
     // A separate audio rendition downloads alongside the video instead of after it.
+    let has_audio = audio_url.is_some();
     let adest = dest.with_extension("audio");
     let (ext, audio) = alongside(
         cancel,
-        audio_url.map(|a| move |stop: &AtomicBool| segments(client, &a, &f.headers, &adest, stop, &mut |_, _| {})),
-        |stop| segments(client, &media_url, &f.headers, dest, stop, progress),
+        audio_url.map(|a| move |stop: &AtomicBool| segments(client, &a, &f.headers, &adest, stop, &mut |_, _| {}, false)),
+        |stop| segments(client, &media_url, &f.headers, dest, stop, progress, !has_audio),
     )?;
     Ok(HlsOut { ext, audio })
 }
@@ -351,7 +359,7 @@ fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)]
     let key = match cached {
         Some(k) => k,
         None => {
-            let k = fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None }, headers, cancel)?;
+            let k = fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None, seq: 0 }, headers, cancel)?;
             keys.lock().unwrap().insert(url.clone(), k.clone());
             k
         }
@@ -376,7 +384,8 @@ fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], 
             if range.is_some() && s.status != 206 {
                 return Err(Error::Failed("server ignored the HLS byte range".into()));
             }
-            let mut buf = Vec::with_capacity(seg.range.map_or(1 << 20, |(_, n)| n as usize));
+            // Sized from the response so the buffer never grows by doubling (8 workers × 2× a segment adds up).
+            let mut buf = Vec::with_capacity(s.content_length.or(seg.range.map(|(_, n)| n)).unwrap_or(1 << 20).min(64 << 20) as usize);
             let mut chunk = vec![0u8; 256 * 1024];
             loop {
                 if cancel.load(Ordering::Relaxed) {
@@ -400,16 +409,22 @@ fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], 
 }
 
 /// Download a media playlist's segments with `WORKERS` connections, written in order to `dest`.
-/// At most `HLS_WINDOW` segments are held in memory; `<dest>.state` records "next-index length"
+/// At most `HLS_WINDOW` segments (and about `HLS_WINDOW_BYTES`) are held in memory; `<dest>.state` records "next-index length"
 /// after each write so a resume continues at the first missing segment.
-fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<String, Error> {
+fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress, live_ok: bool) -> Result<String, Error> {
     let page = playlist(client, media_url, headers)?;
     let pl = hls::parse_media(&page.body, &page.final_url);
     if pl.encrypted {
         return Err(Error::Failed("This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported".into()));
     }
+    if pl.live {
+        if !live_ok {
+            return Err(Error::Failed("Live streams with a separate audio track cannot be recorded yet".into()));
+        }
+        return live(client, media_url, headers, dest, cancel, progress, pl);
+    }
     if pl.segments.is_empty() {
-        return Err(Error::Failed("HLS playlist has no segments (live streams are not supported)".into()));
+        return Err(Error::Failed("HLS playlist has no segments".into()));
     }
     let state = dest.with_extension(format!("{}.state", dest.extension().and_then(|e| e.to_str()).unwrap_or("part")));
     let (first, mut len) = std::fs::read_to_string(&state)
@@ -423,6 +438,13 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
     let count = segs.len();
     // (next index to fetch, next index to write, fetched-but-unwritten segments)
     let shared = Mutex::new((first, first, BTreeMap::<usize, Result<Vec<u8>, Error>>::new()));
+    // Bytes and count of segments fetched so far, for the average segment size.
+    let seen = (AtomicU64::new(0), AtomicU64::new(0));
+    // Fetching segment `next` keeps segments write..=next in memory; the one being written next always may go.
+    let over = |next: usize, write: usize| {
+        let avg = seen.0.load(Ordering::Relaxed) / seen.1.load(Ordering::Relaxed).max(1);
+        next > write && (next >= write + HLS_WINDOW || (next - write + 1) as u64 * avg > HLS_WINDOW_BYTES)
+    };
     let keys = Keys::default();
     let (ready, room) = (Condvar::new(), Condvar::new());
     let stop = AtomicBool::new(false);
@@ -431,7 +453,7 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
             sc.spawn(|| loop {
                 let i = {
                     let mut g = shared.lock().unwrap();
-                    while g.0 < count && g.0 >= g.1 + HLS_WINDOW && !stop.load(Ordering::Relaxed) {
+                    while g.0 < count && over(g.0, g.1) && !stop.load(Ordering::Relaxed) {
                         g = room.wait(g).unwrap();
                     }
                     if g.0 >= count || stop.load(Ordering::Relaxed) {
@@ -441,6 +463,10 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
                     g.0 - 1
                 };
                 let r = fetch_segment(client, &segs[i], headers, &keys, cancel);
+                if let Ok(d) = &r {
+                    seen.0.fetch_add(d.len() as u64, Ordering::Relaxed);
+                    seen.1.fetch_add(1, Ordering::Relaxed);
+                }
                 let failed = r.is_err();
                 shared.lock().unwrap().2.insert(i, r);
                 ready.notify_all();
@@ -491,6 +517,67 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
     let _ = std::fs::remove_file(&state);
     let last = segs.last().map(|s| s.url.as_str()).unwrap_or("");
     let fmp4 = pl.init.is_some() || last.contains(".m4s") || last.contains(".mp4");
+    Ok(if fmp4 { "mp4" } else { "ts" }.into())
+}
+
+/// Record a live media playlist from just behind its live edge: reload it about every target
+/// duration and append each new segment in order, until the playlist ends, stops answering or stops
+/// growing, or `stop` is set. Stopping keeps what was recorded. Live recordings do not resume, and a
+/// segment that cannot be fetched is skipped rather than ending the recording.
+fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, stop: &AtomicBool, progress: Progress, mut pl: hls::MediaPlaylist) -> Result<String, Error> {
+    let mut out = File::create(dest)?;
+    let keys = Keys::default();
+    let fmp4 = pl.init.is_some();
+    if let Some(init) = &pl.init {
+        out.write_all(&fetch_segment(client, init, headers, &keys, stop)?)?;
+    }
+    let mut next = pl.segments.iter().rev().nth(LIVE_EDGE - 1).or(pl.segments.first()).map_or(0, |s| s.seq);
+    let (mut bytes, mut fresh) = (0u64, Instant::now());
+    let mut loaded = Instant::now();
+    loop {
+        let (mut got, from) = (false, next);
+        for s in pl.segments.iter().filter(|s| s.seq >= from) {
+            match fetch_segment(client, s, headers, &keys, stop) {
+                Ok(d) => {
+                    out.write_all(&d)?;
+                    bytes += d.len() as u64;
+                    got = true;
+                    progress(bytes, None);
+                }
+                Err(Error::Canceled) => break,
+                Err(_) => {} // gone from the server already; the recording continues
+            }
+            next = s.seq + 1;
+        }
+        if got {
+            fresh = Instant::now();
+        }
+        let target = Duration::from_secs(pl.target.clamp(1, 30));
+        if stop.load(Ordering::Relaxed) || !pl.live || fresh.elapsed() > (target * 10).max(LIVE_STALL) {
+            break;
+        }
+        // Reload after a target duration, or half of one when nothing new came (RFC 8216 6.3.4).
+        let wait = if got { target } else { target / 2 };
+        while loaded.elapsed() < wait && !stop.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        loaded = Instant::now();
+        pl = match playlist(client, media_url, headers) {
+            Ok(page) => hls::parse_media(&page.body, &page.final_url),
+            Err(_) if bytes > 0 => break, // the stream ended and its playlist went away
+            Err(e) => return Err(e),
+        };
+        if pl.encrypted {
+            return Err(Error::Failed("This live stream switched to DRM encryption".into()));
+        }
+    }
+    out.flush()?;
+    if bytes == 0 {
+        return Err(if stop.load(Ordering::Relaxed) { Error::Canceled } else { Error::Failed("The live stream ended before anything was recorded".into()) });
+    }
     Ok(if fmp4 { "mp4" } else { "ts" }.into())
 }
 

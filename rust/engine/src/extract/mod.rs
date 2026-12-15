@@ -212,7 +212,7 @@ pub(crate) fn encode_path(s: &str) -> String {
 
 /// Per-site support status shown in the app. Keep in step with docs/COMPATIBILITY.md.
 pub const SITES: &[(&str, &str)] = &[
-    ("YouTube / YouTube Music", "Videos, Shorts, playlists, audio-only, existing captions. No sign-in; 'made for kids' and age-restricted videos fail."),
+    ("YouTube / YouTube Music", "Videos, Shorts, playlists, audio-only, existing captions, live streams (recorded from the live edge until they end or Ctrl-C). No sign-in; 'made for kids' and age-restricted videos fail, and YouTube sometimes asks for sign-in on live streams."),
     ("X / Twitter", "Public posts with video, GIF or photos via the public embed endpoint. No sign-in."),
     ("Vimeo", "Mostly blocked: Vimeo now streams logged-out plays with DRM (FairPlay/Widevine/PlayReady); those fail with a plain DRM error. Only DRM-free videos download."),
     ("Dailymotion", "Videos via the player metadata API (HLS)."),
@@ -220,8 +220,8 @@ pub const SITES: &[(&str, &str)] = &[
     ("Facebook", "Public videos and reels (HD/SD and DASH) without sign-in. Login-walled videos fail."),
     ("Reddit", "Video posts (v.redd.it HLS) through the embed page; works where Reddit's JSON API is blocked."),
     ("TikTok", "Videos via the page's rehydration data. Unverified: tiktok.com was unreachable from the test network on 2026-12-15."),
-    ("Twitch", "Clips and past broadcasts (VODs). Live channels and subscriber-only VODs fail."),
-    ("Kick", "Clips and past broadcasts. Live channels and subscriber-only videos fail."),
+    ("Twitch", "Clips, past broadcasts (VODs) and live channels (recorded until the stream ends or Ctrl-C; Twitch's inserted ads are skipped). Subscriber-only VODs fail."),
+    ("Kick", "Clips, past broadcasts and live channels (recorded until the stream ends or Ctrl-C). Subscriber-only videos fail."),
     ("Pinterest", "Video, story and image pins; embedded videos are handed to their own site."),
     ("TED", "Talks (HLS and progressive H.264); YouTube-hosted talks go through YouTube."),
     ("Bilibili", "Videos (BV/av ids) up to 1080p without sign-in, multi-part videos as playlists. Paid and member-only videos fail."),

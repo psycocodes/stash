@@ -11,3 +11,7 @@ path = "src/main.rs"
 [dependencies]
 download-engine = { path = "../engine" }
 serde_json.workspace = true
+
+# Already in the dependency tree; used only to catch Ctrl-C so live recordings are kept.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

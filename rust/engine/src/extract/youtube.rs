@@ -2,7 +2,8 @@
 //!
 //! Independent implementation. yt-dlp's `extractor/youtube` (Unlicense) was read as a reference
 //! for InnerTube client parameters only. Verified live on 2026-12-15: the JS-less `VISIONOS`
-//! client returns direct, unthrottled stream URLs when given watch-page visitor data.
+//! client returns direct, unthrottled stream URLs when given watch-page visitor data, and for a
+//! live stream an HLS playlist whose segments download without a PO token.
 //! Limits: no JS challenge solver, so clients that need one are not used; "made for kids"
 //! videos are not served to `VISIONOS`; age-restricted and members-only videos need sign-in,
 //! which v1 does not offer.
@@ -173,7 +174,16 @@ fn video_with(http: &Http, vid: &str, vd: &str, mut initial: Option<Value>) -> R
             last_reason = format!("YouTube says: {reason}");
             continue;
         }
-        let formats = parse_formats(&pr, c.ua);
+        // A live stream is recorded from its HLS playlist (muxed TS); its adaptive formats are segmented.
+        let live = pr.pointer("/videoDetails/isLive").and_then(Value::as_bool) == Some(true);
+        let formats = match pr.pointer("/streamingData/hlsManifestUrl").and_then(Value::as_str) {
+            Some(h) if live => {
+                let mut f = super::hls_format(h);
+                f.headers = vec![("User-Agent".into(), c.ua.into())];
+                vec![f]
+            }
+            _ => parse_formats(&pr, c.ua),
+        };
         if formats.is_empty() {
             last_reason = format!("{} client returned no direct stream URLs", c.name);
             continue;
@@ -191,7 +201,7 @@ fn video_with(http: &Http, vid: &str, vd: &str, mut initial: Option<Value>) -> R
             id: vid.to_string(),
             title: details["title"].as_str().unwrap_or(vid).to_string(),
             uploader: details["author"].as_str().map(str::to_string),
-            duration: details["lengthSeconds"].as_str().and_then(|s| s.parse().ok()),
+            duration: details["lengthSeconds"].as_str().and_then(|s| s.parse().ok()).filter(|_| !live),
             extractor: NAME.into(),
             webpage_url: format!("https://www.youtube.com/watch?v={vid}"),
             thumbnail: Some(format!("https://i.ytimg.com/vi/{vid}/hqdefault.jpg")),

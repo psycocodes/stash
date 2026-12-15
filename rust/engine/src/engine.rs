@@ -21,6 +21,8 @@ pub struct Engine {
     caps: Caps,
     store: Mutex<Store>,
     cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    /// Set by `stop_all`: no queued job starts any more.
+    draining: AtomicBool,
     /// When progress was last written to disk; progress ticks save at most every `PROGRESS_SAVE`.
     saved: Mutex<Instant>,
 }
@@ -37,7 +39,7 @@ impl Engine {
     pub fn open(dir: &Path, caps: Caps) -> Result<Engine, String> {
         std::fs::create_dir_all(dir.join("work")).map_err(|e| format!("cannot create data folder: {e}"))?;
         let store = Store::load(dir)?;
-        let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), saved: Mutex::new(Instant::now()) };
+        let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), draining: AtomicBool::new(false), saved: Mutex::new(Instant::now()) };
         e.save();
         Ok(e)
     }
@@ -160,6 +162,14 @@ impl Engine {
         Ok(())
     }
 
+    /// Stop everything, for a desktop interrupt: live recordings end and keep what they recorded
+    /// (and are finalised as usual), other running downloads stop and resume on the next start, and no
+    /// queued job starts.
+    pub fn stop_all(&self) {
+        self.draining.store(true, Ordering::Relaxed);
+        self.cancels.lock().unwrap().values().for_each(|f| f.store(true, Ordering::Relaxed));
+    }
+
     /// Progress is kept in memory for `jobs()`; the file only needs it for a resume after a crash.
     fn save_progress(&self) {
         if self.saved.lock().unwrap().elapsed() >= PROGRESS_SAVE {
@@ -171,6 +181,9 @@ impl Engine {
     /// when nothing is queued. Blocking; call from a worker thread. Several threads may call it
     /// at once: each claims a different job.
     pub fn run_next(&self) -> Option<u64> {
+        if self.draining.load(Ordering::Relaxed) {
+            return None;
+        }
         let (id, url, options) = {
             let mut st = self.store.lock().unwrap();
             let j = st.jobs.iter_mut().find(|j| j.state == State::Queued && j.kind != Kind::Import)?;
@@ -187,9 +200,18 @@ impl Engine {
         match res {
             Ok(()) => {}
             Err(DlError::Canceled) => {
-                // State was set by control(); clean up a cancelled job's files.
-                if self.update(id, |j| j.state) == Some(State::Canceled) {
-                    let _ = std::fs::remove_dir_all(self.work_dir(id));
+                // State was set by control(); clean up a cancelled job's files. A job interrupted by
+                // `stop_all` is still Running: queue it again so the next start resumes it.
+                match self.update(id, |j| {
+                    if j.state == State::Running {
+                        j.state = State::Queued;
+                    }
+                    j.state
+                }) {
+                    Some(State::Canceled) => {
+                        let _ = std::fs::remove_dir_all(self.work_dir(id));
+                    }
+                    _ => {}
                 }
             }
             Err(DlError::Failed(e)) => {
@@ -223,7 +245,7 @@ impl Engine {
                 s.spawn(|| loop {
                     match self.run_next() {
                         Some(id) => after(id),
-                        None if self.has_work() => std::thread::sleep(Duration::from_millis(100)),
+                        None if self.has_work() && !self.draining.load(Ordering::Relaxed) => std::thread::sleep(Duration::from_millis(100)),
                         None => break,
                     }
                 });
@@ -321,6 +343,9 @@ impl Engine {
                 if let Some(j) = st.get(id) {
                     if download::is_hls(f) {
                         j.progress = t.map(|t| done as f32 / t.max(1) as f32);
+                        if t.is_none() {
+                            j.bytes = done; // a live recording counts bytes
+                        }
                     } else {
                         let all = base + done + audio_done.load(Ordering::Relaxed);
                         j.bytes = all;

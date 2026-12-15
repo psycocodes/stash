@@ -4,9 +4,21 @@
 //!            --jobs N: downloads at once (playlist items too), default 3; --batch-file: links one per line ("-" = stdin)
 //!   download --probe <url>       print extractor output as JSON
 //!   download --sites             print per-site status
+//!
+//! Live streams record until they end; Ctrl-C stops the recording and keeps it (a second Ctrl-C quits at once).
 
 use download_engine::{Caps, Engine, Options, State, extract, finalize, http::Http};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" fn on_interrupt(_: libc::c_int) {
+    if INTERRUPTED.swap(true, Ordering::Relaxed) {
+        unsafe { libc::_exit(130) }
+    }
+}
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -66,7 +78,7 @@ fn main() {
             }
         }
     }
-    let failed = std::sync::atomic::AtomicBool::new(false);
+    let failed = AtomicBool::new(false);
     // Jobs a previous run downloaded but did not finalise run first, then the queue.
     let ids: Vec<u64> = engine.ready().iter().map(|j| j.id).collect();
     let finish = |id: u64| {
@@ -75,12 +87,12 @@ fn main() {
                 State::Downloaded => match engine.finalize_local(id, &out, ffmpeg.as_deref()) {
                     Ok(files) => files.iter().for_each(|f| println!("{f}")),
                     Err(e) => {
-                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                        failed.store(true, Ordering::Relaxed);
                         eprintln!("#{id}: finalise failed: {e}")
                     }
                 },
                 State::Failed => {
-                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                    failed.store(true, Ordering::Relaxed);
                     eprintln!("#{id} failed: {}", j.error.unwrap_or_default())
                 }
                 State::Queued => eprintln!("#{id} will retry: {}", j.error.unwrap_or_default()),
@@ -89,6 +101,25 @@ fn main() {
         }
     };
     ids.into_iter().for_each(&finish);
-    engine.run_all(jobs, finish);
-    std::process::exit(if failed.into_inner() { 1 } else { 0 });
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGINT, on_interrupt as *const () as libc::sighandler_t);
+    }
+    let done = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while !done.load(Ordering::Relaxed) {
+                if INTERRUPTED.load(Ordering::Relaxed) {
+                    eprintln!("stopping: live recordings are kept, other downloads resume next time (Ctrl-C again quits now)");
+                    engine.stop_all();
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        });
+        engine.run_all(jobs, finish);
+        done.store(true, Ordering::Relaxed);
+    });
+    let code = if INTERRUPTED.load(Ordering::Relaxed) { 130 } else if failed.into_inner() { 1 } else { 0 };
+    std::process::exit(code);
 }

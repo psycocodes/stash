@@ -17,6 +17,8 @@ pub struct Segment {
     pub url: String,
     pub range: Option<(u64, u64)>,
     pub key: Option<(String, [u8; 16])>,
+    /// Media sequence number, which identifies the segment across reloads of a live playlist.
+    pub seq: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -26,6 +28,10 @@ pub struct MediaPlaylist {
     pub segments: Vec<Segment>,
     /// Encrypted with something other than AES-128 (SAMPLE-AES, DRM), which is not supported.
     pub encrypted: bool,
+    /// A live (or still growing event) playlist: no `#EXT-X-ENDLIST` and not typed VOD.
+    pub live: bool,
+    /// `#EXT-X-TARGETDURATION` in seconds: how often a live playlist should be reloaded.
+    pub target: u64,
 }
 
 /// `0x…` hex IV.
@@ -137,10 +143,22 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
     // Active AES-128 key (URL, explicit IV); without an IV the segment's media sequence number is used.
     let (mut key, mut seq): (Option<(String, Option<[u8; 16]>)>, u128) = (None, 0);
     let seg_key = |key: &Option<(String, Option<[u8; 16]>)>, seq: u128| key.as_ref().map(|(u, iv)| (u.clone(), iv.unwrap_or(seq.to_be_bytes())));
+    let (mut ended, mut vod, mut twitch, mut ad) = (false, false, false, false);
     for l in text.lines().map(str::trim) {
         if l.starts_with("#EXT-X-MAP:") {
             let k = seg_key(&key, seq);
-            p.init = attr(l, "URI").map(|u| Segment { url: resolve(base, &u), range: attr(l, "BYTERANGE").and_then(|r| byterange(&r, 0)), key: k });
+            p.init = attr(l, "URI").map(|u| Segment { url: resolve(base, &u), range: attr(l, "BYTERANGE").and_then(|r| byterange(&r, 0)), key: k, seq: 0 });
+        } else if l == "#EXT-X-ENDLIST" {
+            ended = true;
+        } else if let Some(t) = l.strip_prefix("#EXT-X-PLAYLIST-TYPE:") {
+            vod = t.trim() == "VOD";
+        } else if let Some(t) = l.strip_prefix("#EXT-X-TARGETDURATION:") {
+            p.target = t.trim().parse().unwrap_or(0);
+        } else if l.starts_with("#EXT-X-TWITCH-") {
+            twitch = true;
+        } else if let Some(inf) = l.strip_prefix("#EXTINF:") {
+            // Twitch titles its own live segments "live"; stitched-in ads carry other titles.
+            ad = twitch && inf.split_once(',').is_some_and(|(_, t)| !t.trim().is_empty() && t.trim() != "live");
         } else if let Some(n) = l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             seq = n.trim().parse().unwrap_or(0);
         } else if l.starts_with("#EXT-X-KEY:") {
@@ -159,10 +177,13 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
             let same = p.segments.last().is_some_and(|s| s.url == url);
             let range = pending.take().and_then(|r| byterange(&r, if same { prev_end } else { 0 }));
             prev_end = range.map_or(0, |(o, n)| o + n);
-            p.segments.push(Segment { url, range, key: seg_key(&key, seq) });
+            if !std::mem::take(&mut ad) {
+                p.segments.push(Segment { url, range, key: seg_key(&key, seq), seq: seq as u64 });
+            }
             seq += 1;
         }
     }
+    p.live = !ended && !vod;
     p
 }
 
@@ -280,6 +301,19 @@ mod tests {
         assert_eq!(p.segments.iter().map(|s| s.url.as_str()).collect::<Vec<_>>(), vec!["https://h.example/a/seg1.m4s", "https://h.example/a/seg2.m4s"]);
         assert!(p.segments.iter().all(|s| s.range.is_none()));
         assert!(!p.encrypted);
+    }
+
+    #[test]
+    fn live_playlists() {
+        let m = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:3545\n#EXT-X-TWITCH-LIVE-SEQUENCE:3545\n#EXTINF:2.000,live\na.ts\n#EXTINF:2.000,Amazon|123\nad.ts\n#EXTINF:2.000,live\nb.ts\n";
+        let p = parse_media(m, "https://h/x/p.m3u8");
+        assert!(p.live);
+        assert_eq!(p.target, 6);
+        assert_eq!(p.segments.iter().map(|s| (s.url.as_str(), s.seq)).collect::<Vec<_>>(), vec![("https://h/x/a.ts", 3545), ("https://h/x/b.ts", 3547)]);
+        assert!(!parse_media("#EXTM3U\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n", "https://h/").live);
+        assert!(!parse_media("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:4,\na.ts\n", "https://h/").live);
+        // Titles are kept outside Twitch.
+        assert_eq!(parse_media("#EXTM3U\n#EXTINF:4,Intro\na.ts\n", "https://h/").segments.len(), 1);
     }
 
     #[test]

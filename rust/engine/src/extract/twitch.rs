@@ -2,10 +2,12 @@
 //! web client id, no account. Clips: the `ShareClipRenderStatus` persisted query lists the
 //! MP4 renditions, which need the clip's playback token appended. VODs: one query returns the
 //! metadata and a playback access token, which opens the HLS master on usher.ttvnw.net
-//! (source "chunked" quality, transcodes and audio-only). Live channels are not supported.
+//! (source "chunked" quality, transcodes and audio-only). Live channels: the same token query for the
+//! channel opens its live HLS master, which the downloader records until the stream ends.
 //!
 //! Independent implementation; yt-dlp's `twitch.py` (Unlicense) was read for the client id,
-//! the persisted-query hash and the usher parameters. Verified live on 2026-12-15.
+//! the persisted-query hash and the usher parameters. Verified live on 2026-12-15 (live: a public
+//! channel's token and live playlist, segments titled "live").
 
 use super::{file_format, hls_format};
 use crate::http::Http;
@@ -25,6 +27,7 @@ pub fn matches(host: &str) -> bool {
 enum Target {
     Clip(String),
     Vod(String),
+    Live(String),
 }
 
 fn target(url: &str) -> Option<Target> {
@@ -32,7 +35,7 @@ fn target(url: &str) -> Option<Target> {
     let q = |k: &str| u.query_pairs().find(|(x, _)| x == k).map(|(_, v)| v.into_owned());
     let (host, path) = (u.host_str()?, u.path());
     if host == "player.twitch.tv" {
-        return q("video").map(|v| Target::Vod(v.trim_start_matches('v').to_string())).or_else(|| q("clip").map(Target::Clip));
+        return q("video").map(|v| Target::Vod(v.trim_start_matches('v').to_string())).or_else(|| q("clip").map(Target::Clip)).or_else(|| q("channel").map(|c| Target::Live(c.to_ascii_lowercase())));
     }
     if host == "clips.twitch.tv" {
         return q("clip").or_else(|| path.rsplit('/').find(|s| !s.is_empty()).map(str::to_string)).filter(|s| s != "embed").map(Target::Clip);
@@ -43,7 +46,13 @@ fn target(url: &str) -> Option<Target> {
     if let Some(c) = Regex::new(r"^/(?:videos|[^/]+/v(?:ideo)?)/v?(\d+)").unwrap().captures(path) {
         return Some(Target::Vod(c[1].to_string()));
     }
-    q("vodID").map(Target::Vod)
+    if let Some(v) = q("vodID") {
+        return Some(Target::Vod(v));
+    }
+    // twitch.tv/<channel>: anything else of one segment is a site page, not a channel.
+    const PAGES: &[&str] = &["directory", "videos", "settings", "search", "downloads", "jobs", "turbo", "subscriptions", "inventory", "wallet", "drops", "friends", "messages", "store", "p", "login", "signup", "following", "prime", "bits", "embed"];
+    let login = Regex::new(r"^/([A-Za-z0-9_]{3,25})/?$").unwrap().captures(path)?[1].to_ascii_lowercase();
+    (!PAGES.contains(&login.as_str())).then_some(Target::Live(login))
 }
 
 fn gql(http: &Http, body: &Value) -> Result<Value, String> {
@@ -54,7 +63,8 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     match target(url) {
         Some(Target::Clip(slug)) => clip(http, &slug),
         Some(Target::Vod(id)) => vod(http, &id, url),
-        None => Err("Unsupported Twitch link: clips and past broadcasts (/videos/<id>) work; live channels are not supported".into()),
+        Some(Target::Live(login)) => live(http, &login),
+        None => Err("Unsupported Twitch link: channels, clips and past broadcasts (/videos/<id>) work".into()),
     }
 }
 
@@ -136,6 +146,37 @@ fn vod(http: &Http, id: &str, url: &str) -> Result<Extracted, String> {
     }))
 }
 
+fn live(http: &Http, login: &str) -> Result<Extracted, String> {
+    let query = format!(
+        r#"{{ user(login: "{login}") {{ displayName stream {{ id title previewImageURL(width: 1280, height: 720) }} }}
+            streamPlaybackAccessToken(channelName: "{login}", params: {{ platform: "web", playerBackend: "mediaplayer", playerType: "site" }}) {{ value signature }} }}"#
+    );
+    let r = gql(http, &json!({ "query": query }))?;
+    let u = r.pointer("/data/user").filter(|u| u.is_object()).ok_or("This Twitch channel does not exist")?;
+    let name = u["displayName"].as_str().unwrap_or(login);
+    let s = u.get("stream").filter(|s| s.is_object()).ok_or_else(|| format!("{name} is not live on Twitch right now"))?;
+    let tok = &r["data"]["streamPlaybackAccessToken"];
+    let (value, sig) = (tok["value"].as_str().ok_or("Twitch gave no playback token")?, tok["signature"].as_str().unwrap_or(""));
+    let master = format!(
+        "https://usher.ttvnw.net/api/channel/hls/{login}.m3u8?allow_source=true&allow_audio_only=true&platform=web&player=twitchweb&supported_codecs=h264&playlist_include_framerate=true&p={}&sig={}&token={}",
+        std::process::id() % 9_000_000 + 1_000_000,
+        enc(sig),
+        enc(value)
+    );
+    Ok(Extracted::Media(Media {
+        id: s["id"].as_str().unwrap_or(login).to_string(),
+        title: s["title"].as_str().filter(|t| !t.is_empty()).map_or_else(|| format!("{name} live"), str::to_string),
+        uploader: Some(name.to_string()),
+        duration: None,
+        extractor: NAME.into(),
+        webpage_url: format!("https://www.twitch.tv/{login}"),
+        thumbnail: s["previewImageURL"].as_str().map(str::to_string),
+        formats: vec![hls_format(&master)],
+        subtitles: vec![],
+        filename: None,
+    }))
+}
+
 fn enc(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
@@ -148,6 +189,7 @@ mod tests {
         target(u).map(|t| match t {
             Target::Clip(s) => format!("clip:{s}"),
             Target::Vod(s) => format!("vod:{s}"),
+            Target::Live(s) => format!("live:{s}"),
         })
     }
 
@@ -160,6 +202,9 @@ mod tests {
         assert_eq!(t("https://www.twitch.tv/videos/2928653119").as_deref(), Some("vod:2928653119"));
         assert_eq!(t("http://www.twitch.tv/riotgames/v/6528877?t=5m10s").as_deref(), Some("vod:6528877"));
         assert_eq!(t("http://player.twitch.tv/?t=5m10s&video=v6528877").as_deref(), Some("vod:6528877"));
-        assert_eq!(t("https://www.twitch.tv/riotgames"), None);
+        assert_eq!(t("https://www.twitch.tv/RiotGames").as_deref(), Some("live:riotgames"));
+        assert_eq!(t("https://player.twitch.tv/?channel=shroud&parent=x").as_deref(), Some("live:shroud"));
+        assert_eq!(t("https://www.twitch.tv/directory"), None);
+        assert_eq!(t("https://www.twitch.tv/riotgames/schedule"), None);
     }
 }
