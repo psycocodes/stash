@@ -110,3 +110,37 @@ This is the durable log for the two five-hour implementation blocks. A scheduled
     - SoundCloud: legacy private-link tracks answer 401.
     - YouTube: bare video IDs.
   - **Tester round 2** started on binary 9f90856.
+- 2026-12-15T08:40Z: round-2 findings fixed; tester round 3 running on binary 11f2dc2.
+  - **Tester round 2** (binary 9f90856): 88 live comparisons. 31 pass, 37 partial, 11 fail on our side, 9 fail for both tools. All 6 downloads decoded.
+    - Report: `~/.cache/download-dev/reports/round-2/summary.md`.
+  - Commits:
+    - decf01a, SoundCloud:
+      - Private-link tracks: the stream URL already carries `?secret_token=`, and appending a second `?` caused the 404 or 401.
+      - `api.soundcloud.com/{tracks,playlists,users}/ID` links are now handled.
+      - Artist root pages list uploads and reposts. The /tracks, /albums, /sets, /reposts, /likes and /spotlight tabs use yt-dlp's api-v2 endpoints.
+    - 11f2dc2, generic extractor:
+      - RSS, podcast, Atom and XSPF feeds become playlists.
+      - The browser user agent is now Chrome 156; media.w3.org rejects Chrome 140 with 403.
+    - 11f2dc2, other sites:
+      - PeerTube: `/api/v1/videos/<id>` paths and the `peertube:host:id` shorthand.
+      - Imgur: `/r/` and `/topic/` links.
+      - archive.org: duration of the original file, including `.shn`.
+      - Bandcamp: album ids are the URL slug.
+      - Bluesky: titles use yt-dlp's format.
+      - YouTube: the empty-playlist error quotes YouTube's hidden-videos notice.
+  - Verified live:
+    - SoundCloud private track: MP3, 9.9 s, decodes.
+    - All SoundCloud URL forms and tabs probe with entries.
+    - Feeds: 50, 1 and 12 entries.
+    - PeerTube API path and archive.org `.shn` duration (338 s) match yt-dlp.
+  - Intentional differences from yt-dlp:
+    - A watch or embed link with `list=` returns the video.
+    - A single-item Imgur album returns the media item.
+    - An HLS master is one format; the variant is picked at download.
+  - Not done yet:
+    - DASH (`.mpd`) support.
+    - X: broadcasts, long-form video, multi-video posts and captions.
+    - Vimeo: channel URLs and encrypted HLS.
+    - Dailymotion: the CDN answers 403.
+    - YouTube: bare video IDs.
+    - PeerTube captions: we fetch every track the author published (34 on FramaTube), while yt-dlp returns none. This policy needs the user's decision.
