@@ -217,3 +217,20 @@ The user allowed at most two five-hour blocks for this request.
     - Fix the Android/engine `pause` of a live job (a resume restarts the recording).
     - Add more extractors with agents.
     - Cache YouTube visitor data and the SoundCloud client id across runs.
+- 2026-12-15T13:20Z onward, block 2 (engine only):
+  - `5df89ac`: YouTube visitor data and SoundCloud's client id are kept between runs in `<data>/session-cache.json` (atomic write, expiry per key). A second YouTube run needs 1 request and 0.32 s, down from 2 requests and 0.98 s. A second SoundCloud run needs 3 requests and 0.95 s, down from 5 and 1.51 s.
+  - `43dcd4b`: the CLI said "#1 Running" for a failed attempt that another worker had already retried; it now says "will retry".
+  - New extractors, drafted by Hydrogen and Haiku agents; each was reviewed, built and verified live in the main session:
+    - `2d37ff8` Steam store trailers. CS2 (730) lists 4 trailers; Portal (400) downloaded as H.264 394p + AAC, 142 s.
+    - `fe0e6c3` Pixeldrain files and lists. `pixeldrain.net/u/VFjemoqC` downloaded (1.8 MB). `pixeldrain.com` does not answer from this ISP; the link is not rewritten to `.net` automatically.
+    - `4dd2b8a` Bilibili live rooms. Extraction works. Recording is unverified because the bilivideo.com CDN times out from this network.
+    - `bfac036` MediaFire files and folders. Both downloaded exactly (233,373 bytes).
+    - `9123b23` OneDrive / SharePoint share links. A public SharePoint business video downloaded exactly (10,644,750 bytes, 6.3 s, 14 MB RSS). Personal `1drv.ms` links are unverified: no working public link was found.
+  - `9123b23`: the shared HTTP client now sends cookies set during a redirect chain to later hops on the same host, as browsers do. SharePoint sets its guest cookie on the first 302; without it the chain ended at the sign-in page. Local-server test. The guest cookie is stored in the job's saved headers in local state, not in Git; it is an anonymous share session, not a credential.
+  - Engine tests: 156.
+  - Still open:
+    - VPN checks for TikTok, Streamable, YouTube live and Bilibili live recording. ProtonVPN needs a fresh sign-in.
+    - YouTube live has answered `LOGIN_REQUIRED` from this IP since about 18:30 IST.
+    - Pausing a live job restarts the recording on resume.
+    - Live streams with a separate audio track cannot be recorded.
+    - DASH is not supported.
