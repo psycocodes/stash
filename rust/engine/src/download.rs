@@ -265,12 +265,7 @@ pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, canc
     let page = playlist(client, &f.url, &f.headers)?;
     let (media_url, audio_url) = if hls::is_master(&page.body) {
         let vs = hls::parse_master(&page.body, &page.final_url);
-        let pick = vs
-            .iter()
-            .filter(|v| max_height.is_none_or(|m| v.height.is_none_or(|h| h <= m)))
-            .max_by_key(|v| (v.height.unwrap_or(0), v.bandwidth))
-            .or_else(|| vs.iter().min_by_key(|v| v.bandwidth))
-            .ok_or_else(|| Error::Failed("HLS master playlist has no variants".into()))?;
+        let pick = hls::pick_variant(&vs, max_height).ok_or_else(|| Error::Failed("HLS master playlist has no variants".into()))?;
         (pick.url.clone(), pick.audio_url.clone())
     } else {
         (page.final_url.clone(), None)

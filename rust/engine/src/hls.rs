@@ -10,6 +10,17 @@ pub struct Variant {
     pub audio_url: Option<String>,
 }
 
+/// The tallest variant within `max_height` (the smallest one when none fits). At equal height H.264
+/// beats HEVC, Dolby Vision, AV1 and VP9, which some players cannot decode; then the higher bandwidth wins.
+pub fn pick_variant(vs: &[Variant], max_height: Option<u32>) -> Option<&Variant> {
+    const NEWER: [&str; 6] = ["hev1", "hvc1", "dvh1", "dvhe", "av01", "vp09"];
+    let plain = |v: &Variant| v.codecs.as_deref().is_none_or(|c| !NEWER.iter().any(|n| c.contains(n)));
+    vs.iter()
+        .filter(|v| max_height.is_none_or(|m| v.height.is_none_or(|h| h <= m)))
+        .max_by_key(|v| (v.height.unwrap_or(0), plain(v), v.bandwidth))
+        .or_else(|| vs.iter().min_by_key(|v| v.bandwidth))
+}
+
 /// One media segment: a URL, or a byte range `(offset, length)` of it (`#EXT-X-BYTERANGE`),
 /// and for AES-128 streams the key URL and IV.
 #[derive(Clone, Debug, PartialEq)]
@@ -333,5 +344,15 @@ mod tests {
         assert_eq!(super::resolve(base, "seg1.ts?x=1"), "https://cdn.example/v/seg1.ts?x=1");
         assert_eq!(super::resolve("https://cdn.example/v/m.m3u8?token=t", "seg1.ts"), "https://cdn.example/v/seg1.ts");
         assert_eq!(super::resolve("https://a.akamaized.net/hls/m.m3u8?__gda__=1_ab", "v.m3u8"), "https://a.akamaized.net/hls/v.m3u8?__gda__=1_ab");
+    }
+
+    #[test]
+    fn variant_pick_prefers_h264_at_equal_height() {
+        let m = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4286816,CODECS=\"avc1.640028,mp4a.40.2\",RESOLUTION=1920x1080\navc1080.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=4488776,CODECS=\"hev1.1.6.L120.B0,mp4a.40.2\",RESOLUTION=1920x1080\nhevc1080.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2758336,CODECS=\"hev1.1.6.L93.B0,mp4a.40.2\",RESOLUTION=1280x720\nhevc720.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360\n360.m3u8\n";
+        let vs = super::parse_master(m, "https://x.example/master.m3u8");
+        let pick = |h| super::pick_variant(&vs, h).map(|v| v.url.rsplit('/').next().unwrap().to_string());
+        assert_eq!(pick(None).as_deref(), Some("avc1080.m3u8"));
+        assert_eq!(pick(Some(720)).as_deref(), Some("hevc720.m3u8")); // the only 720p variant
+        assert_eq!(pick(Some(100)).as_deref(), Some("360.m3u8")); // none fits: the smallest
     }
 }
