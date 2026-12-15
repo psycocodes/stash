@@ -194,3 +194,26 @@ The user allowed at most two five-hour blocks for this request.
     - `a25c8db`: `DL_TRACE=1` lists each request on stderr.
   - Measured, no change needed: connections are pooled (a YouTube download opens 3, an NRK HLS download 9); extraction takes 2 requests on YouTube and Reddit, 1 on Bilibili; SoundCloud's client id is already cached per process; idle CLI start is 12 MB RSS.
   - Not measurable on this network: the line carries about 2.4 MB/s on one connection and 2.6 MB/s on four, so part size and worker count cannot show a throughput difference here. Redirect-memo and probe timings stayed inside the noise while the tester shared the line; their effect is shown by request counts, not wall time.
+- 2026-12-15T13:20Z (18:50 IST), block-1 checkpoint. Excluded waits: 04:40:15Z–08:00:04Z and 11:15:03Z–13:01:22Z (usage limits). Final boundary 18:19:42Z, shifted only by further documented waits.
+  - The user asked (16:33 IST) about geo-blocks (use ProtonVPN), live streams, more optimisation, the low site count, and whether more extractors make the app bigger.
+  - Done and verified live:
+    - `5bf5aca` live HLS recording. The recorder starts 3 segments behind the live edge, reloads at the target duration (RFC 8216 §6.3.4), and ends on `#EXT-X-ENDLIST`, a stalled playlist or Ctrl-C. Ctrl-C keeps the recording; a second Ctrl-C quits. Twitch's stitched ads are skipped. Recorded: Twitch 30 s (MP4), Kick 24 s (480p), Rumble 26 s.
+    - YouTube live is implemented through the `VISIONOS` HLS manifest. At 16:40 IST the manifest and segments downloaded without a PO token. From 18:30 IST YouTube answered `LOGIN_REQUIRED` for live videos from this IP (VODs still work), so the end-to-end recording is unverified.
+    - HLS memory. Segment buffers are sized from `Content-Length`, and buffered segments are capped at 24 MB. Kick clip peak RSS without ffmpeg: 42–48 MB, against 48–66 MB on `a25c8db`, at the same speed.
+    - `1289c13` benchmark round 2 (`docs/BENCHMARK.md`): downloads 1.0–1.9× faster on matched files, extraction 1.9–5.3× faster. The engine completed every run; yt-dlp failed the YouTube 1080p playlist (sign-in request) and Reddit.
+    - New extractors, drafted by Hydrogen and Haiku agents and reviewed, built and verified in the main session:
+      - `8a1539c` Brightcove (HLS download; found in generic pages), Spreaker (episode, plus a 143-episode show), Streamable (unverified: unreachable from this ISP).
+      - `4be4210` Rumble: MP4, HLS and live. Its Cloudflare refuses a browser User-Agent from our TLS client 4 times in 5, and accepts an honest tool User-Agent.
+      - `4be4210` Kaltura: 360p MP4 of 38 MB, plus English TTML. Kaltura's sizes are rounded kilobytes, which broke ranged parts, so the size is now learned from the first response.
+    - `e4dbc98` files from feeds and playlists are named after the entry title, not `default.mp3`.
+  - Dropped after review:
+    - Newgrounds: NG Guard bot wall, not bypassed.
+    - The feed module: duplicates the existing generic RSS/Atom support, which already lists NPR's 355 episodes.
+    - Wikimedia Commons: the API works, but `upload.wikimedia.org` answers 429 to this client. The draft is parked at `/tmp/claude-1000/swarm-r6/wikimedia.rs.parked`.
+  - Size: in a symbol build, extractor code is 533 KB for about 56 extractors (about 9.5 KB each), out of a 6.37 MB binary. Dependencies and std (TLS, regex, HTTP, JSON) are 4.2 MB.
+  - Blocked: ProtonVPN's saved session expired (401). The secret prompt for re-sign-in got no answer, so TikTok, Streamable and YouTube-live checks from outside India are still pending.
+  - Plan for block 2:
+    - Re-sign into the VPN when the user is present.
+    - Fix the Android/engine `pause` of a live job (a resume restarts the recording).
+    - Add more extractors with agents.
+    - Cache YouTube visitor data and the SoundCloud client id across runs.
