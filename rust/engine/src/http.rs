@@ -20,6 +20,8 @@ pub struct Page {
     pub final_url: String,
     pub content_type: String,
     pub body: String,
+    /// `name=value` pairs from the response's Set-Cookie headers, joined for a Cookie header.
+    pub cookies: String,
 }
 
 /// An open response whose body has not been read yet.
@@ -81,13 +83,20 @@ impl Http {
         let status = resp.status().as_u16();
         let final_url = resp.get_uri().to_string();
         let content_type = Self::header(resp, "content-type").unwrap_or_default();
+        let cookies = resp
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|v| v.to_str().ok()?.split(';').next().map(str::trim).map(str::to_string))
+            .collect::<Vec<_>>()
+            .join("; ");
         let body = resp
             .body_mut()
             .with_config()
             .limit(TEXT_LIMIT)
             .read_to_string()
             .map_err(|e| format!("reading response failed: {e}"))?;
-        Ok(Page { status, final_url, content_type, body })
+        Ok(Page { status, final_url, content_type, body, cookies })
     }
 
     pub fn post_json(&self, url: &str, headers: Headers, body: &serde_json::Value) -> Result<serde_json::Value, String> {
