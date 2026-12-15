@@ -89,11 +89,15 @@ impl Http {
 
     /// GET (or POST with `body`), following redirects. Header lines go out in a browser's order
     /// and casing: Cloudflare-fronted CDNs (Dailymotion) refuse lowercase or reordered names.
-    fn send(&self, url: &str, headers: Headers, mut body: Option<&str>) -> Result<(Response, String), String> {
+    /// Cookies set along a redirect chain go to later hops on the same host, as in a browser (a
+    /// SharePoint share link sets its guest cookie on the first 302), and are returned as `name=value`s.
+    fn send(&self, url: &str, headers: Headers, mut body: Option<&str>) -> Result<(Response, String, Vec<String>), String> {
         let mut url = url.to_string();
-        let mut headers: Vec<(&str, &str)> = headers.to_vec();
+        let mut headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let mut jar: Vec<String> = Vec::new();
         for _ in 0..=MAX_REDIRECTS {
-            let lines = browser_headers(&url, &headers);
+            let refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            let lines = browser_headers(&url, &refs);
             let resp = match body {
                 Some(b) => raw_headers(self.agent.post(&url), &lines).send(b),
                 None => raw_headers(self.agent.get(&url), &lines).call(),
@@ -104,14 +108,21 @@ impl Http {
                 eprintln!("TRACE {} {} {}", resp.status().as_u16(), if body.is_some() { "POST" } else { "GET" }, url.split('?').next().unwrap_or(&url));
             }
             let location = Self::header(&resp, "location");
-            let (status, Some(location)) = (resp.status().as_u16(), location) else { return Ok((resp, url)) };
+            let (status, Some(location)) = (resp.status().as_u16(), location) else { return Ok((resp, url, jar)) };
             if !matches!(status, 301 | 302 | 303 | 307 | 308) {
-                return Ok((resp, url));
+                return Ok((resp, url, jar));
             }
+            let set = set_cookies(&resp);
             let next = url::Url::parse(&url).and_then(|b| b.join(&location)).map_err(|_| format!("bad redirect from {}", host_of(&url)))?.to_string();
             if host_of(&next) != host_of(&url) {
                 headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization"));
+            } else if !set.is_empty() {
+                let old = headers.iter().position(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|i| headers.remove(i).1);
+                let names: Vec<&str> = set.iter().filter_map(|c| c.split('=').next()).collect();
+                let kept = old.iter().flat_map(|o| o.split("; ")).filter(|c| !names.contains(&c.split('=').next().unwrap_or(""))).map(str::to_string);
+                headers.push(("Cookie".into(), kept.chain(set.iter().cloned()).collect::<Vec<_>>().join("; ")));
             }
+            jar.extend(set);
             if !matches!(status, 307 | 308) {
                 body = None;
                 headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
@@ -122,8 +133,8 @@ impl Http {
     }
 
     pub fn get(&self, url: &str, headers: Headers) -> Result<Page, String> {
-        let (mut resp, final_url) = self.send(url, headers, None)?;
-        Self::page(&mut resp, final_url)
+        let (mut resp, final_url, jar) = self.send(url, headers, None)?;
+        Self::page(&mut resp, final_url, jar)
     }
 
     /// `get` that reuses a successful answer for `CACHE_TTL`: for pages every item of a playlist
@@ -149,20 +160,15 @@ impl Http {
     }
 
     pub fn post(&self, url: &str, headers: Headers, body: &str) -> Result<Page, String> {
-        let (mut resp, final_url) = self.send(url, headers, Some(body))?;
-        Self::page(&mut resp, final_url)
+        let (mut resp, final_url, jar) = self.send(url, headers, Some(body))?;
+        Self::page(&mut resp, final_url, jar)
     }
 
-    fn page(resp: &mut Response, final_url: String) -> Result<Page, String> {
+    fn page(resp: &mut Response, final_url: String, mut jar: Vec<String>) -> Result<Page, String> {
         let status = resp.status().as_u16();
         let content_type = Self::header(resp, "content-type").unwrap_or_default();
-        let cookies = resp
-            .headers()
-            .get_all("set-cookie")
-            .iter()
-            .filter_map(|v| v.to_str().ok()?.split(';').next().map(str::trim).map(str::to_string))
-            .collect::<Vec<_>>()
-            .join("; ");
+        jar.extend(set_cookies(resp));
+        let cookies = jar.join("; ");
         let body = resp
             .body_mut()
             .with_config()
@@ -234,7 +240,7 @@ impl Http {
         if let Some(r) = &r {
             h.push(("Range", r));
         }
-        let (resp, final_url) = self.send(url, &h, None).map_err(|e| e.replacen("request to", "download from", 1))?;
+        let (resp, final_url, _) = self.send(url, &h, None).map_err(|e| e.replacen("request to", "download from", 1))?;
         let status = resp.status().as_u16();
         let content_type = Self::header(&resp, "content-type").unwrap_or_default();
         let content_length = Self::header(&resp, "content-length").and_then(|v| v.parse().ok());
@@ -268,6 +274,11 @@ fn raw_headers<B>(mut req: ureq::RequestBuilder<B>, lines: &[(String, String)]) 
         req = req.header_raw(k, v.as_bytes());
     }
     req
+}
+
+/// `name=value` of each Set-Cookie header.
+fn set_cookies(resp: &Response) -> Vec<String> {
+    resp.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()?.split(';').next().map(str::trim).map(str::to_string)).collect()
 }
 
 pub fn host_of(url: &str) -> String {
@@ -326,5 +337,33 @@ mod tests {
         let paths = log.lock().unwrap().clone();
         assert_eq!(paths.iter().filter(|p| p.starts_with("/once-target")).count(), 4);
         assert_eq!(paths.len(), 7);
+    }
+
+    #[test]
+    fn redirect_keeps_cookies_set_on_the_way() {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let (mut line, mut cookie) = (String::new(), String::new());
+                r.read_line(&mut line).unwrap();
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).unwrap() <= 2 { break }
+                    if let Some(v) = h.strip_prefix("Cookie: ").or_else(|| h.strip_prefix("cookie: ")) { cookie = v.trim().into() }
+                }
+                let head = match (line.split(' ').nth(1).unwrap_or(""), cookie.as_str()) {
+                    ("/share", "a=old") => "302 Found\r\nSet-Cookie: s=1; path=/\r\nSet-Cookie: a=new\r\nLocation: /file".into(),
+                    ("/file", "s=1; a=new") => "200 OK".to_string(),
+                    (_, c) => format!("403 Forbidden\r\nX-Got: {c}"),
+                };
+                let _ = write!(&c, "HTTP/1.1 {head}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            }
+        });
+        let page = super::Http::new().get(&format!("{base}/share"), &[("Cookie", "a=old")]).unwrap();
+        assert_eq!(page.status, 200);
+        assert_eq!(page.cookies, "s=1; a=new");
     }
 }

@@ -35,6 +35,7 @@ pub mod ninegag;
 pub mod nrk;
 pub mod odysee;
 pub mod okru;
+pub mod onedrive;
 pub mod peertube;
 pub mod pinterest;
 pub mod pixeldrain;
@@ -136,6 +137,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(nrk),
     site!(brightcove),
     site!(kaltura),
+    site!(onedrive),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -273,6 +275,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Wistia / JW Player / Vidyard", "Hosted-player links, and the same players embedded in other sites' pages (found by the generic extractor)."),
     ("Brightcove", "Player links (players.brightcove.net/<account>/<player>_<embed>/index.html?videoId=<id>): HLS or MP4 with captions, no sign-in. DRM and DASH-only videos fail. Embeds in other sites' pages are found by the generic extractor. Verified live on a public video (HLS) on 2026-12-15; the MP4 path is unverified."),
     ("Kaltura", "Player and embed links on kaltura.com and cdnapisec.kaltura.com, and kaltura:<partner>:<entry>: ready MP4 flavors (HLS when none is ready) and captions. Private, DRM and playlist entries fail. Verified on one public university embed only."),
+    ("OneDrive / SharePoint", "Public share links: 1drv.ms and onedrive.live.com files and folders (a folder's first page of files), and tenant.sharepoint.com/:v:/… file links. Sign-in links fail. Business links verified live on one public video; personal links unverified (no working public link found on 2026-12-15)."),
     ("Snapchat", "Spotlight videos: the MP4 from the page's metadata. Public stories are not supported."),
     ("LinkedIn", "Public posts with video (/posts/..., /feed/update/urn:li:activity:...): progressive MP4 renditions and captions."),
     ("Tumblr", "Posts with Tumblr-hosted video; posts embedding another site's video name that site."),
