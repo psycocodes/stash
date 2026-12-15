@@ -51,6 +51,7 @@ fn main() {
         return;
     }
     if let Some(u) = probe {
+        download_engine::persist::init(&data);
         match extract::extract(&Http::new(), &u, &Options::default()) {
             Ok(x) => println!("{}", serde_json::to_string_pretty(&x).unwrap()),
             Err(e) => {

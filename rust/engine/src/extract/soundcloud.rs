@@ -16,6 +16,8 @@ pub const NAME: &str = "soundcloud";
 const API: &str = "https://api-v2.soundcloud.com";
 
 static CLIENT_ID: Mutex<Option<String>> = Mutex::new(None);
+/// A stored client id is reused across runs for this long (a rejected one is refetched at once).
+const CLIENT_ID_TTL: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
 pub fn matches(host: &str) -> bool {
     matches!(host, "soundcloud.com" | "www.soundcloud.com" | "m.soundcloud.com" | "on.soundcloud.com" | "w.soundcloud.com" | "api.soundcloud.com" | "api-v2.soundcloud.com")
@@ -40,12 +42,13 @@ fn fetch_client_id(http: &Http) -> Result<String, String> {
 fn api(http: &Http, url: &str) -> Result<Value, String> {
     for fresh in [false, true] {
         let id = {
-            let cached = CLIENT_ID.lock().unwrap().clone();
+            let cached = CLIENT_ID.lock().unwrap().clone().or_else(|| crate::persist::get("soundcloud.client_id", CLIENT_ID_TTL));
             match cached {
                 Some(id) if !fresh => id,
                 _ => {
                     let id = fetch_client_id(http)?;
                     *CLIENT_ID.lock().unwrap() = Some(id.clone());
+                    crate::persist::put("soundcloud.client_id", &id);
                     id
                 }
             }

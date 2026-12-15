@@ -39,6 +39,7 @@ impl Engine {
     pub fn open(dir: &Path, caps: Caps) -> Result<Engine, String> {
         std::fs::create_dir_all(dir.join("work")).map_err(|e| format!("cannot create data folder: {e}"))?;
         let store = Store::load(dir)?;
+        crate::persist::init(dir);
         let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), draining: AtomicBool::new(false), saved: Mutex::new(Instant::now()) };
         e.save();
         Ok(e)

@@ -13,6 +13,7 @@ pub mod http;
 pub mod jobs;
 pub mod links;
 pub mod model;
+pub mod persist;
 pub mod select;
 
 pub use engine::Engine;

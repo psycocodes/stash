@@ -100,7 +100,9 @@ static VISITOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""VISITOR_DAT
 static INITIAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"ytInitialPlayerResponse\s*=\s*(\{.+?\})\s*;\s*(?:var\s|</script>)").unwrap());
 
 fn cached_visitor() -> Option<String> {
-    VISITOR.lock().unwrap().as_ref().filter(|(t, _)| t.elapsed() < VISITOR_TTL).map(|(_, v)| v.clone())
+    let mem = VISITOR.lock().unwrap().as_ref().filter(|(t, _)| t.elapsed() < VISITOR_TTL).map(|(_, v)| v.clone());
+    // A previous run's visitor data saves the watch page; a rejected one is replaced (see `video`).
+    mem.or_else(|| crate::persist::get("youtube.visitor", VISITOR_TTL))
 }
 
 fn visitor_data(http: &Http, vid: &str) -> Result<(String, Value), String> {
@@ -114,6 +116,7 @@ fn visitor_data(http: &Http, vid: &str) -> Result<(String, Value), String> {
         .ok_or("YouTube watch page did not include visitor data (consent or bot check page?)")?;
     let initial = INITIAL_RE.captures(&page.body).and_then(|c| serde_json::from_str(&c[1]).ok()).unwrap_or(Value::Null);
     *VISITOR.lock().unwrap() = Some((Instant::now(), vd.clone()));
+    crate::persist::put("youtube.visitor", &vd);
     Ok((vd, initial))
 }
 
