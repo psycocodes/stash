@@ -16,12 +16,16 @@ use serde_json::Value;
 pub const NAME: &str = "coub";
 
 pub fn matches(host: &str) -> bool {
-    matches!(host, "coub.com" | "www.coub.com")
+    matches!(host, "coub.com" | "www.coub.com" | "c-cdn.coub.com")
 }
 
 /// The clip id from `coub.com/view/<id>` or `coub.com/embed/<id>`.
 fn coub_id(url: &str) -> Option<String> {
     let u = url::Url::parse(url).ok()?;
+    // The old Flash player (`c-cdn.coub.com/fb-player.swf?coubID=<id>`) names the coub in its query.
+    if u.path() == "/fb-player.swf" {
+        return u.query_pairs().find(|(k, _)| k == "coubID").map(|(_, v)| v.into_owned()).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()));
+    }
     match u.path_segments()?.collect::<Vec<_>>().as_slice() {
         ["view" | "embed", id] if !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()) => Some(id.to_string()),
         _ => None,
@@ -85,5 +89,6 @@ mod tests {
         assert_eq!(coub_id("https://coub.com/embed/237d5l5h?autostart=true").as_deref(), Some("237d5l5h"));
         assert_eq!(coub_id("https://coub.com/coubs/5u5n1"), None);
         assert_eq!(coub_id("https://coub.com/view/"), None);
+        assert_eq!(coub_id("http://c-cdn.coub.com/fb-player.swf?bot_type=vk&coubID=7w5a4").as_deref(), Some("7w5a4"));
     }
 }

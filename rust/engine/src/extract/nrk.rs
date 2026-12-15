@@ -38,7 +38,7 @@ fn media_id(url: &str) -> Option<(&'static str, String)> {
     segs.iter().find(|s| {
         let b = s.as_bytes();
         b.len() == 12 && b[..4].iter().all(u8::is_ascii_alphabetic) && b[4..].iter().all(u8::is_ascii_digit)
-    }).map(|s| ("program", s.to_string()))
+    }).map(|s| ("program", s.to_ascii_uppercase()))
 }
 
 /// `adap` narrows the variants psapi lists; the downloader wants the full set.
@@ -135,6 +135,7 @@ mod tests {
         assert_eq!(media_id("https://tv.nrk.no/serie/20-spoersmaal-tv/MUHH48000314/23-05-2014"), Some(("program", "MUHH48000314".into())));
         assert_eq!(media_id("https://tv.nrk.no/serie/anno/KMTE50001317/sesong-3/episode-13"), Some(("program", "KMTE50001317".into())));
         assert_eq!(media_id("https://tv.nrk.no/serie/hellums-kro/sesong/1/episode/2"), None);
+        assert_eq!(media_id("https://tv.nrk.no/program/mdfp15000514"), Some(("program", "MDFP15000514".into())));
         assert_eq!(media_id("https://www.nrk.no/video/dompap-og-andre-fugler-i-piip-show_150533"), Some(("clip", "150533".into())));
         assert_eq!(media_id("http://www.nrk.no/video/PS*150533"), Some(("clip", "150533".into())));
         assert_eq!(media_id("https://www.nrk.no/video/humor/kommentatorboksen-reiser-til-sjos_d1fda11f-a4ad-437a-a374-0398bc84e999"), None);
