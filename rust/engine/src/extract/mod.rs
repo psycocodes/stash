@@ -5,6 +5,7 @@ pub mod bandcamp;
 pub mod bilibili;
 pub mod niconico;
 pub mod kick;
+pub mod odysee;
 pub mod bluesky;
 pub mod dailymotion;
 pub mod facebook;
@@ -50,6 +51,8 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         imgur::NAME
     } else if soundcloud::matches(&host) {
         soundcloud::NAME
+    } else if odysee::matches(&host) {
+        odysee::NAME
     } else if kick::matches(&host) {
         kick::NAME
     } else if niconico::matches(&host) {
@@ -112,6 +115,7 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
         bilibili::NAME => bilibili::extract(http, url, opts),
         niconico::NAME => niconico::extract(http, url, opts),
         kick::NAME => kick::extract(http, url, opts),
+        odysee::NAME => odysee::extract(http, url, opts),
         _ => generic::extract(http, url, opts, depth),
     }
 }
