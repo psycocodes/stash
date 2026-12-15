@@ -75,8 +75,14 @@ pub fn resolve(base: &str, rel: &str) -> String {
     u.to_string()
 }
 
+/// Uri lines that are themselves playlists.
+fn playlist_line(l: &str) -> bool {
+    !l.is_empty() && !l.starts_with('#') && l.split(['?', '#']).next().is_some_and(|p| p.ends_with(".m3u8"))
+}
+
+/// A master playlist; also the bare form (Kick clips) that only points at one media playlist.
 pub fn is_master(text: &str) -> bool {
-    text.contains("#EXT-X-STREAM-INF")
+    text.contains("#EXT-X-STREAM-INF") || (!text.contains("#EXTINF") && text.lines().map(str::trim).any(playlist_line))
 }
 
 pub fn parse_master(text: &str, base: &str) -> Vec<Variant> {
@@ -98,6 +104,9 @@ pub fn parse_master(text: &str, base: &str) -> Vec<Variant> {
         if l.starts_with("#EXT-X-STREAM-INF:") {
             pending = Some(l.to_string());
         } else if !l.is_empty() && !l.starts_with('#') {
+            if pending.is_none() && playlist_line(l) {
+                pending = Some(String::new()); // bare pointer: a variant without attributes
+            }
             if let Some(inf) = pending.take() {
                 let height = attr(&inf, "RESOLUTION").and_then(|r| r.split_once('x').and_then(|(_, h)| h.parse().ok()));
                 let audio_url = attr(&inf, "AUDIO").and_then(|g| audio.iter().find(|(x, _)| *x == g).map(|(_, u)| u.clone()));
@@ -152,6 +161,14 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bare_pointer_master() {
+        let m = "#EXTM3U\n#EXT-X-VERSION:4\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",URI=\"subtitles_en.m3u8\"\nplaylist.m3u8\n";
+        assert!(is_master(m));
+        assert_eq!(parse_master(m, "https://c.example/x/master.m3u8")[0].url, "https://c.example/x/playlist.m3u8");
+        assert!(!is_master("#EXTM3U\n#EXTINF:2,\na.ts\n"));
+    }
 
     #[test]
     fn fragments_dropped() {

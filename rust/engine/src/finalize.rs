@@ -57,7 +57,9 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
                 Some(bin) if wanted => {
                     let target = unique_path(&dir, &out.stem, &out.ext);
                     let t = target.to_string_lossy();
-                    let mut args = vec!["-i", &m.path, "-map", "0", "-c", "copy"];
+                    // Video and audio only: copying a data track (Kick's timed ID3) into MP4 makes
+                    // ffmpeg exit 0 with a file that has no moov box.
+                    let mut args = vec!["-i", &m.path, "-map", "0:v?", "-map", "0:a?", "-c", "copy"];
                     if m.ext == "ts" {
                         args.extend(["-bsf:a", "aac_adtstoasc", "-avoid_negative_ts", "make_zero"]);
                     }
