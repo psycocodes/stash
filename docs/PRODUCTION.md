@@ -267,3 +267,16 @@ The user allowed at most two five-hour blocks for this request.
   - `--sites`: 75 entries. Engine tests: 205.
   - 18:20Z: the user asked to wrap up and wait for their go-ahead. Next on their go-ahead: a separate thread with an "Astra 6.3" design advisor, building dark, minimal screens for the extension, iOS and extensions. This lifts the earlier UI pause for that work only.
     - Also on the go-ahead: Codex agents edit the Figma file `E9Apy8toWjNZJFDBmxCbDT` ("coding", node 0-1).
+
+## Request of 2026-12-16 02:49 IST (21:19Z on 12-15): frontend thread, backend completion
+
+- The user's words: "remember astra 6.3 in a different thread named Frontend with advisor for design and small Sol or Terra codex agents doing the editing and also use impeccable and other taste skills for this, here complete the backend that you were doing optimizing the heck out of it and covering most bases."
+- The Frontend thread is open: Codex GPT-6.3 Astra, worktree branch `frontend`. It also edits the Figma file. This main thread does the Rust backend only.
+- Backend plan, in order:
+  1. Retry classification: retry only transient failures.
+  2. Measure HLS memory without ffmpeg.
+  3. Generic HLS subtitles.
+  4. Static DASH.
+  5. Live HLS with separate audio.
+  6. Re-dispatch NHK World, TwitCasting and CBS News, then tester round 6.
+  7. Benchmark round 3.
