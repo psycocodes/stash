@@ -30,7 +30,9 @@ fn media_id(url: &str) -> Option<(&'static str, String)> {
     let u = url::Url::parse(url).ok()?;
     let segs: Vec<&str> = u.path_segments()?.filter(|s| !s.is_empty()).collect();
     if matches!(u.host_str(), Some("nrk.no" | "www.nrk.no")) {
-        let (_, digits) = segs.last()?.rsplit_once('_')?;
+        // `/video/<slug>_<digits>` or the older `/video/PS*<digits>`
+        let last = segs.last()?;
+        let digits = last.strip_prefix("PS*").or_else(|| Some(last.rsplit_once('_')?.1))?;
         return (segs.first() == Some(&"video") && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then(|| ("clip", digits.to_string()));
     }
     segs.iter().find(|s| {
@@ -51,7 +53,13 @@ fn without_adap(u: &str) -> String {
 }
 
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
-    let (kind, id) = media_id(url).ok_or("Unsupported NRK link: expected a TV programme or nrk.no video page")?;
+    let (kind, id) = match media_id(url) {
+        m @ Some(_) => m,
+        // `/serie/<show>/sesong/<n>/episode/<n>` redirects to a URL that carries the programme id.
+        None if url.contains("tv.nrk.no/serie/") => media_id(&http.get(url, &[])?.final_url),
+        None => None,
+    }
+    .ok_or("Unsupported NRK link: expected a TV programme or nrk.no video page")?;
     let manifest = http
         .get_json(&format!("https://psapi.nrk.no/playback/manifest/{kind}/{id}?preferredCdn=akamai"), HEADERS)
         .map_err(|e| format!("NRK says: {e}"))?;
@@ -128,6 +136,7 @@ mod tests {
         assert_eq!(media_id("https://tv.nrk.no/serie/anno/KMTE50001317/sesong-3/episode-13"), Some(("program", "KMTE50001317".into())));
         assert_eq!(media_id("https://tv.nrk.no/serie/hellums-kro/sesong/1/episode/2"), None);
         assert_eq!(media_id("https://www.nrk.no/video/dompap-og-andre-fugler-i-piip-show_150533"), Some(("clip", "150533".into())));
+        assert_eq!(media_id("http://www.nrk.no/video/PS*150533"), Some(("clip", "150533".into())));
         assert_eq!(media_id("https://www.nrk.no/video/humor/kommentatorboksen-reiser-til-sjos_d1fda11f-a4ad-437a-a374-0398bc84e999"), None);
         assert_eq!(without_adap("https://x.example/cmaf.m3u8?adap=large_h265&s=0"), "https://x.example/cmaf.m3u8?s=0");
         assert_eq!(without_adap("https://x.example/cmaf.m3u8?adap=large_h265"), "https://x.example/cmaf.m3u8");

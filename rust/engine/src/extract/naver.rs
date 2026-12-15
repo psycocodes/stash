@@ -34,9 +34,22 @@ fn seed_of(url: &str) -> Option<(String, String)> {
     Some((seed, get("serviceType").unwrap_or_default()))
 }
 
-/// NTV and NOW are the NAVER TV service; the card API names it `NAVER_TV`.
+/// The viewer's `serviceType` → the card API's name for it (yt-dlp's `_SERVICE_TYPE_MAP`).
 fn card_service(s: &str) -> Option<&'static str> {
-    matches!(s, "NTV" | "NOW" | "NAVER_TV").then_some("NAVER_TV")
+    Some(match s {
+        "NTV" | "NOW" | "NAVER_TV" => "NAVER_TV",
+        "BLOG" | "MOMENT" => "BLOG",
+        "MYPLACE" | "MY_PLACE" => "MY_PLACE",
+        "SHOPPING" | "SHOPPINGLIVE" => "SHOPPING",
+        "CHZZK" => "CHZZK",
+        "CLIP" => "CLIP",
+        "ENTER" => "ENTER",
+        "KNOWLEDGE" => "KNOWLEDGE",
+        "KNOWLEDGE_PLUS" => "KNOWLEDGE_PLUS",
+        "NEWS" => "NEWS",
+        "SPORTS" => "SPORTS",
+        _ => return None,
+    })
 }
 
 fn arr(v: &Value) -> impl Iterator<Item = &Value> {
@@ -48,14 +61,14 @@ fn num(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| v.as_str()?.parse().ok())
 }
 
-/// `"avc1.4d401f,mp4a.40.2"` → video and audio codec; an absent codec is `none`.
-fn codecs(s: &str) -> (String, String) {
-    let (mut video, mut audio) = ("none".to_string(), "none".to_string());
+/// `"avc1.4d401f,mp4a.40.2"` → video and audio codec; an absent one is `None` (the model's "no stream").
+fn codecs(s: &str) -> (Option<String>, Option<String>) {
+    let (mut video, mut audio) = (None, None);
     for c in s.split(',').map(str::trim).filter(|c| !c.is_empty()) {
         if c.starts_with("mp4a") {
-            audio = c.to_string();
+            audio = Some(c.to_string());
         } else {
-            video = c.to_string();
+            video = Some(c.to_string());
         }
     }
     (video, audio)
@@ -82,8 +95,8 @@ fn renditions(content: &Value) -> Vec<Format> {
             continue;
         };
         let (video, audio) = codecs(rep["@codecs"].as_str().unwrap_or(""));
-        f.vcodec = Some(video);
-        f.acodec = Some(audio);
+        f.vcodec = video;
+        f.acodec = audio;
         f.height = num(&rep["@height"]).map(|h| h as u32);
         f.fps = rep["@frameRate"].as_str().and_then(|x| x.parse::<f64>().ok()).map(|x| x.round() as u32);
         f.bitrate = num(&rep["@bandwidth"]);
@@ -98,7 +111,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     let viewer = if is_tv { http.get(url, &[])?.final_url } else { url.to_string() };
     let (seed, service) = seed_of(&viewer)
         .ok_or("Unsupported NAVER link: expected a NAVER TV clip (tv.naver.com/v/<n> or /h/<n>)")?;
-    let service = card_service(&service).ok_or("Unsupported NAVER service: only NAVER TV clips are supported")?;
+    let service = card_service(&service).ok_or_else(|| format!("Unsupported NAVER service type: {service}"))?;
     let card = http.get_json(&format!("{CARD}?seedMediaId={seed}&serviceType={service}"), &[("Referer", "https://m.naver.com/")])?;
     let content = &card["body"]["card"]["content"];
     if let Some(err) = content["error"].as_object() {
@@ -139,12 +152,14 @@ mod tests {
         assert!(seed_of("https://m.naver.com/news/123").is_none());
         assert!(seed_of("https://m.naver.com/shorts/?seedMediaId=xyz").is_none());
         assert_eq!(card_service("NTV"), Some("NAVER_TV"));
-        assert_eq!(card_service("CLIP"), None);
+        assert_eq!(card_service("CLIP"), Some("CLIP"));
+        assert_eq!(card_service("MOMENT"), Some("BLOG"));
+        assert_eq!(card_service("X"), None);
     }
 
     #[test]
     fn codec_split() {
-        assert_eq!(codecs("avc1.4d401f,mp4a.40.2"), ("avc1.4d401f".into(), "mp4a.40.2".into()));
-        assert_eq!(codecs("mp4a.40.2"), ("none".into(), "mp4a.40.2".into()));
+        assert_eq!(codecs("avc1.4d401f,mp4a.40.2"), (Some("avc1.4d401f".into()), Some("mp4a.40.2".into())));
+        assert_eq!(codecs("mp4a.40.2"), (None, Some("mp4a.40.2".into())));
     }
 }
