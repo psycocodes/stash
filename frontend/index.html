@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Download · Screen review</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #111413;
+      color: #e3e8e6;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header {
+      display: flex;
+      align-items: baseline;
+      gap: 8px 16px;
+      flex-wrap: wrap;
+      padding: 20px 32px;
+      border-bottom: 1px solid #3a4341;
+    }
+    h1 { margin: 0; font-size: 18px; line-height: 1.3; font-weight: 650; }
+    header p { margin: 0; color: #a9b3b0; font-size: 13px; }
+    main {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 32px;
+      padding: 32px;
+    }
+    section { width: min(380px, 100%); min-width: 0; }
+    .ios { width: min(390px, 100%); }
+    .extension.wide { width: min(760px, 100%); }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      margin-bottom: 12px;
+      min-height: 40px;
+    }
+    h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; }
+    select, a { font: inherit; font-size: 13px; }
+    select {
+      min-width: 0;
+      max-width: 45%;
+      color: #e3e8e6;
+      background: #222827;
+      border: 1px solid #3a4341;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    a { display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: #7fd3cc; border-radius: 8px; }
+    a:hover { background: #222827; }
+    a:focus-visible, select:focus-visible { outline: 2px solid #7fd3cc; outline-offset: 3px; }
+    a svg { width: 18px; height: 18px; }
+    iframe {
+      display: block;
+      box-sizing: content-box;
+      width: 100%;
+      height: 600px;
+      border: 0;
+      outline: 1px solid #3a4341;
+      border-radius: 12px;
+      background: #191d1c;
+    }
+    .ios iframe, .extension.wide iframe { height: 844px; }
+    @media (max-width: 880px) {
+      main { padding: 24px 20px; }
+      header { padding: 20px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Screen review</h1>
+    <p>Simulated data · No real transfers</p>
+  </header>
+  <main>
+    <section class="extension" id="extension-panel" aria-labelledby="extension-heading">
+      <div class="controls">
+        <h2 id="extension-heading">Browser extension</h2>
+        <select id="extension-state" aria-label="Launch browser extension screen">
+          <option value="new">New</option>
+          <option value="queue">Queue</option>
+          <option value="history">History</option>
+          <option value="options">Options</option>
+        </select>
+        <a id="extension-open" href="extension/popup.html#new" target="_blank" rel="noopener" title="Open extension screen in a new tab" aria-label="Open extension screen in a new tab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h6v6M19 5l-9 9"/><path d="M19 14v5H5V5h5"/></svg>
+        </a>
+      </div>
+      <iframe id="extension-frame" title="Browser extension prototype" src="extension/popup.html#new"></iframe>
+    </section>
+    <section class="ios" aria-labelledby="ios-heading">
+      <div class="controls">
+        <h2 id="ios-heading">iOS</h2>
+        <select id="ios-state" aria-label="Launch iOS screen">
+          <option value="home">Home</option>
+          <option value="queue">Queue</option>
+          <option value="history">History</option>
+          <option value="share">Share link</option>
+          <option value="file">Save file</option>
+          <option value="viewer">Viewer</option>
+        </select>
+        <a id="ios-open" href="ios/index.html#home" target="_blank" rel="noopener" title="Open iOS screen in a new tab" aria-label="Open iOS screen in a new tab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5h6v6M19 5l-9 9"/><path d="M19 14v5H5V5h5"/></svg>
+        </a>
+      </div>
+      <iframe id="ios-frame" title="iOS prototype" src="ios/index.html#home"></iframe>
+    </section>
+  </main>
+  <script>
+    const extension = document.getElementById("extension-state");
+    const ios = document.getElementById("ios-state");
+
+    function valid(select, value, fallback) {
+      return Array.from(select.options).some(option => option.value === value) ? value : fallback;
+    }
+
+    function render() {
+      const [extensionState, iosState] = location.hash.slice(1).split(",");
+      extension.value = valid(extension, extensionState, "new");
+      ios.value = valid(ios, iosState, "home");
+      const extensionUrl = extension.value === "options"
+        ? "extension/options.html"
+        : `extension/popup.html#${extension.value}`;
+      const iosUrl = `ios/index.html#${ios.value}`;
+      for (const [name, url] of [["extension", extensionUrl], ["ios", iosUrl]]) {
+        const frame = document.getElementById(`${name}-frame`);
+        // Do not read the frame location: file:// origins can be opaque.
+        if (frame.getAttribute("src") !== url) {
+          // A fresh frame avoids adding child navigations to the gallery history.
+          const replacement = frame.cloneNode(false);
+          replacement.src = url;
+          frame.replaceWith(replacement);
+        }
+        document.getElementById(`${name}-open`).href = url;
+      }
+      document.getElementById("extension-panel").classList.toggle("wide", extension.value === "options");
+    }
+
+    function launch() {
+      const hash = `#${extension.value},${ios.value}`;
+      if (location.hash === hash) render();
+      else location.hash = hash;
+    }
+    extension.addEventListener("change", launch);
+    ios.addEventListener("change", launch);
+    window.addEventListener("hashchange", render);
+    render();
+  </script>
+</body>
+</html>

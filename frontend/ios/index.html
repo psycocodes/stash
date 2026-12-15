@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111413">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file:; media-src 'self' file:; base-uri 'none'; form-action 'none'">
+  <title>Downloads</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4m-5 7-2 2a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m2-1 2-2a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" transform="translate(1 0)"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="m10 9 5 3-5 3z"/></symbol>
+    <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 17V6l11-2v11M9 17a2.5 2 0 1 1-5 0 2.5 2 0 0 1 5 0Zm11-2a2.5 2 0 1 1-5 0 2.5 2 0 0 1 5 0Z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" stroke-width="2.1"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2.2 6.5M4 6v5h5m3-3v4l2.5 1.5"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="2.4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 10 7-10 7z"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2.2 6.5M4 6v5h5"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01m7 0h.01m7 0h.01" stroke-width="2.8"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM14 3v5h5M8 13h8m-8 4h6"/></symbol>
+    <symbol id="i-quality" viewBox="0 0 24 24"><path d="M4 7h8m4 0h4M4 17h4m4 0h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 22 16"><path d="M2 13v-2m5 2V8m5 5V5m5 8V2" stroke-width="2.6"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 20 16"><path d="M2 5a12 12 0 0 1 16 0M5 8a7.5 7.5 0 0 1 10 0m-7 3a3 3 0 0 1 4 0m-2 3h.01" stroke-width="1.8"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 27 16"><rect x="1.5" y="2.5" width="21" height="11" rx="3" opacity=".58" stroke-width="1"/><path d="M25 6v4" opacity=".6"/><rect x="3.5" y="4.5" width="17" height="7" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+  <div class="phone">
+    <div class="status-bar" aria-hidden="true">
+      <span>9:41</span>
+      <span class="status-icons">
+        <svg><use href="#i-signal"></use></svg>
+        <svg><use href="#i-wifi"></use></svg>
+        <svg class="battery"><use href="#i-battery"></use></svg>
+      </span>
+    </div>
+    <main id="screen"></main>
+    <footer id="tab-area"></footer>
+    <dialog id="share-sheet" class="sheet" aria-labelledby="share-title"></dialog>
+    <dialog id="option-sheet" class="sheet" aria-labelledby="option-title"></dialog>
+    <div id="announcement" class="sr-only" role="status"></div>
+    <div id="toast" class="toast" aria-hidden="true" hidden></div>
+  </div>
+</body>
+</html>
