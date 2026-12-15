@@ -17,12 +17,14 @@ pub mod chzzk;
 pub mod coub;
 pub mod dailymotion;
 pub mod dropbox;
+pub mod dw;
 pub mod facebook;
 pub mod flickr;
 pub mod generic;
 pub mod giphy;
 pub mod jamendo;
 pub mod googledrive;
+pub mod hearthis;
 pub mod imgur;
 pub mod instagram;
 pub mod jiosaavn;
@@ -44,6 +46,7 @@ pub mod okru;
 pub mod onedrive;
 pub mod peertube;
 pub mod picarto;
+pub mod radiogarden;
 pub mod pinterest;
 pub mod pixeldrain;
 pub mod podbean;
@@ -107,6 +110,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(odysee),
     site!(kick),
     site!(picarto),
+    site!(radiogarden),
     site!(niconico),
     site!(bilibili),
     site!(bilibililive),
@@ -127,6 +131,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(podbean),
     site!(spreaker),
     site!(audioboom),
+    site!(hearthis),
     site!(vocaroo),
     site!(bitchute),
     site!(okru),
@@ -155,6 +160,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(zdf),
     site!(svt),
     site!(nrk),
+    site!(dw),
     site!(brightcove),
     site!(kaltura),
     site!(onedrive),
@@ -269,6 +275,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Twitch", "Clips, past broadcasts (VODs) and live channels (recorded until the stream ends or Ctrl-C; Twitch's inserted ads are skipped). Subscriber-only VODs fail."),
     ("Kick", "Clips, past broadcasts and live channels (recorded until the stream ends or Ctrl-C). Subscriber-only videos fail."),
     ("Picarto", "Live channels (picarto.tv/<channel>, recorded until the stream ends or Ctrl-C) and VODs (picarto.tv/<channel>/videos/<id>, /<channel>/profile/videos/<id>, /videopopout/<id>): HLS. Offline, 18+ (adult) and private/password-protected channels and VODs fail. Checked on 2026-12-15: a live 1080p60 channel recorded for 40 s, and a VOD's segments downloaded (25 s sample); the private-channel answer is unverified."),
+    ("Radio Garden", "Stations (radio.garden/listen/<station>/<id>): the station's live stream, recorded until Ctrl-C or pause. Recorded live on 2026-12-15."),
     ("Pinterest", "Video, story and image pins; embedded videos are handed to their own site."),
     ("TED", "Talks (HLS and progressive H.264); YouTube-hosted talks go through YouTube."),
     ("Bilibili", "Videos (BV/av ids) up to 1080p without sign-in, multi-part videos as playlists. Paid and member-only videos fail."),
@@ -296,6 +303,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
     ("Spreaker", "Podcast episodes and shows (spreaker.com/episode/...--<id>, podcast/...--<id>): MP3 audio and show playlists."),
     ("Audioboom", "Episodes (audioboom.com/posts/<id>, /boos/<id>) and channels (/channels/<id>, /channel/<slug>, .rss as playlists): the public MP3 stream. Private and subscriber-only episodes fail. Verified live on 2026-12-15 on public episodes and channels; the locked-episode error is unverified."),
+    ("hearthis.at", "Tracks (hearthis.at/<artist>/<track>/, optional share secret /<secret>/, /embed/) and sets (/<artist>/set/<slug>/, /set/<id>/): original download (WAV/MP3) preferred when public, else the MP3 stream. Private and fan-exclusive tracks fail. Verified live on 2026-12-15 on public tracks (WAV download and MP3 stream), a private track error, and a 6-track set; fan-exclusive tracks and private sets are unverified."),
     ("Vocaroo", "Voice recordings (vocaroo.com/<id>, voca.ro/<id>, vocaroo.com/embed/<id>): the MP3 audio."),
     ("Substack", "Posts with a video or podcast audio (<pub>.substack.com/p/<slug>): the HLS video or the podcast audio, with cover and duration. Paid posts fail with a paid-subscriber error. Custom domains are not matched. Downloaded on 2026-12-15: a 69-minute podcast (MP3) and a 29-minute 1080p video (HLS). Paid-post marker unverified."),
     ("BitChute", "Videos (bitchute.com/video/<id>/): the MP4 or HLS stream. Channels and playlists are not supported."),
@@ -326,6 +334,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("ZDF", "Videos on zdf.de and zdfheute.de (HLS). Some items only play in Germany."),
     ("SVT Play", "Videos and clips (HLS). Items restricted to Sweden fail with that reason."),
     ("NRK", "Programmes on tv.nrk.no and clips on nrk.no (HLS). Items restricted to Norway fail."),
+    ("Deutsche Welle", "Videos (dw.com/<lang>/.../video-<id>: HLS and WebVTT captions), audio/podcasts (audio-<id>: MP3), and public live TV channels (live-tv/channel-<name>: HLS). Downloaded on 2026-12-15: a 1080p video, a 28-minute podcast MP3, and 42 s of the English live channel at 1080p."),
     ("Steam", "Store game trailers (store.steampowered.com/app/<appid>): HLS and progressive MP4/WebM when offered. Multi-trailer apps expand as playlists; apps returning success=false (including gated apps) fail."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
