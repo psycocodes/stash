@@ -3,6 +3,7 @@
 //! No yt-dlp, Python or remote service is involved; everything runs on the device.
 
 pub mod command;
+pub mod dash;
 pub mod download;
 pub mod engine;
 pub mod extract;
