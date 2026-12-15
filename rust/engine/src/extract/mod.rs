@@ -20,6 +20,7 @@ pub mod facebook;
 pub mod flickr;
 pub mod generic;
 pub mod giphy;
+pub mod jamendo;
 pub mod googledrive;
 pub mod imgur;
 pub mod instagram;
@@ -94,6 +95,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(archiveorg),
     site!(bandcamp),
     site!(audius),
+    site!(jamendo),
     site!(imgur),
     site!(giphy),
     site!(tenor),
@@ -268,6 +270,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Internet Archive", "Items at archive.org/details/...: single videos and recordings, and multi-file items as playlists. Restricted items fail."),
     ("Bandcamp", "Tracks and albums on *.bandcamp.com: the free 128 kbps MP3 stream only. Purchase-only tracks fail."),
     ("Audius", "Tracks, playlists and albums (audius.co/<artist>/<track>, /playlist/<slug>, /album/<slug>) and artist pages (their tracks as a playlist): the public MP3 stream. Stream-gated tracks fail with that reason. Verified live on 2026-12-15 for public tracks, playlists and artist pages; the gated-track error is unverified."),
+    ("Jamendo", "Tracks and albums (jamendo.com/track/<id>, /album/<id>, licensing.jamendo.com): FLAC, with MP3 (VBR and 96k) as the other formats. Downloaded on 2026-12-15."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
     ("Giphy", "GIFs and clips (giphy.com/gifs/..., /clips/..., media*.giphy.com, i.giphy.com): MP4 renditions (audio-enabled MP4s for clips) and original GIF."),
     ("Tenor", "GIF pages (tenor.com/view/..., /<lang>/view/...) and direct media links: MP4 renditions and the GIF file."),
