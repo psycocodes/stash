@@ -99,6 +99,10 @@ impl Http {
                 None => raw_headers(self.agent.get(&url), &lines).call(),
             }
             .map_err(|e| format!("request to {} failed: {e}", host_of(&url)))?;
+            // Development aid: `DL_TRACE=1` lists every request (status, method, URL without its query) on stderr.
+            if std::env::var_os("DL_TRACE").is_some() {
+                eprintln!("TRACE {} {} {}", resp.status().as_u16(), if body.is_some() { "POST" } else { "GET" }, url.split('?').next().unwrap_or(&url));
+            }
             let location = Self::header(&resp, "location");
             let (status, Some(location)) = (resp.status().as_u16(), location) else { return Ok((resp, url)) };
             if !matches!(status, 301 | 302 | 303 | 307 | 308) {
