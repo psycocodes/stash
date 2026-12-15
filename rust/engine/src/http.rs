@@ -54,6 +54,8 @@ pub struct Stream {
     /// Total size from `Content-Range`, when the server honoured a range request.
     pub total: Option<u64>,
     pub content_disposition: Option<String>,
+    /// An endless live stream (Icecast/Shoutcast radio): `icy-*` headers and no length.
+    pub live: bool,
     pub reader: Box<dyn Read + Send>,
 }
 
@@ -247,8 +249,9 @@ impl Http {
         let content_length = Self::header(&resp, "content-length").and_then(|v| v.parse().ok());
         let total = Self::header(&resp, "content-range").and_then(|v| v.rsplit('/').next().and_then(|t| t.parse().ok()));
         let content_disposition = Self::header(&resp, "content-disposition");
+        let live = status == 200 && content_length.is_none() && total.is_none() && resp.headers().keys().any(|k| k.as_str().starts_with("icy-"));
         let reader = Box::new(resp.into_body().into_reader());
-        Ok(Stream { status, final_url, content_type, content_length, total, content_disposition, reader })
+        Ok(Stream { status, final_url, content_type, content_length, total, content_disposition, live, reader })
     }
 }
 

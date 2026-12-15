@@ -327,7 +327,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("SVT Play", "Videos and clips (HLS). Items restricted to Sweden fail with that reason."),
     ("NRK", "Programmes on tv.nrk.no and clips on nrk.no (HLS). Items restricted to Norway fail."),
     ("Steam", "Store game trailers (store.steampowered.com/app/<appid>): HLS and progressive MP4/WebM when offered. Multi-trailer apps expand as playlists; apps returning success=false (including gated apps) fail."),
-    ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
+    ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
 ];

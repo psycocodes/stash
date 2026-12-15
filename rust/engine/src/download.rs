@@ -207,7 +207,8 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
     Ok(total)
 }
 
-/// One resumable stream (in `CHUNK` ranges when the size is known), appending to `dest`.
+/// One resumable stream (in `CHUNK` ranges when the size is known), appending to `dest`. A live
+/// radio stream (`Stream::live`) is recorded until it is stopped.
 fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
     let mut out = OpenOptions::new().create(true).append(true).open(dest)?;
     let mut done = out.metadata()?.len();
@@ -225,6 +226,9 @@ fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progr
             200 if done == 0 => {
                 total = s.content_length.or(total);
             }
+            // A live radio stream has no position to resume from: a resumed recording continues the
+            // same file, and the time it was stopped is a gap.
+            200 if s.live => {}
             200 => {
                 // Server ignored the range: start over rather than corrupt the file.
                 out.set_len(0)?;
@@ -240,7 +244,11 @@ fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progr
             total = s.total;
         }
         let before = done;
-        copy(&mut s.reader, &mut out, cancel, &mut done, total, progress)?;
+        match copy(&mut s.reader, &mut out, cancel, &mut done, total, progress) {
+            // Stopping a live stream ends the recording and keeps it, as for live HLS.
+            Err(Error::Canceled) if s.live && done > 0 => return Ok(done),
+            r => r?,
+        }
         match total {
             Some(t) if done < t => {
                 if done == before {
@@ -738,6 +746,37 @@ mod tests {
         }
         // The init segment once, then each session's segments.
         assert_eq!(std::fs::read(&dest).unwrap(), b"IAA");
+        let _ = std::fs::remove_file(&dest);
+    }
+
+    #[test]
+    fn stopped_radio_stream_is_kept_and_resumed_by_appending() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/radio", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(c.try_clone().unwrap());
+                    while { let mut h = String::new(); r.read_line(&mut h).unwrap() > 2 } {}
+                    // Icecast style: no length, ignores Range, never ends.
+                    let _ = write!(&c, "HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\nicy-br: 128\r\n\r\n");
+                    while (&c).write_all(&[7u8; 4096]).is_ok() {}
+                });
+            }
+        });
+        let dest = std::env::temp_dir().join(format!("dl-radio-{}.mp3", std::process::id()));
+        let _ = std::fs::remove_file(&dest);
+        let f = crate::extract::file_format("radio", &url, "mp3");
+        let http = crate::http::Http::new();
+        let record = |limit: u64| {
+            let stop = AtomicBool::new(false);
+            super::http(&http, &f, &dest, &stop, &mut |done, _| if done >= limit { stop.store(true, Ordering::Relaxed) }).unwrap()
+        };
+        let first = record(100_000);
+        assert!(first >= 100_000);
+        let both = record(first + 50_000);
+        assert!(both >= first + 50_000, "resume appended");
+        assert_eq!(std::fs::metadata(&dest).unwrap().len(), both);
         let _ = std::fs::remove_file(&dest);
     }
 }
