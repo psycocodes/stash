@@ -20,6 +20,7 @@ pub mod googledrive;
 pub mod imgur;
 pub mod instagram;
 pub mod jwplayer;
+pub mod kaltura;
 pub mod kick;
 pub mod linkedin;
 pub mod loom;
@@ -36,6 +37,7 @@ pub mod peertube;
 pub mod pinterest;
 pub mod podbean;
 pub mod reddit;
+pub mod rumble;
 pub mod rutube;
 pub mod snapchat;
 pub mod soundcloud;
@@ -103,6 +105,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(bitchute),
     site!(okru),
     site!(rutube),
+    site!(rumble),
     site!(wistia),
     site!(jwplayer),
     site!(vidyard),
@@ -124,6 +127,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(svt),
     site!(nrk),
     site!(brightcove),
+    site!(kaltura),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -152,6 +156,10 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
     // yt-dlp's "peertube:host:id" shorthand.
     if let Some((host, id)) = url.strip_prefix("peertube:").and_then(|r| r.split_once(':')) {
         url = format!("https://{host}/videos/watch/{id}");
+    }
+    // yt-dlp's "kaltura:partner:entry" shorthand.
+    if let Some(u) = kaltura::shorthand_url(&url) {
+        url = u;
     }
     extract_depth(http, &url, opts, 0)
 }
@@ -249,9 +257,11 @@ pub const SITES: &[(&str, &str)] = &[
     ("BitChute", "Videos (bitchute.com/video/<id>/): the MP4 or HLS stream. Channels and playlists are not supported."),
     ("OK.ru", "Videos (ok.ru/video/<id>): progressive MP4 renditions and HLS. Live streams and external players fail."),
     ("Rutube", "Videos via the public API (HLS). Unverified: Rutube's stream host was unreachable from the test network on 2026-12-15."),
+    ("Rumble", "Videos (rumble.com/v<id>-<slug>.html and /embed/v<id>/): MP4 renditions when offered, otherwise the HLS master, which also carries live streams. Unverified: not yet built or downloaded on a device."),
     ("Mastodon", "Public posts with video on any instance (https://<instance>/@user/<id>): the original file."),
     ("Wistia / JW Player / Vidyard", "Hosted-player links, and the same players embedded in other sites' pages (found by the generic extractor)."),
-    ("Brightcove", "Player links (players.brightcove.net/<account>/<player>_<embed>/index.html?videoId=<id>): HLS or MP4 with captions, no sign-in. DRM and DASH-only videos fail. Embeds on other sites are not handed off yet. Verified live on a public video (HLS, DASH only) on 2026-12-15; the MP4 path is unverified."),
+    ("Brightcove", "Player links (players.brightcove.net/<account>/<player>_<embed>/index.html?videoId=<id>): HLS or MP4 with captions, no sign-in. DRM and DASH-only videos fail. Embeds in other sites' pages are found by the generic extractor. Verified live on a public video (HLS) on 2026-12-15; the MP4 path is unverified."),
+    ("Kaltura", "Player and embed links on kaltura.com and cdnapisec.kaltura.com, and kaltura:<partner>:<entry>: ready MP4 flavors (HLS when none is ready) and captions. Private, DRM and playlist entries fail. Verified on one public university embed only."),
     ("Snapchat", "Spotlight videos: the MP4 from the page's metadata. Public stories are not supported."),
     ("LinkedIn", "Public posts with video (/posts/..., /feed/update/urn:li:activity:...): progressive MP4 renditions and captions."),
     ("Tumblr", "Posts with Tumblr-hosted video; posts embedding another site's video name that site."),
