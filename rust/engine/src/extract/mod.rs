@@ -42,6 +42,7 @@ pub mod rutube;
 pub mod snapchat;
 pub mod soundcloud;
 pub mod spreaker;
+pub mod steam;
 pub mod streamable;
 pub mod svt;
 pub mod ted;
@@ -116,6 +117,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(ninegag),
     site!(coub),
     site!(flickr),
+    site!(steam),
     site!(streamable),
     site!(loom),
     site!(naver),
@@ -279,6 +281,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("ZDF", "Videos on zdf.de and zdfheute.de (HLS). Some items only play in Germany."),
     ("SVT Play", "Videos and clips (HLS). Items restricted to Sweden fail with that reason."),
     ("NRK", "Programmes on tv.nrk.no and clips on nrk.no (HLS). Items restricted to Norway fail."),
+    ("Steam", "Store game trailers (store.steampowered.com/app/<appid>): HLS and progressive MP4/WebM when offered. Multi-trailer apps expand as playlists; apps returning success=false (including gated apps) fail."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
