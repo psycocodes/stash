@@ -1,10 +1,12 @@
 //! Extractor registry: maps a link to the site extractor that owns it.
 
+pub mod applepodcasts;
 pub mod archiveorg;
 pub mod bandcamp;
 pub mod bilibili;
 pub mod niconico;
 pub mod kick;
+pub mod mixcloud;
 pub mod odysee;
 pub mod bluesky;
 pub mod dailymotion;
@@ -16,6 +18,7 @@ pub mod imgur;
 pub mod instagram;
 pub mod peertube;
 pub mod pinterest;
+pub mod podbean;
 pub mod reddit;
 pub mod soundcloud;
 pub mod ted;
@@ -67,6 +70,9 @@ const SITES_BY_HOST: &[Site] = &[
     site!(dropbox),
     site!(googledrive),
     site!(telegram),
+    site!(mixcloud),
+    site!(applepodcasts),
+    site!(podbean),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -182,6 +188,9 @@ pub const SITES: &[(&str, &str)] = &[
     ("Dropbox", "Shared files (/s/..., /scl/fi/...): the original file. Shared folders and password-protected links fail."),
     ("Google Drive", "Files shared with anyone who has the link: the original file. Folders and Google Docs fail; the large-file warning page is handled but unverified."),
     ("Telegram", "Public channel posts with a video (t.me/<channel>/<id>): the first video of the post. Private channels fail."),
+    ("Mixcloud", "Shows (mixcloud.com/<user>/<show>/): the progressive M4A, HLS as fallback. Exclusive (Select) and region-restricted shows fail."),
+    ("Apple Podcasts", "Episode links (?i=<id>): the published MP3/M4A enclosure. Show-only links are not expanded."),
+    ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
