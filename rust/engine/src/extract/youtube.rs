@@ -11,6 +11,8 @@ use crate::http::{BROWSER_UA, Http};
 use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, Subtitle};
 use regex::Regex;
 use serde_json::{Value, json};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 pub const NAME: &str = "youtube";
 
@@ -88,21 +90,29 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
     }
 }
 
+/// Watch-page visitor data is not tied to one video: reusing it saves the ~150 kB page (about a
+/// second) on every later video of a playlist or batch.
+static VISITOR: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+const VISITOR_TTL: Duration = Duration::from_secs(30 * 60);
+
+static VISITOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""VISITOR_DATA":"([^"]+)""#).unwrap());
+static INITIAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"ytInitialPlayerResponse\s*=\s*(\{.+?\})\s*;\s*(?:var\s|</script>)").unwrap());
+
+fn cached_visitor() -> Option<String> {
+    VISITOR.lock().unwrap().as_ref().filter(|(t, _)| t.elapsed() < VISITOR_TTL).map(|(_, v)| v.clone())
+}
+
 fn visitor_data(http: &Http, vid: &str) -> Result<(String, Value), String> {
     let page = http.get(
         &format!("https://www.youtube.com/watch?v={vid}&hl=en&bpctr=9999999999&has_verified=1"),
         &[("Cookie", "SOCS=CAI; PREF=hl=en"), ("Accept-Language", "en"), ("User-Agent", BROWSER_UA)],
     )?;
-    let vd = Regex::new(r#""VISITOR_DATA":"([^"]+)""#)
-        .unwrap()
+    let vd = VISITOR_RE
         .captures(&page.body)
         .map(|c| c[1].to_string())
         .ok_or("YouTube watch page did not include visitor data (consent or bot check page?)")?;
-    let initial = Regex::new(r"ytInitialPlayerResponse\s*=\s*(\{.+?\})\s*;\s*(?:var\s|</script>)")
-        .unwrap()
-        .captures(&page.body)
-        .and_then(|c| serde_json::from_str(&c[1]).ok())
-        .unwrap_or(Value::Null);
+    let initial = INITIAL_RE.captures(&page.body).and_then(|c| serde_json::from_str(&c[1]).ok()).unwrap_or(Value::Null);
+    *VISITOR.lock().unwrap() = Some((Instant::now(), vd.clone()));
     Ok((vd, initial))
 }
 
@@ -129,10 +139,28 @@ fn player(http: &Http, c: &Client, vid: &str, vd: &str) -> Result<Value, String>
 }
 
 fn video(http: &Http, vid: &str) -> Result<Media, String> {
-    let (vd, initial) = visitor_data(http, vid)?;
+    // A cached visitor ID skips the watch page; if YouTube rejects it, fetch a fresh one once.
+    let cached = cached_visitor();
+    let fresh = cached.is_none();
+    let (vd, initial) = match cached {
+        Some(vd) => (vd, None),
+        None => visitor_data(http, vid).map(|(v, i)| (v, Some(i)))?,
+    };
+    match video_with(http, vid, &vd, initial) {
+        Err(e) if !fresh => {
+            let (vd, initial) = visitor_data(http, vid)?;
+            video_with(http, vid, &vd, Some(initial)).map_err(|_| e)
+        }
+        r => r,
+    }
+}
+
+/// `initial` is the watch page's player response when it was fetched; it is fetched only if the
+/// API answer lacks details or captions.
+fn video_with(http: &Http, vid: &str, vd: &str, mut initial: Option<Value>) -> Result<Media, String> {
     let mut last_reason = String::from("no client returned streams");
     for c in CLIENTS {
-        let pr = match player(http, c, vid, &vd) {
+        let pr = match player(http, c, vid, vd) {
             Ok(v) => v,
             Err(e) => {
                 last_reason = e;
@@ -150,10 +178,14 @@ fn video(http: &Http, vid: &str) -> Result<Media, String> {
             last_reason = format!("{} client returned no direct stream URLs", c.name);
             continue;
         }
-        let details = pr.get("videoDetails").unwrap_or(&initial["videoDetails"]);
         let mut subtitles = parse_captions(&pr);
+        if (subtitles.is_empty() || pr.get("videoDetails").is_none()) && initial.is_none() {
+            initial = visitor_data(http, vid).ok().map(|(_, i)| i);
+        }
+        let initial = initial.as_ref().unwrap_or(&Value::Null);
+        let details = pr.get("videoDetails").unwrap_or(&initial["videoDetails"]);
         if subtitles.is_empty() {
-            subtitles = parse_captions(&initial);
+            subtitles = parse_captions(initial);
         }
         return Ok(Media {
             id: vid.to_string(),

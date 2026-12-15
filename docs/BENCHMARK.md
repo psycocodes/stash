@@ -81,12 +81,13 @@ them as indicative, not as medians.
 | workload | engine, 1 job | engine, parallel | yt-dlp (sequential, no parallel-items option) |
 |---|---|---|---|
 | Bilibili multi-part video as audio, 23 items, 41.6 MB (`30280` audio) | 50.6 s before the page cache, 20.3 s after | 18.0 s (4 jobs) before, **13.1 s** (4 jobs) after | 44.0 s |
+| YouTube playlist `PLBCF2DAC6FFB574DE` as audio, 10 public items (mostly `251` Opus), 19.0 MB; yt-dlp `-f ba` 19.2 MB | 29.2 s | **9.1 s** (4 jobs; visitor ID reused across items) | 59.2 s (also stops on the playlist's private items) |
 | Batch file of 6 links (Twitch, Instagram, Reddit, Bilibili, Niconico, YouTube) at 720p, 68.0 MB | 33.4 s, 29.7 s | 22.3 s, 31.9 s (3 jobs); 23.7 s, 26.6 s (6 jobs) | not run |
 
 The batch is bound by the line (68 MB at ~3.3 MB/s is ~21 s), so parallel jobs help only by overlapping
 extraction and muxing with transfer, and the two runs differ by more than the effect. The playlist is
 bound by per-item extraction, which the page cache and parallel jobs remove: 13.1 s is ~3.2 MB/s,
-the line's rate, and 3.4× faster than yt-dlp.
+the line's rate, and 3.4× faster than yt-dlp. The YouTube playlist is 6.5× faster than yt-dlp.
 
 ## What this does and does not show
 
