@@ -116,13 +116,14 @@ impl Http {
             let next = url::Url::parse(&url).and_then(|b| b.join(&location)).map_err(|_| format!("bad redirect from {}", host_of(&url)))?.to_string();
             if host_of(&next) != host_of(&url) {
                 headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization"));
+                jar.clear(); // earlier hosts' cookies are not returned with this host's page
             } else if !set.is_empty() {
                 let old = headers.iter().position(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|i| headers.remove(i).1);
                 let names: Vec<&str> = set.iter().filter_map(|c| c.split('=').next()).collect();
                 let kept = old.iter().flat_map(|o| o.split("; ")).filter(|c| !names.contains(&c.split('=').next().unwrap_or(""))).map(str::to_string);
                 headers.push(("Cookie".into(), kept.chain(set.iter().cloned()).collect::<Vec<_>>().join("; ")));
+                jar.extend(set);
             }
-            jar.extend(set);
             if !matches!(status, 307 | 308) {
                 body = None;
                 headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
@@ -343,7 +344,8 @@ mod tests {
     fn redirect_keeps_cookies_set_on_the_way() {
         use std::io::{BufRead, BufReader, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", l.local_addr().unwrap());
+        let port = l.local_addr().unwrap().port();
+        let (base, other) = (format!("http://127.0.0.1:{port}"), format!("http://localhost:{port}"));
         std::thread::spawn(move || {
             for c in l.incoming().flatten() {
                 let mut r = BufReader::new(c.try_clone().unwrap());
@@ -357,6 +359,7 @@ mod tests {
                 let head = match (line.split(' ').nth(1).unwrap_or(""), cookie.as_str()) {
                     ("/share", "a=old") => "302 Found\r\nSet-Cookie: s=1; path=/\r\nSet-Cookie: a=new\r\nLocation: /file".into(),
                     ("/file", "s=1; a=new") => "200 OK".to_string(),
+                    ("/away", _) => format!("302 Found\r\nSet-Cookie: t=1\r\nLocation: {}/file", other),
                     (_, c) => format!("403 Forbidden\r\nX-Got: {c}"),
                 };
                 let _ = write!(&c, "HTTP/1.1 {head}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
@@ -365,5 +368,8 @@ mod tests {
         let page = super::Http::new().get(&format!("{base}/share"), &[("Cookie", "a=old")]).unwrap();
         assert_eq!(page.status, 200);
         assert_eq!(page.cookies, "s=1; a=new");
+        // A hop to another host gets neither the Cookie header nor the cookies set before it.
+        let page = super::Http::new().get(&format!("{base}/away"), &[("Cookie", "a=old")]).unwrap();
+        assert_eq!((page.status, page.cookies.as_str()), (403, ""));
     }
 }
