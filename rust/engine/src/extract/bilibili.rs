@@ -53,7 +53,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     }
     let (key, part) = video_ref(&url).ok_or("Unsupported Bilibili link: expected a video (…/video/BV…)")?;
     // The view API answers 412 to browser-like clients without cookies; the page state has the same data.
-    let page = http.get(&format!("https://www.bilibili.com/video/{key}/"), &[REFERER])?;
+    let page = http.get_cached(&format!("https://www.bilibili.com/video/{key}/"), &[REFERER])?;
     if page.status == 404 {
         return Err("This Bilibili video does not exist or was removed".into());
     }

@@ -12,11 +12,31 @@ This is the durable log for the two five-hour implementation blocks. A scheduled
 | Budget | 10 h of work. Time spent waiting on provider limits does not count. |
 | Model | Claude Opus 5.5, high effort (as requested) |
 
+## Request of 2026-12-15 08:43 IST (03:13Z): social sites, second-tier sites, faster downloads, yt-dlp comparison
+
+The user allowed at most two five-hour blocks for this request.
+
+| Item | Value |
+| --- | --- |
+| Block 1 | 2026-12-15T03:13Z – 08:13Z (08:43 – 13:43 IST) |
+| Block 2 | Only if needed: 08:13Z – 13:13Z |
+
+### Progress (2026-12-15)
+
+- Committed: Bilibili (`5d2013a`), Niconico with AES-128 HLS (`1297020`), browser header order and redirects plus Dailymotion and Vimeo DRM message (`4d73d48`), Kick (`4aa1c4f`), Odysee (`53375c8`), site notes (`cd87015`), audio alongside video and 8 HLS workers (`2f5d0cc`).
+- Benchmark round 1 against yt-dlp 2026.12.12 is in [BENCHMARK.md](BENCHMARK.md). On matched output the engine was 1.0–2.1× faster than the fastest yt-dlp setting, extraction 1.8–5× faster, with 2.7–32× less CPU, and 3× (downloads) to 8× (extraction) less peak memory. Reddit works only in the engine.
+- Second request (10:02 IST: "optimise further, haiku swarms, better architecture, remaining extractors, parallel playlist downloads"):
+  - Jobs run on several worker threads (`Engine::run_all`). The CLI has `--jobs N` (default 3) and `--batch-file FILE`.
+  - Extractors are now a registry table instead of an if-chain. The connection pool keeps 32 idle connections per host, up from ureq's default of 3. Progress is written to disk at most every 2 s.
+  - `Http::get_cached` gives a 120 s page cache, used for Bilibili's video page.
+  - Result: a 23-item Bilibili playlist downloads as audio in 13.1 s, against 44.0 s for yt-dlp.
+  - Haiku swarm research for new extractors was relaunched after the limit reset; the drafts are integrated and verified by the main session.
+
 ## Interruptions log
 
 | When (UTC) | What | Resumed |
 | --- | --- | --- |
-| (none yet) | | |
+| 2026-12-15T04:40Z | The account's usage limit stopped the session and all eight Haiku swarm agents (10:10 IST). | 08:00Z (13:30 IST), when the limit reset. Block 2 starts at 08:13Z. |
 | 2026-12-14T23:32Z | Scope change from the user (not an interruption): Rust core only; Android and the desktop GUI paused. | Continuing on the engine. |
 
 ## Toolchain (local, not in Git)

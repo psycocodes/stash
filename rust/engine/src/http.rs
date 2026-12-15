@@ -1,7 +1,9 @@
 //! Blocking HTTP client shared by extractors and downloaders.
 
+use std::collections::HashMap;
 use std::io::Read;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use ureq::Agent;
 
 type Response = ureq::http::Response<ureq::Body>;
@@ -14,11 +16,18 @@ pub const BROWSER_UA: &str =
 /// Largest text body (HTML/JSON) the engine will buffer.
 const TEXT_LIMIT: u64 = 16 * 1024 * 1024;
 
+/// How long `get_cached` reuses a page, and how many it keeps.
+const CACHE_TTL: Duration = Duration::from_secs(120);
+const CACHE_ENTRIES: usize = 32;
+
 #[derive(Clone)]
 pub struct Http {
     agent: Agent,
+    /// Pages fetched with `get_cached`, keyed by URL and headers.
+    cache: Arc<Mutex<HashMap<String, (Instant, Page)>>>,
 }
 
+#[derive(Clone)]
 pub struct Page {
     pub status: u16,
     pub final_url: String,
@@ -57,9 +66,13 @@ impl Http {
             .timeout_per_read(Some(Duration::from_secs(60)))
             // Redirects are followed in `send`, so each hop gets its own Host line.
             .max_redirects(0)
+            // HLS runs 8 segment workers and ranged downloads 4 per stream, several jobs at once:
+            // keep their connections alive instead of the default 3 per host (a TLS handshake per request).
+            .max_idle_connections(64)
+            .max_idle_connections_per_host(32)
             .build()
             .into();
-        Self { agent }
+        Self { agent, cache: Arc::default() }
     }
 
     fn header(resp: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
@@ -99,6 +112,28 @@ impl Http {
     pub fn get(&self, url: &str, headers: Headers) -> Result<Page, String> {
         let (mut resp, final_url) = self.send(url, headers, None)?;
         Self::page(&mut resp, final_url)
+    }
+
+    /// `get` that reuses a successful answer for `CACHE_TTL`: for pages every item of a playlist
+    /// reads again (a multi-part video's page), and a preview followed by the download.
+    pub fn get_cached(&self, url: &str, headers: Headers) -> Result<Page, String> {
+        let key = format!("{url}\n{headers:?}");
+        if let Some((t, p)) = self.cache.lock().unwrap().get(&key) {
+            if t.elapsed() < CACHE_TTL {
+                return Ok(p.clone());
+            }
+        }
+        let page = self.get(url, headers)?;
+        if page.status == 200 {
+            let mut c = self.cache.lock().unwrap();
+            c.retain(|_, (t, _)| t.elapsed() < CACHE_TTL);
+            if c.len() >= CACHE_ENTRIES {
+                let oldest = c.iter().min_by_key(|(_, (t, _))| *t).map(|(k, _)| k.clone());
+                oldest.map(|k| c.remove(&k));
+            }
+            c.insert(key, (Instant::now(), page.clone()));
+        }
+        Ok(page)
     }
 
     pub fn post(&self, url: &str, headers: Headers, body: &str) -> Result<Page, String> {

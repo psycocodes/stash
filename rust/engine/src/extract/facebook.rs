@@ -111,11 +111,16 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         .and_then(|u| url::Url::parse(&u).ok())
         .and_then(|u| u.path_segments().and_then(|mut s| s.next().map(str::to_string)))
         .filter(|s| !matches!(s.as_str(), "reel" | "watch" | "video.php" | ""));
+    // Reels carry length_in_second; /videos/ pages only playable_duration_in_ms.
+    let duration = playback
+        .and_then(|p| p["length_in_second"].as_f64())
+        .or_else(|| scripts.iter().find_map(|j| find_obj(j, &id, "playable_duration_in_ms")).and_then(|p| p["playable_duration_in_ms"].as_f64()).map(|ms| ms / 1000.0))
+        .map(|s| s.round() as u64);
     Ok(Extracted::Media(Media {
         title: title.unwrap_or_else(|| format!("Facebook video {id}")),
         id,
         uploader,
-        duration: playback.and_then(|p| p["length_in_second"].as_f64()).map(|s| s.round() as u64),
+        duration,
         extractor: NAME.into(),
         webpage_url: url,
         thumbnail: meta(&page.body, "og:image"),

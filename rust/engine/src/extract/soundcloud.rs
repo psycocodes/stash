@@ -90,7 +90,7 @@ fn with_query(url: &str, pairs: &[(&str, &str)]) -> String {
 
 /// An artist page's tab and the api-v2 listing behind it (yt-dlp's map; the bare page is "all").
 fn user_tab(page: &str) -> Option<(String, &'static str, &'static str)> {
-    let c = Regex::new(r"^https?://(?:(?:www|m)\.)?soundcloud\.com/([^/?#]+)(?:/(tracks|albums|sets|reposts|likes|spotlight))?/?$").unwrap().captures(page)?;
+    let c = Regex::new(r"^https?://(?:(?:www|m)\.)?soundcloud\.com/([^/?#]+)(?:/(tracks|albums|sets|reposts|likes|spotlight|comments))?/?$").unwrap().captures(page)?;
     let (endpoint, label) = match c.get(2).map(|m| m.as_str()) {
         None => ("stream/users/{}", ""),
         Some("tracks") => ("users/{}/tracks", "Tracks"),
@@ -98,6 +98,8 @@ fn user_tab(page: &str) -> Option<(String, &'static str, &'static str)> {
         Some("sets") => ("users/{}/playlists", "Sets"),
         Some("reposts") => ("stream/users/{}/reposts", "Reposts"),
         Some("likes") => ("users/{}/likes", "Likes"),
+        // Tracks the artist commented on (entries carry `track`).
+        Some("comments") => ("users/{}/comments", "Comments"),
         _ => ("users/{}/spotlight", "Spotlight"),
     };
     Some((format!("https://soundcloud.com/{}", &c[1]), endpoint, label))
@@ -274,6 +276,7 @@ mod tests {
         assert_eq!(user_tab("https://soundcloud.com/a-b/sets").map(|t| (t.0, t.1)), Some(("https://soundcloud.com/a-b".into(), "users/{}/playlists")));
         assert_eq!(user_tab("https://soundcloud.com/a-b").map(|t| t.1), Some("stream/users/{}"));
         assert_eq!(user_tab("https://soundcloud.com/a-b/track-c"), None);
+        assert_eq!(user_tab("https://soundcloud.com/a-b/comments").map(|t| t.1), Some("users/{}/comments"));
     }
 
     #[test]

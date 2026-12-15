@@ -1,6 +1,7 @@
 //! Command-line front end over the shared engine, used for host testing and scripting.
 //!
-//!   download [--out DIR] [--data DIR] [--no-ffmpeg] <text with links and words like "720p" or "as music">
+//!   download [--out DIR] [--data DIR] [--jobs N] [--batch-file FILE] [--no-ffmpeg] <text with links and words like "720p" or "as music">
+//!            --jobs N: downloads at once (playlist items too), default 3; --batch-file: links one per line ("-" = stdin)
 //!   download --probe <url>       print extractor output as JSON
 //!   download --sites             print per-site status
 
@@ -19,6 +20,17 @@ fn main() {
         std::env::var("XDG_DATA_HOME").map(|d| format!("{d}/download")).unwrap_or_else(|_| format!("{}/.local/share/download", std::env::var("HOME").unwrap_or_default()))
     }));
     let probe = take("--probe");
+    let jobs: usize = take("--jobs").map_or(3, |n| n.parse().unwrap_or_else(|_| {
+        eprintln!("error: --jobs needs a number");
+        std::process::exit(2)
+    }));
+    let batch = take("--batch-file").or_else(|| take("-a")).map(|f| {
+        let r = if f == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(&f) };
+        r.unwrap_or_else(|e| {
+            eprintln!("error: cannot read {f}: {e}");
+            std::process::exit(2)
+        })
+    });
     let no_ffmpeg = args.iter().position(|a| a == "--no-ffmpeg").map(|i| args.remove(i)).is_some();
     if args.first().map(String::as_str) == Some("--sites") {
         for (s, d) in extract::SITES {
@@ -36,7 +48,9 @@ fn main() {
         }
         return;
     }
-    let text = args.join(" ");
+    // Batch-file lines are links; '#' starts a comment, as in yt-dlp's --batch-file.
+    let lines = batch.iter().flat_map(|b| b.lines()).map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
+    let text = lines.chain(args.iter().map(String::as_str)).collect::<Vec<_>>().join(" ");
     let ffmpeg = if no_ffmpeg { None } else { finalize::find_ffmpeg() };
     let caps = Caps { ffmpeg: ffmpeg.is_some(), ..Caps::default() };
     let engine = Engine::open(&data, caps).unwrap_or_else(|e| {
@@ -52,24 +66,29 @@ fn main() {
             }
         }
     }
-    let mut failed = false;
-    while let Some(id) = engine.run_next() {
-        for j in engine.ready() {
-            match engine.finalize_local(j.id, &out, ffmpeg.as_deref()) {
-                Ok(files) => files.iter().for_each(|f| println!("{f}")),
-                Err(e) => eprintln!("#{}: finalise failed: {e}", j.id),
-            }
-        }
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    // Jobs a previous run downloaded but did not finalise run first, then the queue.
+    let ids: Vec<u64> = engine.ready().iter().map(|j| j.id).collect();
+    let finish = |id: u64| {
         if let Some(j) = engine.jobs().into_iter().find(|j| j.id == id) {
             match j.state {
+                State::Downloaded => match engine.finalize_local(id, &out, ffmpeg.as_deref()) {
+                    Ok(files) => files.iter().for_each(|f| println!("{f}")),
+                    Err(e) => {
+                        failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                        eprintln!("#{id}: finalise failed: {e}")
+                    }
+                },
                 State::Failed => {
-                    failed = true;
-                    eprintln!("#{} failed: {}", j.id, j.error.unwrap_or_default())
+                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                    eprintln!("#{id} failed: {}", j.error.unwrap_or_default())
                 }
-                State::Queued => eprintln!("#{} will retry: {}", j.id, j.error.unwrap_or_default()),
-                s => eprintln!("#{} {:?}: {}", j.id, s, j.title.unwrap_or_default()),
+                State::Queued => eprintln!("#{id} will retry: {}", j.error.unwrap_or_default()),
+                s => eprintln!("#{id} {:?}: {}", s, j.title.unwrap_or_default()),
             }
         }
-    }
-    std::process::exit(if failed { 1 } else { 0 });
+    };
+    ids.into_iter().for_each(&finish);
+    engine.run_all(jobs, finish);
+    std::process::exit(if failed.into_inner() { 1 } else { 0 });
 }

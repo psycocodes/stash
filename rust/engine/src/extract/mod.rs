@@ -26,6 +26,43 @@ pub mod youtube;
 use crate::http::Http;
 use crate::model::{Extracted, Format, Options, Protocol};
 
+/// A site extractor: owns the links whose host `matches`.
+struct Site {
+    name: &'static str,
+    matches: fn(&str) -> bool,
+    extract: fn(&Http, &str, &Options) -> Result<Extracted, String>,
+}
+
+macro_rules! site {
+    ($m:ident) => {
+        Site { name: $m::NAME, matches: $m::matches, extract: $m::extract }
+    };
+}
+
+/// Host-matched extractors, first match wins. Adding a site is a `pub mod` line and a row here.
+const SITES_BY_HOST: &[Site] = &[
+    site!(youtube),
+    site!(twitter),
+    site!(vimeo),
+    site!(dailymotion),
+    site!(bluesky),
+    site!(archiveorg),
+    site!(bandcamp),
+    site!(imgur),
+    site!(soundcloud),
+    site!(odysee),
+    site!(kick),
+    site!(niconico),
+    site!(bilibili),
+    site!(ted),
+    site!(pinterest),
+    site!(twitch),
+    site!(tiktok),
+    site!(facebook),
+    site!(instagram),
+    site!(reddit),
+];
+
 /// Name of the extractor that will handle `url`.
 pub fn site_for(url: &str) -> Option<&'static str> {
     if bluesky::post_ref(url).is_some() {
@@ -33,50 +70,11 @@ pub fn site_for(url: &str) -> Option<&'static str> {
     }
     let u = url::Url::parse(url).ok()?;
     let host = u.host_str()?.to_ascii_lowercase();
-    Some(if youtube::matches(&host) {
-        youtube::NAME
-    } else if twitter::matches(&host) {
-        twitter::NAME
-    } else if vimeo::matches(&host) {
-        vimeo::NAME
-    } else if dailymotion::matches(&host) {
-        dailymotion::NAME
-    } else if bluesky::matches(&host) {
-        bluesky::NAME
-    } else if archiveorg::matches(&host) {
-        archiveorg::NAME
-    } else if bandcamp::matches(&host) {
-        bandcamp::NAME
-    } else if imgur::matches(&host) {
-        imgur::NAME
-    } else if soundcloud::matches(&host) {
-        soundcloud::NAME
-    } else if odysee::matches(&host) {
-        odysee::NAME
-    } else if kick::matches(&host) {
-        kick::NAME
-    } else if niconico::matches(&host) {
-        niconico::NAME
-    } else if bilibili::matches(&host) {
-        bilibili::NAME
-    } else if ted::matches(&host) {
-        ted::NAME
-    } else if pinterest::matches(&host) {
-        pinterest::NAME
-    } else if twitch::matches(&host) {
-        twitch::NAME
-    } else if tiktok::matches(&host) {
-        tiktok::NAME
-    } else if facebook::matches(&host) {
-        facebook::NAME
-    } else if instagram::matches(&host) {
-        instagram::NAME
-    } else if reddit::matches(&host) {
-        reddit::NAME
-    } else if peertube::video_id(url).is_some() {
-        peertube::NAME
-    } else {
-        generic::NAME
+    Some(match SITES_BY_HOST.iter().find(|s| (s.matches)(&host)) {
+        Some(s) => s.name,
+        // PeerTube runs on any host; its path shape identifies it.
+        None if peertube::video_id(url).is_some() => peertube::NAME,
+        None => generic::NAME,
     })
 }
 
@@ -95,28 +93,9 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
 
 fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extracted, String> {
     match site_for(url).ok_or_else(|| format!("Not a valid web link: {url}"))? {
-        youtube::NAME => youtube::extract(http, url, opts),
-        twitter::NAME => twitter::extract(http, url, opts),
-        vimeo::NAME => vimeo::extract(http, url, opts),
-        dailymotion::NAME => dailymotion::extract(http, url, opts),
-        bluesky::NAME => bluesky::extract(http, url, opts),
-        archiveorg::NAME => archiveorg::extract(http, url, opts),
-        bandcamp::NAME => bandcamp::extract(http, url, opts),
-        imgur::NAME => imgur::extract(http, url, opts),
-        soundcloud::NAME => soundcloud::extract(http, url, opts),
         peertube::NAME => peertube::extract(http, url, opts),
-        reddit::NAME => reddit::extract(http, url, opts),
-        instagram::NAME => instagram::extract(http, url, opts),
-        facebook::NAME => facebook::extract(http, url, opts),
-        tiktok::NAME => tiktok::extract(http, url, opts),
-        twitch::NAME => twitch::extract(http, url, opts),
-        pinterest::NAME => pinterest::extract(http, url, opts),
-        ted::NAME => ted::extract(http, url, opts),
-        bilibili::NAME => bilibili::extract(http, url, opts),
-        niconico::NAME => niconico::extract(http, url, opts),
-        kick::NAME => kick::extract(http, url, opts),
-        odysee::NAME => odysee::extract(http, url, opts),
-        _ => generic::extract(http, url, opts, depth),
+        generic::NAME => generic::extract(http, url, opts, depth),
+        name => (SITES_BY_HOST.iter().find(|s| s.name == name).expect("site_for returns registered names").extract)(http, url, opts),
     }
 }
 

@@ -21,9 +21,11 @@ pub struct Engine {
     caps: Caps,
     store: Mutex<Store>,
     cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
-    /// Serialises `run_next` so one job runs at a time.
-    runner: Mutex<()>,
+    /// When progress was last written to disk; progress ticks save at most every `PROGRESS_SAVE`.
+    saved: Mutex<Instant>,
 }
+
+const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 
 fn permanent(e: &str) -> bool {
     ["Unsupported", "YouTube says", "No ", "This X post", "X returned", "Not a valid", "Encrypted", "The server answered"]
@@ -35,12 +37,13 @@ impl Engine {
     pub fn open(dir: &Path, caps: Caps) -> Result<Engine, String> {
         std::fs::create_dir_all(dir.join("work")).map_err(|e| format!("cannot create data folder: {e}"))?;
         let store = Store::load(dir)?;
-        let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), runner: Mutex::new(()) };
+        let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), saved: Mutex::new(Instant::now()) };
         e.save();
         Ok(e)
     }
 
     fn save(&self) {
+        *self.saved.lock().unwrap() = Instant::now();
         let st = self.store.lock().unwrap();
         if let Err(e) = st.save(&self.dir) {
             eprintln!("download-engine: {e}");
@@ -157,10 +160,17 @@ impl Engine {
         Ok(())
     }
 
+    /// Progress is kept in memory for `jobs()`; the file only needs it for a resume after a crash.
+    fn save_progress(&self) {
+        if self.saved.lock().unwrap().elapsed() >= PROGRESS_SAVE {
+            self.save();
+        }
+    }
+
     /// Run the oldest queued job to completion (or pause/failure). Returns its ID, or `None`
-    /// when nothing is queued. Blocking; call from a worker thread.
+    /// when nothing is queued. Blocking; call from a worker thread. Several threads may call it
+    /// at once: each claims a different job.
     pub fn run_next(&self) -> Option<u64> {
-        let _guard = self.runner.lock().unwrap();
         let (id, url, options) = {
             let mut st = self.store.lock().unwrap();
             let j = st.jobs.iter_mut().find(|j| j.state == State::Queued && j.kind != Kind::Import)?;
@@ -202,6 +212,23 @@ impl Engine {
             }
         }
         Some(id)
+    }
+
+    /// Run queued jobs on `workers` threads until none is left (playlist items included, as
+    /// expanding a playlist queues them). `after(id)` runs on the worker thread after each job.
+    pub fn run_all(&self, workers: usize, after: impl Fn(u64) + Sync) {
+        std::thread::scope(|s| {
+            for _ in 0..workers.max(1) {
+                // An idle worker waits while others run: a running playlist job may still queue items.
+                s.spawn(|| loop {
+                    match self.run_next() {
+                        Some(id) => after(id),
+                        None if self.has_work() => std::thread::sleep(Duration::from_millis(100)),
+                        None => break,
+                    }
+                });
+            }
+        });
     }
 
     fn process(&self, id: u64, url: &str, options: &Options, cancel: &AtomicBool) -> Result<(), DlError> {
@@ -301,7 +328,7 @@ impl Engine {
                     }
                 }
                 drop(st);
-                self.save();
+                self.save_progress();
             };
             if download::is_hls(f) {
                 let out = download::hls(&self.http, f, options.max_height, &dest, cancel, &mut progress)?;
