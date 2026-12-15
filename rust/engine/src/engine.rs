@@ -29,10 +29,19 @@ pub struct Engine {
 
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 
-fn permanent(e: &str) -> bool {
-    ["Unsupported", "YouTube says", "No ", "This X post", "X returned", "Not a valid", "Encrypted", "The server answered"]
-        .iter()
-        .any(|p| e.starts_with(p))
+/// Failures worth another attempt: network trouble, an overloaded server (HTTP 429 or 5xx), a
+/// stalled or cut-short transfer, or an expired stream link (a new attempt extracts a fresh one).
+/// Anything else (not found, private, paid, DRM, unsupported) fails at once.
+fn transient(e: &str) -> bool {
+    const MARKERS: [&str; 9] = [
+        "request to ", "download from ", "reading response failed", "connection error", "connection closed early",
+        "download stalled", "sent more bytes", "link expired", "invalid JSON from",
+    ];
+    let busy = e.match_indices("HTTP ").any(|(i, _)| {
+        let code = e[i + 5..].as_bytes();
+        code.len() >= 3 && code[..3].iter().all(u8::is_ascii_digit) && (code[0] == b'5' || &code[..3] == b"429")
+    });
+    busy || MARKERS.iter().any(|m| e.contains(m))
 }
 
 impl Engine {
@@ -215,7 +224,7 @@ impl Engine {
             }
             Err(DlError::Failed(e)) => {
                 // Count failures, not starts: a restart after process death must not use up retries.
-                let permanent = permanent(&e);
+                let permanent = !transient(&e);
                 let (retry, attempts) = self
                     .update(id, |j| {
                         j.attempts += 1;
@@ -462,5 +471,20 @@ impl Engine {
             Err(e) => self.finalized(id, vec![], Some(e.clone())),
         }
         res
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_transient_failures_retry() {
+        for e in ["request to vocaroo.com failed: timed out", "download from cdn failed: io", "HTTP 503 from api.x", "HTTP 429 for HLS segment",
+                  "connection error: reset", "download stalled: server sent no data", "HTTP 403: the stream link expired or was refused", "Vocaroo answered HTTP 502 for this recording"] {
+            assert!(super::transient(e), "{e}");
+        }
+        for e in ["This Vocaroo recording was not found or has expired", "This Substack post is for paid subscribers only", "HTTP 404 from api.x",
+                  "This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported", "Unsupported link", "ARTE: Cette vidéo n'est plus disponible.", "HTTP 5"] {
+            assert!(!super::transient(e), "{e}");
+        }
     }
 }
