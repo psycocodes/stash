@@ -1,8 +1,12 @@
 //! Extractor registry: maps a link to the site extractor that owns it.
 
+pub mod archiveorg;
+pub mod bandcamp;
 pub mod bluesky;
 pub mod dailymotion;
 pub mod generic;
+pub mod imgur;
+pub mod peertube;
 pub mod twitter;
 pub mod vimeo;
 pub mod youtube;
@@ -24,6 +28,14 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         dailymotion::NAME
     } else if bluesky::matches(&host) {
         bluesky::NAME
+    } else if archiveorg::matches(&host) {
+        archiveorg::NAME
+    } else if bandcamp::matches(&host) {
+        bandcamp::NAME
+    } else if imgur::matches(&host) {
+        imgur::NAME
+    } else if peertube::video_id(url).is_some() {
+        peertube::NAME
     } else {
         generic::NAME
     })
@@ -40,6 +52,10 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
         vimeo::NAME => vimeo::extract(http, url, opts),
         dailymotion::NAME => dailymotion::extract(http, url, opts),
         bluesky::NAME => bluesky::extract(http, url, opts),
+        archiveorg::NAME => archiveorg::extract(http, url, opts),
+        bandcamp::NAME => bandcamp::extract(http, url, opts),
+        imgur::NAME => imgur::extract(http, url, opts),
+        peertube::NAME => peertube::extract(http, url, opts),
         _ => generic::extract(http, url, opts, depth),
     }
 }
@@ -63,6 +79,38 @@ pub(crate) fn hls_format(url: &str) -> Format {
     }
 }
 
+/// A progressive file. Codecs follow the extension: audio extensions get audio only, images
+/// neither (kept as plain files), the rest video and audio with codecs "unknown".
+pub(crate) fn file_format(id: &str, url: &str, ext: &str) -> Format {
+    let audio_only = matches!(ext, "mp3" | "m4a" | "ogg" | "oga" | "opus" | "flac" | "wav" | "aac" | "weba" | "wma");
+    let image = matches!(ext, "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif");
+    Format {
+        id: id.into(),
+        url: url.into(),
+        protocol: Protocol::Https,
+        ext: ext.into(),
+        vcodec: (!audio_only && !image).then(|| "unknown".into()),
+        acodec: (!image).then(|| if audio_only { ext.into() } else { "unknown".into() }),
+        height: None,
+        fps: None,
+        bitrate: None,
+        filesize: None,
+        language: None,
+        preferred: true,
+        headers: vec![],
+    }
+}
+
+/// A path segment percent-encoded (RFC 3986 unreserved characters kept), for file names in URLs.
+pub(crate) fn encode_path(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
 /// Per-site support status shown in the app. Keep in step with docs/COMPATIBILITY.md.
 pub const SITES: &[(&str, &str)] = &[
     ("YouTube / YouTube Music", "Videos, Shorts, playlists, audio-only, existing captions. No sign-in; 'made for kids' and age-restricted videos fail."),
@@ -70,6 +118,10 @@ pub const SITES: &[(&str, &str)] = &[
     ("Vimeo", "Partial: metadata and captions resolve, but videos served with DRM (FairPlay/Widevine) fail with an honest error. Seen on the sample tested 2026-12-15."),
     ("Dailymotion", "Not working yet: metadata resolves, but the CDN answered HTTP 403 to this engine (curl succeeds) in tests on 2026-12-15."),
     ("Bluesky", "Public posts with video via the public API."),
+    ("Internet Archive", "Items at archive.org/details/...: single videos and recordings, and multi-file items as playlists. Restricted items fail."),
+    ("Bandcamp", "Tracks and albums on *.bandcamp.com: the free 128 kbps MP3 stream only. Purchase-only tracks fail."),
+    ("Imgur", "Posts, albums and galleries; animated images as MP4."),
+    ("PeerTube", "Videos on any PeerTube instance (/videos/watch/..., /w/...), with captions."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "Unencrypted HLS streams, including separate audio renditions."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),

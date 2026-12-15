@@ -115,7 +115,8 @@ pub fn choose(media: &Media, o: &Options, caps: &Caps) -> Result<Plan, String> {
     let muxed: Vec<&Format> = fs.iter().filter(|f| f.has_audio() && f.has_video()).collect();
     let video_only: Vec<&Format> = fs.iter().filter(|f| f.has_video() && !f.has_audio()).collect();
 
-    if o.mode == Mode::Audio {
+    // Audio-only media (a music track) in video mode: the audio is the whole item.
+    if o.mode == Mode::Audio || muxed.is_empty() && video_only.is_empty() {
         if let Some(a) = audio_only.iter().filter(|f| audio_ok(f, o)).max_by_key(|f| akey(f)) {
             let ext = match a.acodec.as_deref().map(family) {
                 Some("opus") if caps.ffmpeg || caps.media_muxer => "opus".to_string(),
@@ -211,6 +212,14 @@ mod tests {
             ],
             filename: None,
         }
+    }
+
+    #[test]
+    fn audio_only_media_in_video_mode() {
+        let mut m = yt();
+        m.formats = vec![f("mp3-128", "mp3", None, Some("mp3"), None, 128_000)];
+        let p = choose(&m, &Options::default(), &Caps::default()).unwrap();
+        assert_eq!((p.single.unwrap().id.as_str(), p.ext.as_str()), ("mp3-128", "mp3"));
     }
 
     #[test]
