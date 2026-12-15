@@ -18,7 +18,9 @@ const CHUNK: u64 = 10 * 1024 * 1024;
 const PART: u64 = 4 * 1024 * 1024;
 const WORKERS: usize = 4;
 /// HLS segments fetched ahead of the one being written (each held in memory until its turn).
-const HLS_WINDOW: usize = 2 * WORKERS;
+const HLS_WINDOW: usize = 2 * HLS_WORKERS;
+/// HLS segments are small and latency-bound, so they get more connections than ranged parts.
+const HLS_WORKERS: usize = 8;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -257,16 +259,59 @@ pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, canc
     } else {
         (page.final_url.clone(), None)
     };
-    let ext = segments(client, &media_url, &f.headers, dest, cancel, progress)?;
-    let audio = match audio_url {
-        Some(a) => {
-            let adest = dest.with_extension("audio");
-            let aext = segments(client, &a, &f.headers, &adest, cancel, &mut |_, _| {})?;
-            Some(aext)
-        }
-        None => None,
-    };
+    // A separate audio rendition downloads alongside the video instead of after it.
+    let adest = dest.with_extension("audio");
+    let (ext, audio) = alongside(
+        cancel,
+        audio_url.map(|a| move |stop: &AtomicBool| segments(client, &a, &f.headers, &adest, stop, &mut |_, _| {})),
+        |stop| segments(client, &media_url, &f.headers, dest, stop, progress),
+    )?;
     Ok(HlsOut { ext, audio })
+}
+
+/// Run `side` on its own thread while `main` runs here; either failing (or `cancel`) stops both.
+pub fn alongside<A: Send, B>(
+    cancel: &AtomicBool,
+    side: Option<impl FnOnce(&AtomicBool) -> Result<A, Error> + Send>,
+    main: impl FnOnce(&AtomicBool) -> Result<B, Error>,
+) -> Result<(B, Option<A>), Error> {
+    let Some(side) = side else { return main(cancel).map(|b| (b, None)) };
+    let (stop, main_done, side_done) = (AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|sc| {
+        let h = sc.spawn(|| {
+            let r = side(&stop);
+            if r.is_err() {
+                stop.store(true, Ordering::Relaxed);
+            }
+            side_done.store(true, Ordering::Relaxed);
+            r
+        });
+        // Both streams watch `stop`, which mirrors `cancel` until both are done.
+        let watcher = sc.spawn(|| {
+            while !(side_done.load(Ordering::Relaxed) && main_done.load(Ordering::Relaxed)) && !stop.load(Ordering::Relaxed) {
+                if cancel.load(Ordering::Relaxed) {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let m = main(&stop);
+        main_done.store(true, Ordering::Relaxed);
+        if m.is_err() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        let a = h.join().unwrap_or_else(|_| Err(Error::Failed("download thread panicked".into())));
+        stop.store(true, Ordering::Relaxed);
+        let _ = watcher.join();
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Canceled);
+        }
+        // Report the first real failure rather than the other stream's induced stop.
+        match (m, a) {
+            (Ok(b), Ok(a)) => Ok((b, Some(a))),
+            (Err(Error::Canceled), Err(e)) | (Err(e), _) | (_, Err(e)) => Err(e),
+        }
+    })
 }
 
 /// Fetch a playlist, retrying a few times: some CDNs (Dailymotion) answer 403 intermittently.
@@ -373,7 +418,7 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
     let (ready, room) = (Condvar::new(), Condvar::new());
     let stop = AtomicBool::new(false);
     let result = std::thread::scope(|sc| -> Result<(), Error> {
-        for _ in 0..WORKERS.min(count - first.min(count)) {
+        for _ in 0..HLS_WORKERS.min(count - first.min(count)) {
             sc.spawn(|| loop {
                 let i = {
                     let mut g = shared.lock().unwrap();
@@ -452,4 +497,47 @@ pub fn small(client: &Http, url: &str, dest: &Path) -> Result<(), Error> {
 
 pub fn is_hls(f: &Format) -> bool {
     f.protocol == Protocol::Hls
+}
+
+#[cfg(test)]
+mod alongside_tests {
+    use super::{alongside, Error};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    /// Waits until `stop` is set (or 5 s), then reports Canceled.
+    fn wait_for_stop(stop: &AtomicBool) -> Result<(), Error> {
+        let t = Instant::now();
+        while !stop.load(Ordering::Relaxed) && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if stop.load(Ordering::Relaxed) { Err(Error::Canceled) } else { Ok(()) }
+    }
+
+    #[test]
+    fn both_succeed() {
+        let r = alongside(&AtomicBool::new(false), Some(|_: &AtomicBool| Ok::<_, Error>(2)), |_| Ok(1));
+        assert!(matches!(r, Ok((1, Some(2)))));
+    }
+
+    #[test]
+    fn side_failure_stops_main_and_is_reported() {
+        let t = Instant::now();
+        let r = alongside(&AtomicBool::new(false), Some(|_: &AtomicBool| Err::<(), _>(Error::Failed("audio 403".into()))), wait_for_stop);
+        assert!(matches!(r, Err(Error::Failed(ref m)) if m == "audio 403"));
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn cancel_reaches_side_after_main_finished() {
+        let cancel = AtomicBool::new(false);
+        let r = std::thread::scope(|sc| {
+            sc.spawn(|| {
+                std::thread::sleep(Duration::from_millis(200));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            alongside(&cancel, Some(wait_for_stop), |_| Ok(()))
+        });
+        assert!(matches!(r, Err(Error::Canceled)));
+    }
 }

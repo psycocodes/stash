@@ -261,10 +261,23 @@ impl Engine {
         let mut parts: Vec<Part> = Vec::new();
         let mut base = 0u64;
         let mut last = Instant::now();
+        // A separate (non-HLS) audio stream downloads alongside the video; its bytes count in progress.
+        let side_audio = match (&plan.video, &plan.audio) {
+            (Some(v), Some(a)) if !download::is_hls(v) && !download::is_hls(a) => Some(a),
+            _ => None,
+        };
+        let audio_done = std::sync::atomic::AtomicU64::new(0);
+        let audio_dest = side_audio.map(|a| work.join(format!("audio.{}", a.ext)));
+        let side = side_audio.zip(audio_dest.clone()).map(|(a, dest)| {
+            let (http, audio_done) = (&self.http, &audio_done);
+            move |stop: &AtomicBool| download::http(http, a, &dest, stop, &mut |done, _| audio_done.store(done, Ordering::Relaxed))
+        });
         let streams: Vec<(Role, &crate::model::Format)> = [(Role::Media, &plan.single), (Role::Video, &plan.video), (Role::Audio, &plan.audio)]
             .into_iter()
             .filter_map(|(r, f)| f.as_ref().map(|f| (r, f)))
+            .filter(|(r, _)| !(side_audio.is_some() && *r == Role::Audio))
             .collect();
+        let (_, side_bytes) = download::alongside(cancel, side, |cancel| -> Result<(), DlError> {
         for (role, f) in streams {
             let name = match role {
                 Role::Video => "video",
@@ -282,8 +295,9 @@ impl Engine {
                     if download::is_hls(f) {
                         j.progress = t.map(|t| done as f32 / t.max(1) as f32);
                     } else {
-                        j.bytes = base + done;
-                        j.progress = total.map(|t| (base + done) as f32 / t.max(1) as f32);
+                        let all = base + done + audio_done.load(Ordering::Relaxed);
+                        j.bytes = all;
+                        j.progress = total.map(|t| all as f32 / t.max(1) as f32);
                     }
                 }
                 drop(st);
@@ -307,6 +321,11 @@ impl Engine {
                 base += download::http(&self.http, f, &dest, cancel, &mut progress)?;
                 parts.push(Part { role, path: dest.to_string_lossy().into(), ext: f.ext.clone(), lang: None });
             }
+        }
+        Ok(())
+        })?;
+        if let (Some(_), Some(a), Some(dest)) = (side_bytes, side_audio, audio_dest) {
+            parts.push(Part { role: Role::Audio, path: dest.to_string_lossy().into(), ext: a.ext.clone(), lang: None });
         }
         for s in &plan.subtitles {
             let dest = work.join(format!("sub.{}.{}", sanitize(&s.lang), s.ext));
