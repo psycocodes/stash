@@ -8,8 +8,10 @@ pub mod kick;
 pub mod odysee;
 pub mod bluesky;
 pub mod dailymotion;
+pub mod dropbox;
 pub mod facebook;
 pub mod generic;
+pub mod googledrive;
 pub mod imgur;
 pub mod instagram;
 pub mod peertube;
@@ -17,6 +19,7 @@ pub mod pinterest;
 pub mod reddit;
 pub mod soundcloud;
 pub mod ted;
+pub mod telegram;
 pub mod tiktok;
 pub mod twitch;
 pub mod twitter;
@@ -61,6 +64,9 @@ const SITES_BY_HOST: &[Site] = &[
     site!(facebook),
     site!(instagram),
     site!(reddit),
+    site!(dropbox),
+    site!(googledrive),
+    site!(telegram),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -173,6 +179,9 @@ pub const SITES: &[(&str, &str)] = &[
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
     ("SoundCloud", "Tracks, sets and artist pages: the public stream (MP3 or AAC). Go+-only tracks (30 s previews) and DRM streams fail."),
     ("PeerTube", "Videos on any PeerTube instance (/videos/watch/..., /w/...), with captions."),
+    ("Dropbox", "Shared files (/s/..., /scl/fi/...): the original file. Shared folders and password-protected links fail."),
+    ("Google Drive", "Files shared with anyone who has the link: the original file. Folders and Google Docs fail; the large-file warning page is handled but unverified."),
+    ("Telegram", "Public channel posts with a video (t.me/<channel>/<id>): the first video of the post. Private channels fail."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
