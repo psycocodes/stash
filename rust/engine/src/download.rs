@@ -19,8 +19,8 @@ const PART: u64 = 4 * 1024 * 1024;
 const WORKERS: usize = 4;
 /// HLS segments fetched ahead of the one being written (each held in memory until its turn).
 const HLS_WINDOW: usize = 2 * HLS_WORKERS;
-/// The window is also capped by size, estimated from the segments seen so far: a 12 Mbit/s stream
-/// has ~3 MB segments, which a 16-segment window would hold ~48 MB of.
+/// The window is also capped by size, reserved from each response's length: a 1080p stream can have
+/// 10 MB segments, which 8 workers would otherwise hold 80 MB of.
 const HLS_WINDOW_BYTES: u64 = 24 * 1024 * 1024;
 /// HLS segments are small and latency-bound, so they get more connections than ranged parts.
 const HLS_WORKERS: usize = 8;
@@ -353,16 +353,19 @@ fn playlist(client: &Http, url: &str, headers: &[(String, String)]) -> Result<cr
 
 /// AES-128 keys by URL, fetched once per stream.
 type Keys = Mutex<std::collections::HashMap<String, Vec<u8>>>;
+/// Waits until a segment of the given length (None: unknown) may be held in memory, then gives the buffer to read it into.
+type Admit<'a> = &'a dyn Fn(Option<u64>) -> Result<Vec<u8>, Error>;
 
 /// Bytes of one segment (or its byte range), retried a few times, decrypted when it has an AES-128 key.
-fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)], keys: &Keys, cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
-    let mut data = fetch_bytes(client, seg, headers, cancel)?;
+/// `admit` runs once the response's length is known, before its body is read.
+fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)], keys: &Keys, cancel: &AtomicBool, admit: Admit) -> Result<Vec<u8>, Error> {
+    let mut data = fetch_bytes(client, seg, headers, cancel, admit)?;
     let Some((url, iv)) = &seg.key else { return Ok(data) };
     let cached = keys.lock().unwrap().get(url).cloned();
     let key = match cached {
         Some(k) => k,
         None => {
-            let k = fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None, seq: 0 }, headers, cancel)?;
+            let k = fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None, seq: 0 }, headers, cancel, &|_| Ok(Vec::new()))?;
             keys.lock().unwrap().insert(url.clone(), k.clone());
             k
         }
@@ -375,7 +378,7 @@ fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)]
     Ok(data)
 }
 
-fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
+fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], cancel: &AtomicBool, admit: Admit) -> Result<Vec<u8>, Error> {
     let mut attempt = 0;
     loop {
         let r = (|| -> Result<Vec<u8>, Error> {
@@ -388,7 +391,10 @@ fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], 
                 return Err(Error::Failed("server ignored the HLS byte range".into()));
             }
             // Sized from the response so the buffer never grows by doubling (8 workers × 2× a segment adds up).
-            let mut buf = Vec::with_capacity(s.content_length.or(seg.range.map(|(_, n)| n)).unwrap_or(1 << 20).min(64 << 20) as usize);
+            let size = s.content_length.or(seg.range.map(|(_, n)| n));
+            let mut buf = admit(size)?;
+            buf.clear();
+            buf.reserve_exact(size.unwrap_or(1 << 20).min(64 << 20) as usize);
             let mut chunk = vec![0u8; 256 * 1024];
             loop {
                 if cancel.load(Ordering::Relaxed) {
@@ -412,7 +418,8 @@ fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], 
 }
 
 /// Download a media playlist's segments with `WORKERS` connections, written in order to `dest`.
-/// At most `HLS_WINDOW` segments (and about `HLS_WINDOW_BYTES`) are held in memory; `<dest>.state` records "next-index length"
+/// At most `HLS_WINDOW` segments and `HLS_WINDOW_BYTES` (by each response's length; the next segment to write is
+/// always allowed) are held in memory; `<dest>.state` records "next-index length"
 /// after each write so a resume continues at the first missing segment.
 fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress, live_ok: bool) -> Result<String, Error> {
     let page = playlist(client, media_url, headers)?;
@@ -439,16 +446,16 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
     out.seek(SeekFrom::End(0))?;
     let segs: Vec<hls::Segment> = pl.init.iter().chain(pl.segments.iter()).cloned().collect();
     let count = segs.len();
-    // (next index to fetch, next index to write, fetched-but-unwritten segments)
-    let shared = Mutex::new((first, first, BTreeMap::<usize, Result<Vec<u8>, Error>>::new()));
-    // Bytes and count of segments fetched so far, for the average segment size.
-    let seen = (AtomicU64::new(0), AtomicU64::new(0));
-    // Fetching segment `next` keeps segments write..=next in memory; the one being written next always may go.
-    let over = |next: usize, write: usize| {
-        let avg = seen.0.load(Ordering::Relaxed) / seen.1.load(Ordering::Relaxed).max(1);
-        next > write && (next >= write + HLS_WINDOW || (next - write + 1) as u64 * avg > HLS_WINDOW_BYTES)
-    };
+    // (next index to fetch, next index to write, fetched-but-unwritten segments with the bytes each reserved,
+    // bytes reserved by segments in flight or waiting to be written)
+    let shared = Mutex::new((first, first, BTreeMap::<usize, (u64, Result<Vec<u8>, Error>)>::new(), 0u64));
+    // Bytes assumed for a response without a length: the largest segment so far.
+    let biggest = AtomicU64::new(1 << 20);
+    let over = |next: usize, write: usize| next >= write + HLS_WINDOW;
     let keys = Keys::default();
+    // Written segments' buffers, handed back to the workers: freeing them per thread let glibc's
+    // per-thread arenas keep ~80 MB for a 27 MB window (1080p, 9 MB segments).
+    let pool = Mutex::new(Vec::<Vec<u8>>::new());
     let (ready, room) = (Condvar::new(), Condvar::new());
     let stop = AtomicBool::new(false);
     let result = std::thread::scope(|sc| -> Result<(), Error> {
@@ -465,13 +472,33 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
                     g.0 += 1;
                     g.0 - 1
                 };
-                let r = fetch_segment(client, &segs[i], headers, &keys, cancel);
+                // Reserve the segment's bytes once its length is known; the segment written next never waits,
+                // so later segments holding the budget cannot stall it. A retry keeps its reservation.
+                let reserved = std::cell::Cell::new(0u64);
+                // The buffer comes from the pool only now, so a worker waiting here holds no memory.
+                let admit = |size: Option<u64>| {
+                    if reserved.get() > 0 {
+                        return Ok(pool.lock().unwrap().pop().unwrap_or_default());
+                    }
+                    let n = size.unwrap_or_else(|| biggest.load(Ordering::Relaxed)).max(1);
+                    let mut g = shared.lock().unwrap();
+                    while i != g.1 && g.3 + n > HLS_WINDOW_BYTES && !stop.load(Ordering::Relaxed) {
+                        g = room.wait(g).unwrap();
+                    }
+                    if stop.load(Ordering::Relaxed) {
+                        return Err(Error::Canceled);
+                    }
+                    g.3 += n;
+                    reserved.set(n);
+                    drop(g);
+                    Ok(pool.lock().unwrap().pop().unwrap_or_default())
+                };
+                let r = fetch_segment(client, &segs[i], headers, &keys, cancel, &admit);
                 if let Ok(d) = &r {
-                    seen.0.fetch_add(d.len() as u64, Ordering::Relaxed);
-                    seen.1.fetch_add(1, Ordering::Relaxed);
+                    biggest.fetch_max(d.len() as u64, Ordering::Relaxed);
                 }
                 let failed = r.is_err();
-                shared.lock().unwrap().2.insert(i, r);
+                shared.lock().unwrap().2.insert(i, (reserved.get(), r));
                 ready.notify_all();
                 if failed {
                     return;
@@ -491,8 +518,9 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
                         return finish(Ok(()));
                     }
                     let i = g.1;
-                    if let Some(d) = g.2.remove(&i) {
+                    if let Some((n, d)) = g.2.remove(&i) {
                         g.1 += 1;
+                        g.3 -= n;
                         break (i, d);
                     }
                     g = ready.wait_timeout(g, Duration::from_millis(500)).unwrap().0;
@@ -510,6 +538,11 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
             len += data.len() as u64;
             std::fs::write(&state, format!("{} {len}", i + 1))?;
             progress(i as u64 + 1, Some(count as u64));
+            // Keep at most a window's worth of idle buffers; each keeps the capacity of the largest segment it held.
+            let mut p = pool.lock().unwrap();
+            if p.iter().map(Vec::capacity).sum::<usize>() + data.capacity() <= HLS_WINDOW_BYTES as usize {
+                p.push(data);
+            }
         }
     });
     if let Err(e) = result {
@@ -534,20 +567,23 @@ fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Pat
     let keys = Keys::default();
     let fmp4 = pl.init.is_some();
     if let Some(init) = pl.init.as_ref().filter(|_| bytes == 0) {
-        out.write_all(&fetch_segment(client, init, headers, &keys, stop)?)?;
+        out.write_all(&fetch_segment(client, init, headers, &keys, stop, &|_| Ok(Vec::new()))?)?;
     }
     let mut next = pl.segments.iter().rev().nth(LIVE_EDGE - 1).or(pl.segments.first()).map_or(0, |s| s.seq);
     let mut fresh = Instant::now();
     let mut loaded = Instant::now();
+    // One buffer, reused for every segment.
+    let spare = std::cell::Cell::new(Vec::new());
     loop {
         let (mut got, from) = (false, next);
         for s in pl.segments.iter().filter(|s| s.seq >= from) {
-            match fetch_segment(client, s, headers, &keys, stop) {
+            match fetch_segment(client, s, headers, &keys, stop, &|_| Ok(spare.take())) {
                 Ok(d) => {
                     out.write_all(&d)?;
                     bytes += d.len() as u64;
                     got = true;
                     progress(bytes, None);
+                    spare.set(d);
                 }
                 Err(Error::Canceled) => break,
                 Err(_) => {} // gone from the server already; the recording continues
@@ -747,6 +783,44 @@ mod tests {
         // The init segment once, then each session's segments.
         assert_eq!(std::fs::read(&dest).unwrap(), b"IAA");
         let _ = std::fs::remove_file(&dest);
+    }
+
+    #[test]
+    fn segments_larger_than_the_memory_window_still_download_in_order() {
+        // Two of these exceed HLS_WINDOW_BYTES, so each later segment waits for the one before it to be written.
+        let n = (super::HLS_WINDOW_BYTES / 2 + 1) as usize;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(c.try_clone().unwrap());
+                    let mut line = String::new();
+                    r.read_line(&mut line).unwrap();
+                    while { let mut h = String::new(); r.read_line(&mut h).unwrap() > 2 } {}
+                    let body = match line.split(' ').nth(1).unwrap_or("") {
+                        p @ ("/s1" | "/s2" | "/s3") => vec![p.as_bytes()[2]; n],
+                        _ => b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\ns1\n#EXTINF:1,\ns2\n#EXTINF:1,\ns3\n#EXT-X-ENDLIST\n".to_vec(),
+                    };
+                    let _ = write!(&c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                    let _ = (&c).write_all(&body);
+                });
+            }
+        });
+        let dest = std::env::temp_dir().join(format!("dl-window-{}.ts", std::process::id()));
+        let _ = std::fs::remove_file(&dest);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let d = dest.clone();
+        std::thread::spawn(move || {
+            let r = super::segments(&crate::http::Http::new(), &format!("{base}/v.m3u8"), &[], &d, &AtomicBool::new(false), &mut |_, _| {}, false);
+            let _ = tx.send(r.map_err(|e| format!("{e:?}")));
+        });
+        // A wrong budget would deadlock here rather than fail.
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(60)).expect("stalled"), Ok("ts".to_string()));
+        let got = std::fs::read(&dest).unwrap();
+        let _ = std::fs::remove_file(&dest);
+        assert_eq!(got.len(), 3 * n);
+        assert!(got[..n].iter().all(|&b| b == b'1') && got[n..2 * n].iter().all(|&b| b == b'2') && got[2 * n..].iter().all(|&b| b == b'3'));
     }
 
     #[test]
