@@ -20,11 +20,19 @@ const TEXT_LIMIT: u64 = 16 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(120);
 const CACHE_ENTRIES: usize = 32;
 
+/// How long `open` reuses where a media URL redirected to (archive.org's redirect alone costs ~0.8 s,
+/// paid on every ranged part otherwise), and how many such URLs it remembers.
+const REDIRECT_TTL: Duration = Duration::from_secs(300);
+const REDIRECT_ENTRIES: usize = 256;
+
 #[derive(Clone)]
 pub struct Http {
     agent: Agent,
     /// Pages fetched with `get_cached`, keyed by URL and headers.
     cache: Arc<Mutex<HashMap<String, (Instant, Page)>>>,
+    /// Media URL → the URL its redirects ended at, for `open`; `None` when that target turned out
+    /// to be single-use (Dropbox answers 403 on a second request to it).
+    redirects: Arc<Mutex<HashMap<String, (Instant, Option<String>)>>>,
 }
 
 #[derive(Clone)]
@@ -72,7 +80,7 @@ impl Http {
             .max_idle_connections_per_host(32)
             .build()
             .into();
-        Self { agent, cache: Arc::default() }
+        Self { agent, cache: Arc::default(), redirects: Arc::default() }
     }
 
     fn header(resp: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
@@ -179,7 +187,41 @@ impl Http {
     }
 
     /// Open `url`, optionally for the byte range `start..=end`.
+    /// Open a media stream. Where `url` redirected recently, go straight to the target (dropping
+    /// Cookie and Authorization if it is on another host, as a redirect would); a 4xx there means the
+    /// target expired, so forget it and go through `url` again.
     pub fn open(&self, url: &str, headers: &[(String, String)], range: Option<(u64, Option<u64>)>) -> Result<Stream, String> {
+        let known = self.redirects.lock().unwrap().get(url).filter(|(t, _)| t.elapsed() < REDIRECT_TTL).map(|(_, f)| f.clone());
+        if let Some(Some(target)) = &known {
+            let cross = host_of(target) != host_of(url);
+            let kept: Vec<(String, String)> = headers
+                .iter()
+                .filter(|(k, _)| !cross || !(k.eq_ignore_ascii_case("cookie") || k.eq_ignore_ascii_case("authorization")))
+                .cloned()
+                .collect();
+            match self.open_direct(target, &kept, range) {
+                Ok(s) if !(400..500).contains(&s.status) => return Ok(s),
+                // Expired or single-use: stop going straight there for this URL.
+                _ => {
+                    self.redirects.lock().unwrap().insert(url.to_string(), (Instant::now(), None));
+                }
+            }
+        }
+        let s = self.open_direct(url, headers, range)?;
+        if s.final_url != url && (200..300).contains(&s.status) && known.is_none() {
+            let mut map = self.redirects.lock().unwrap();
+            if map.len() >= REDIRECT_ENTRIES {
+                map.retain(|_, (t, _)| t.elapsed() < REDIRECT_TTL);
+                if map.len() >= REDIRECT_ENTRIES {
+                    map.clear();
+                }
+            }
+            map.insert(url.to_string(), (Instant::now(), Some(s.final_url.clone())));
+        }
+        Ok(s)
+    }
+
+    fn open_direct(&self, url: &str, headers: &[(String, String)], range: Option<(u64, Option<u64>)>) -> Result<Stream, String> {
         let r = range.map(|(s, e)| match e {
             Some(e) => format!("bytes={s}-{e}"),
             None => format!("bytes={s}-"),
@@ -237,5 +279,48 @@ mod tests {
         assert_eq!(names, ["Host", "User-Agent", "Accept", "Accept-Encoding", "referer", "Cookie"]);
         assert_eq!(h[0].1, "a.example:8443");
         assert_eq!(h[1].1, "ua");
+    }
+
+    /// A local server: `/reuse` redirects to a reusable target, `/once` to a fresh single-use one.
+    fn serve() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let seen = log.clone();
+        std::thread::spawn(move || {
+            let (mut tokens, mut used) = (0, std::collections::HashSet::new());
+            for c in l.incoming().flatten() {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                while { let mut h = String::new(); r.read_line(&mut h).unwrap() > 2 } {}
+                let path = line.split(' ').nth(1).unwrap_or("").to_string();
+                seen.lock().unwrap().push(path.clone());
+                let head = match path.as_str() {
+                    "/reuse" => "302 Found\r\nLocation: /reuse-target".to_string(),
+                    "/once" => { tokens += 1; format!("302 Found\r\nLocation: /once-target?t={tokens}") }
+                    p if p == "/reuse-target" || (p.starts_with("/once-target") && used.insert(p.to_string())) => "206 Partial Content\r\nContent-Range: bytes 0-1/2".into(),
+                    _ => "403 Forbidden".into(),
+                };
+                let _ = write!(&c, "HTTP/1.1 {head}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            }
+        });
+        (base, log)
+    }
+
+    #[test]
+    fn redirect_targets_are_reused_unless_single_use() {
+        let (base, log) = serve();
+        let http = super::Http::new();
+        let statuses = |path: &str| (0..3).map(|_| http.open(&format!("{base}{path}"), &[], Some((0, Some(1)))).unwrap().status).collect::<Vec<_>>();
+        assert_eq!(statuses("/reuse"), [206, 206, 206]);
+        // One redirect, then straight to the target.
+        assert_eq!(log.lock().unwrap().drain(..).collect::<Vec<_>>(), ["/reuse", "/reuse-target", "/reuse-target", "/reuse-target"]);
+        assert_eq!(statuses("/once"), [206, 206, 206]);
+        // The reused target is refused once; after that every request goes through the redirect.
+        let paths = log.lock().unwrap().clone();
+        assert_eq!(paths.iter().filter(|p| p.starts_with("/once-target")).count(), 4);
+        assert_eq!(paths.len(), 7);
     }
 }
