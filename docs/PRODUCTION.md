@@ -20,6 +20,7 @@ The user allowed at most two five-hour blocks for this request.
 | --- | --- |
 | Block 1 | 2026-12-15T03:13Z – 08:13Z (08:43 – 13:43 IST) |
 | Block 2 | Only if needed: 08:13Z – 13:13Z |
+| Adjusted boundaries | The usage-limit wait 04:40:15Z–08:00:04Z does not count, so block 1 ends 11:33Z (17:03 IST) and the 10 h budget ends 16:33Z (22:03 IST). Further documented limit waits shift both. |
 
 ### Progress (2026-12-15)
 
@@ -178,3 +179,6 @@ The user allowed at most two five-hour blocks for this request.
     - Dailymotion: the CDN answers 403.
     - YouTube: bare video IDs.
     - PeerTube captions: we fetch every track the author published (34 on FramaTube), while yt-dlp returns none. This policy needs the user's decision.
+- 2026-12-15T10:05Z (15:35 IST): round-4 fixes committed (`c29eab1`, `8c58e69`, `0e53729`), 103 engine tests, pinned binary `~/.cache/download-dev/bin/download-0e53729-release`. The user asked for a status answer and got it; a scheduled continuation resumed the authorised work (engine only; the Android app stays paused).
+  - Next, in order: ZDF items cross-published from ARD; Wistia playlists and captions; URL-form gaps (Bilibili `/festival/`, Dropbox `/e/scl/fi/`, Vidyard `/type/standalone`, Rutube `/play/embed/<n>`, Dailymotion `/swf/`, Vimeo `moogaloop.swf`); captions for JW Player, Vidyard, ZDF and TED; Pinterest heights; OK.ru external-player handoff. Then tester round 5 on the result, then a repeated benchmark (round 2) with the network otherwise idle.
+  - Waiting on the user, current behaviour kept: an empty YouTube playlist is an error; PeerTube downloads every published caption track.
