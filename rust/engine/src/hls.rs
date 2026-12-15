@@ -65,8 +65,14 @@ fn attr(line: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Absolute URL of `rel`, without its `#fragment` (Dailymotion's `#cell=…` must not be sent).
 pub fn resolve(base: &str, rel: &str) -> String {
-    url::Url::parse(base).and_then(|b| b.join(rel)).map(|u| u.to_string()).unwrap_or_else(|_| rel.to_string())
+    let mut u = match url::Url::parse(base).and_then(|b| b.join(rel)) {
+        Ok(u) => u,
+        Err(_) => return rel.split('#').next().unwrap_or(rel).to_string(),
+    };
+    u.set_fragment(None);
+    u.to_string()
 }
 
 pub fn is_master(text: &str) -> bool {
@@ -146,6 +152,11 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fragments_dropped() {
+        assert_eq!(resolve("https://h.example/m.m3u8", "https://cdn.example/v.m3u8#cell=cf3"), "https://cdn.example/v.m3u8");
+    }
 
     #[test]
     fn aes_keys() {

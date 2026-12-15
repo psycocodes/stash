@@ -2,7 +2,11 @@
 
 use std::io::Read;
 use std::time::Duration;
-use ureq::{Agent, ResponseExt};
+use ureq::Agent;
+
+type Response = ureq::http::Response<ureq::Body>;
+
+const MAX_REDIRECTS: usize = 10;
 
 pub const BROWSER_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
@@ -51,7 +55,8 @@ impl Http {
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_response(Some(Duration::from_secs(30)))
             .timeout_per_read(Some(Duration::from_secs(60)))
-            .user_agent(BROWSER_UA)
+            // Redirects are followed in `send`, so each hop gets its own Host line.
+            .max_redirects(0)
             .build()
             .into();
         Self { agent }
@@ -61,27 +66,48 @@ impl Http {
         resp.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string)
     }
 
-    pub fn get(&self, url: &str, headers: Headers) -> Result<Page, String> {
-        let mut req = self.agent.get(url);
-        for (k, v) in headers {
-            req = req.header(*k, *v);
+    /// GET (or POST with `body`), following redirects. Header lines go out in a browser's order
+    /// and casing: Cloudflare-fronted CDNs (Dailymotion) refuse lowercase or reordered names.
+    fn send(&self, url: &str, headers: Headers, mut body: Option<&str>) -> Result<(Response, String), String> {
+        let mut url = url.to_string();
+        let mut headers: Vec<(&str, &str)> = headers.to_vec();
+        for _ in 0..=MAX_REDIRECTS {
+            let lines = browser_headers(&url, &headers);
+            let resp = match body {
+                Some(b) => raw_headers(self.agent.post(&url), &lines).send(b),
+                None => raw_headers(self.agent.get(&url), &lines).call(),
+            }
+            .map_err(|e| format!("request to {} failed: {e}", host_of(&url)))?;
+            let location = Self::header(&resp, "location");
+            let (status, Some(location)) = (resp.status().as_u16(), location) else { return Ok((resp, url)) };
+            if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+                return Ok((resp, url));
+            }
+            let next = url::Url::parse(&url).and_then(|b| b.join(&location)).map_err(|_| format!("bad redirect from {}", host_of(&url)))?.to_string();
+            if host_of(&next) != host_of(&url) {
+                headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization"));
+            }
+            if !matches!(status, 307 | 308) {
+                body = None;
+                headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
+            }
+            url = next;
         }
-        let mut resp = req.call().map_err(|e| format!("request to {} failed: {e}", host_of(url)))?;
-        Self::page(&mut resp)
+        Err(format!("too many redirects from {}", host_of(&url)))
+    }
+
+    pub fn get(&self, url: &str, headers: Headers) -> Result<Page, String> {
+        let (mut resp, final_url) = self.send(url, headers, None)?;
+        Self::page(&mut resp, final_url)
     }
 
     pub fn post(&self, url: &str, headers: Headers, body: &str) -> Result<Page, String> {
-        let mut req = self.agent.post(url);
-        for (k, v) in headers {
-            req = req.header(*k, *v);
-        }
-        let mut resp = req.send(body).map_err(|e| format!("request to {} failed: {e}", host_of(url)))?;
-        Self::page(&mut resp)
+        let (mut resp, final_url) = self.send(url, headers, Some(body))?;
+        Self::page(&mut resp, final_url)
     }
 
-    fn page(resp: &mut ureq::http::Response<ureq::Body>) -> Result<Page, String> {
+    fn page(resp: &mut Response, final_url: String) -> Result<Page, String> {
         let status = resp.status().as_u16();
-        let final_url = resp.get_uri().to_string();
         let content_type = Self::header(resp, "content-type").unwrap_or_default();
         let cookies = resp
             .headers()
@@ -119,20 +145,16 @@ impl Http {
 
     /// Open `url`, optionally for the byte range `start..=end`.
     pub fn open(&self, url: &str, headers: &[(String, String)], range: Option<(u64, Option<u64>)>) -> Result<Stream, String> {
-        let mut req = self.agent.get(url);
-        for (k, v) in headers {
-            req = req.header(k.as_str(), v.as_str());
+        let r = range.map(|(s, e)| match e {
+            Some(e) => format!("bytes={s}-{e}"),
+            None => format!("bytes={s}-"),
+        });
+        let mut h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        if let Some(r) = &r {
+            h.push(("Range", r));
         }
-        if let Some((s, e)) = range {
-            let r = match e {
-                Some(e) => format!("bytes={s}-{e}"),
-                None => format!("bytes={s}-"),
-            };
-            req = req.header("Range", &r);
-        }
-        let resp = req.call().map_err(|e| format!("download from {} failed: {e}", host_of(url)))?;
+        let (resp, final_url) = self.send(url, &h, None).map_err(|e| e.replacen("request to", "download from", 1))?;
         let status = resp.status().as_u16();
-        let final_url = resp.get_uri().to_string();
         let content_type = Self::header(&resp, "content-type").unwrap_or_default();
         let content_length = Self::header(&resp, "content-length").and_then(|v| v.parse().ok());
         let total = Self::header(&resp, "content-range").and_then(|v| v.rsplit('/').next().and_then(|t| t.parse().ok()));
@@ -142,6 +164,43 @@ impl Http {
     }
 }
 
+/// Header lines in browser order and casing: Host, User-Agent, Accept, Accept-Encoding (each
+/// overridable by the caller), then the caller's headers.
+fn browser_headers(url: &str, headers: Headers) -> Vec<(String, String)> {
+    const FIXED: [(&str, &str); 3] = [("User-Agent", BROWSER_UA), ("Accept", "*/*"), ("Accept-Encoding", "gzip")];
+    let mut out = Vec::with_capacity(headers.len() + 4);
+    if let Some(u) = url::Url::parse(url).ok().filter(|u| u.host_str().is_some()) {
+        let host = u.host_str().unwrap_or_default();
+        out.push(("Host".to_string(), u.port().map_or(host.to_string(), |p| format!("{host}:{p}"))));
+    }
+    for (name, default) in FIXED {
+        let v = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map_or(default, |(_, v)| *v);
+        out.push((name.to_string(), v.to_string()));
+    }
+    let own = |k: &str| k.eq_ignore_ascii_case("host") || FIXED.iter().any(|(n, _)| k.eq_ignore_ascii_case(n));
+    out.extend(headers.iter().filter(|(k, _)| !own(k)).map(|(k, v)| (k.to_string(), v.to_string())));
+    out
+}
+
+fn raw_headers<B>(mut req: ureq::RequestBuilder<B>, lines: &[(String, String)]) -> ureq::RequestBuilder<B> {
+    for (k, v) in lines {
+        req = req.header_raw(k, v.as_bytes());
+    }
+    req
+}
+
 pub fn host_of(url: &str) -> String {
     url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| "server".into())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn browser_header_order() {
+        let h = super::browser_headers("https://a.example:8443/x", &[("referer", "r"), ("User-Agent", "ua"), ("Cookie", "c=1")]);
+        let names: Vec<&str> = h.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(names, ["Host", "User-Agent", "Accept", "Accept-Encoding", "referer", "Cookie"]);
+        assert_eq!(h[0].1, "a.example:8443");
+        assert_eq!(h[1].1, "ua");
+    }
 }

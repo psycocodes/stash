@@ -31,6 +31,10 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     if let Some(msg) = d["message"].as_str() {
         return Err(format!("Vimeo says: {msg}"));
     }
+    // Vimeo now serves many logged-out plays only with DRM (Widevine/FairPlay/PlayReady); those cannot be downloaded.
+    if d.pointer("/request/drm/cdms").is_some_and(Value::is_object) {
+        return Err("Vimeo only streams this video with DRM protection, so it can't be downloaded".into());
+    }
     let hls = &d["request"]["files"]["hls"];
     let cdn = hls["default_cdn"].as_str().unwrap_or("");
     let master = hls["cdns"][cdn]["url"]
