@@ -4,6 +4,7 @@ pub mod archiveorg;
 pub mod bandcamp;
 pub mod bluesky;
 pub mod dailymotion;
+pub mod facebook;
 pub mod generic;
 pub mod imgur;
 pub mod instagram;
@@ -42,6 +43,8 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         imgur::NAME
     } else if soundcloud::matches(&host) {
         soundcloud::NAME
+    } else if facebook::matches(&host) {
+        facebook::NAME
     } else if instagram::matches(&host) {
         instagram::NAME
     } else if reddit::matches(&host) {
@@ -80,6 +83,7 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
         peertube::NAME => peertube::extract(http, url, opts),
         reddit::NAME => reddit::extract(http, url, opts),
         instagram::NAME => instagram::extract(http, url, opts),
+        facebook::NAME => facebook::extract(http, url, opts),
         _ => generic::extract(http, url, opts, depth),
     }
 }
