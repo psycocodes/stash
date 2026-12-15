@@ -239,3 +239,12 @@ The user allowed at most two five-hour blocks for this request.
     - Gemini 4 Hydrogen: Giphy, Tenor, Vocaroo.
     - Haiku 5.5: Audius, ARTE, Substack.
     - Every site was checked as reachable from this network first. Trovo and DLive do not answer here, and iVoox returns 451, so they were not drafted.
+  - Round 7 results (all built, tested and downloaded live in the main session):
+    - `f340088` Vocaroo: MP3 exact, 158,405 bytes.
+    - `af1dc77` Audius: track exact, 10,111,865 bytes; a 62-track playlist and an artist page listed.
+    - `af1dc77` Substack: 69-minute podcast MP3 and a 29-minute 1080p HLS video (1.15 GB in 376 s, 71 MB RSS).
+    - `eebda15` Giphy (GIF as MP4, a clip with audio), Tenor, and ARTE (43-minute episode, H.264 1080p + French audio, 773 MB in 222 s, 74 MB RSS, no failed requests).
+    - Review fix: Tenor took its duration from the looped rendition (4.5 s instead of 1.5 s).
+    - Unverified: gated Audius tracks, paid Substack posts, ARTE's region-restriction message.
+  - `337d972`: at equal height the HLS picker prefers H.264 over HEVC, AV1, VP9 and Dolby Vision. ARTE's 1080p HEVC variant had the higher bandwidth and was picked, while the format said `avc1` and the compat preset expects H.264. Unit test.
+  - `--sites`: 67 entries. Engine tests: 178.
