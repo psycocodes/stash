@@ -201,6 +201,15 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
         .or_else(|| json_ld(&html).iter().find_map(|o| o.get("name")?.as_str().map(ytdlp_utils::clean_html)))
         .or_else(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").unwrap().captures(&html).map(|c| ytdlp_utils::clean_html(&c[1])))
         .filter(|t| !t.is_empty());
+    // A hosted player embedded in the page (Wistia, JW Player, Vidyard, a Mastodon post).
+    if depth < 2 {
+        let embed = [super::wistia::find_embeds, super::jwplayer::find_embeds, super::vidyard::find_embeds, super::mastodon::find_embeds]
+            .iter()
+            .find_map(|find| find(&html).into_iter().next());
+        if let Some(e) = embed {
+            return super::extract_depth(http, &e, opts, depth + 1);
+        }
+    }
     for cand in discover(&html, &final_url) {
         // An embed of a site we support natively (a YouTube iframe, for example).
         if depth < 2 {

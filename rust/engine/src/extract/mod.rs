@@ -4,10 +4,14 @@ pub mod applepodcasts;
 pub mod archiveorg;
 pub mod bandcamp;
 pub mod bilibili;
+pub mod bitchute;
 pub mod niconico;
+pub mod jwplayer;
 pub mod kick;
+pub mod mastodon;
 pub mod mixcloud;
 pub mod odysee;
+pub mod okru;
 pub mod bluesky;
 pub mod dailymotion;
 pub mod dropbox;
@@ -20,13 +24,16 @@ pub mod peertube;
 pub mod pinterest;
 pub mod podbean;
 pub mod reddit;
+pub mod rutube;
 pub mod soundcloud;
 pub mod ted;
 pub mod telegram;
 pub mod tiktok;
 pub mod twitch;
 pub mod twitter;
+pub mod vidyard;
 pub mod vimeo;
+pub mod wistia;
 pub mod youtube;
 
 use crate::http::Http;
@@ -73,6 +80,12 @@ const SITES_BY_HOST: &[Site] = &[
     site!(mixcloud),
     site!(applepodcasts),
     site!(podbean),
+    site!(bitchute),
+    site!(okru),
+    site!(rutube),
+    site!(wistia),
+    site!(jwplayer),
+    site!(vidyard),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -86,6 +99,8 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         Some(s) => s.name,
         // PeerTube runs on any host; its path shape identifies it.
         None if peertube::video_id(url).is_some() => peertube::NAME,
+        // Mastodon too: `/@user/<id>` on any host (any other site of that shape falls back to generic).
+        None if mastodon::status_ref(url).is_some() => mastodon::NAME,
         None => generic::NAME,
     })
 }
@@ -106,6 +121,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
 fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extracted, String> {
     match site_for(url).ok_or_else(|| format!("Not a valid web link: {url}"))? {
         peertube::NAME => peertube::extract(http, url, opts),
+        mastodon::NAME => mastodon::extract(http, url, opts).or_else(|e| generic::extract(http, url, opts, depth).map_err(|_| e)),
         generic::NAME => generic::extract(http, url, opts, depth),
         name => (SITES_BY_HOST.iter().find(|s| s.name == name).expect("site_for returns registered names").extract)(http, url, opts),
     }
@@ -191,6 +207,11 @@ pub const SITES: &[(&str, &str)] = &[
     ("Mixcloud", "Shows (mixcloud.com/<user>/<show>/): the progressive M4A, HLS as fallback. Exclusive (Select) and region-restricted shows fail."),
     ("Apple Podcasts", "Episode links (?i=<id>): the published MP3/M4A enclosure. Show-only links are not expanded."),
     ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
+    ("BitChute", "Videos (bitchute.com/video/<id>/): the MP4 or HLS stream. Channels and playlists are not supported."),
+    ("OK.ru", "Videos (ok.ru/video/<id>): progressive MP4 renditions and HLS. Live streams and external players fail."),
+    ("Rutube", "Videos via the public API (HLS). Unverified: Rutube's stream host was unreachable from the test network on 2026-12-15."),
+    ("Mastodon", "Public posts with video on any instance (https://<instance>/@user/<id>): the original file."),
+    ("Wistia / JW Player / Vidyard", "Hosted-player links, and the same players embedded in other sites' pages (found by the generic extractor)."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
