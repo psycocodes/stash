@@ -80,11 +80,19 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
     // A partial file without a parts record came from the sequential path: keep resuming it that way.
     let sequential_partial = dest.metadata().is_ok_and(|m| m.len() > 0) && !parts_file.exists();
     if !sequential_partial {
-        let total = f.filesize.or_else(|| range_total(client, f));
+        // An unknown size comes from the first part's own response (its Content-Range), so a file of
+        // one part is a single request and a larger one starts without a separate size probe.
+        let (total, first) = match f.filesize {
+            Some(t) => (Some(t), None),
+            None => match client.open(&f.url, &f.headers, Some((0, Some(PART - 1)))) {
+                Ok(s) if s.status == 206 => (s.total, Some(s)),
+                _ => (None, None),
+            },
+        };
         // Any known size goes the ranged way, even one part: some CDNs (Bilibili's Akamai) refuse
         // requests without a closed byte range.
         if let Some(t) = total.filter(|&t| t > 0) {
-            match parallel(client, f, t, dest, &parts_file, cancel, progress) {
+            match parallel(client, f, t, first, dest, &parts_file, cancel, progress) {
                 Err(Error::Failed(e)) if e == NO_RANGES => {
                     let _ = std::fs::remove_file(&parts_file);
                     let _ = std::fs::remove_file(dest);
@@ -98,15 +106,12 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
 
 const NO_RANGES: &str = "server ignores byte ranges";
 
-/// Total size from a one-byte range probe; `None` when the server does not honour ranges.
-fn range_total(client: &Http, f: &Format) -> Option<u64> {
-    let s = client.open(&f.url, &f.headers, Some((0, Some(0)))).ok()?;
-    (s.status == 206).then_some(s.total).flatten()
-}
-
 /// `WORKERS` connections each take the next missing `PART` and stream it straight to its offset.
-/// Finished part indices are appended to `parts_file`, so a resume skips them.
-fn parallel(client: &Http, f: &Format, total: u64, dest: &Path, parts_file: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
+/// Finished part indices are appended to `parts_file`, so a resume skips them. `first` is an already
+/// open response for bytes `0..PART`, used for part 0.
+#[allow(clippy::too_many_arguments)]
+fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::Stream>, dest: &Path, parts_file: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
+    let first = Mutex::new(first);
     let count = total.div_ceil(PART) as usize;
     let finished: Vec<usize> = std::fs::read_to_string(parts_file).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).filter(|&i| i < count).collect();
     let todo: Vec<usize> = (0..count).filter(|i| !finished.contains(i)).collect();
@@ -119,7 +124,11 @@ fn parallel(client: &Http, f: &Format, total: u64, dest: &Path, parts_file: &Pat
     let failure: Mutex<Option<Error>> = Mutex::new(None);
     let fetch = |i: usize| -> Result<(), Error> {
         let (start, end) = span(i);
-        let mut s = client.open(&f.url, &f.headers, Some((start, Some(end))))?;
+        let opened = if i == 0 { first.lock().unwrap().take() } else { None };
+        let mut s = match opened {
+            Some(s) => s,
+            None => client.open(&f.url, &f.headers, Some((start, Some(end))))?,
+        };
         match s.status {
             206 => {}
             200 => return Err(Error::Failed(NO_RANGES.into())),
@@ -558,5 +567,63 @@ mod alongside_tests {
             alongside(&cancel, Some(wait_for_stop), |_| Ok(()))
         });
         assert!(matches!(r, Err(Error::Canceled)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// Serves `body` with byte ranges (no size known to the caller) and counts requests.
+    fn serve(body: Vec<u8>) -> (String, Arc<AtomicUsize>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/f.mp4", l.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let count = hits.clone();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut range = None;
+                let mut line = String::new();
+                while r.read_line(&mut line).unwrap() > 2 {
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                        let (a, b) = v.trim().split_once('-').unwrap();
+                        range = Some((a.parse::<usize>().unwrap(), b.parse::<usize>().map_or(body.len() - 1, |e| e.min(body.len() - 1))));
+                    }
+                    line.clear();
+                }
+                count.fetch_add(1, Ordering::SeqCst);
+                let (a, b) = range.unwrap_or((0, body.len() - 1));
+                let _ = write!(&c, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len(), b + 1 - a);
+                let _ = (&c).write_all(&body[a..=b]);
+            }
+        });
+        (url, hits)
+    }
+
+    fn fetch(body: &[u8]) -> (Vec<u8>, usize) {
+        let (url, hits) = serve(body.to_vec());
+        let dir = std::env::temp_dir().join(format!("dl-test-{}-{}", std::process::id(), body.len()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("media.mp4");
+        let f = crate::extract::file_format("x", &url, "mp4");
+        super::http(&crate::http::Http::new(), &f, &dest, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+        let got = std::fs::read(&dest).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        (got, hits.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn unknown_size_needs_no_separate_probe() {
+        let small: Vec<u8> = (0..1000u32).map(|i| i as u8).collect();
+        assert_eq!(fetch(&small), (small.clone(), 1));
+        // Two parts: the first response carries part 0, so two requests in all.
+        let big: Vec<u8> = (0..(super::PART as usize + 10)).map(|i| (i % 251) as u8).collect();
+        let (got, hits) = fetch(&big);
+        assert!(got == big, "content differs");
+        assert_eq!(hits, 2);
     }
 }
