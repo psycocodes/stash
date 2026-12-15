@@ -286,13 +286,15 @@ impl Engine {
         let plan = select::choose(&media, options, &self.caps)?;
         let ids: Vec<String> = [&plan.single, &plan.video, &plan.audio].iter().filter_map(|f| f.as_ref().map(|f| f.id.clone())).collect();
         let work = self.work_dir(id);
-        let (index, folder, stale) = self
+        let (index, folder, stale, listed) = self
             .update(id, |j| {
-                j.title = Some(media.title.clone());
+                // A direct file listed in a feed or playlist keeps the entry's title (its file name is often "default.mp3").
+                let listed = j.parent.and(media.filename.as_ref()).and(j.title.clone());
+                j.title = Some(listed.clone().unwrap_or_else(|| media.title.clone()));
                 j.site = Some(media.extractor.clone());
                 let stale = j.formats != ids;
                 j.formats = ids.clone();
-                (j.index, j.folder.clone(), stale)
+                (j.index, j.folder.clone(), stale, listed)
             })
             .unwrap();
         if stale {
@@ -384,6 +386,7 @@ impl Engine {
             }
         }
         let title_stem = match (&media.filename, index) {
+            (Some(_), Some(i)) if listed.is_some() => format!("{i:02} - {}", listed.unwrap_or_default()),
             (Some(n), _) => n.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or_else(|| n.clone()),
             (None, Some(i)) => format!("{i:02} - {}", media.title),
             (None, None) => format!("{} [{}]", media.title, media.id),
