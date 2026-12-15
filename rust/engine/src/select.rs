@@ -106,7 +106,7 @@ fn pick_subtitles(subs: &[Subtitle]) -> Vec<Subtitle> {
 pub fn choose(media: &Media, o: &Options, caps: &Caps) -> Result<Plan, String> {
     // A cap below every rendition (a portrait 1080x1920 clip asked for at 720p) means the closest:
     // the smallest one, as yt-dlp's `-S res:720` would pick, rather than a failure.
-    let lowest = media.formats.iter().filter(|f| f.has_video()).filter_map(|f| f.height).min();
+    let lowest = media.formats.iter().filter(|f| f.has_video()).map(|f| f.height).min().flatten();
     let relaxed;
     let o = match (o.max_height, lowest) {
         (Some(m), Some(low)) if low > m => {
@@ -254,9 +254,18 @@ mod tests {
     }
 
     #[test]
-    fn cap_below_every_rendition_takes_the_smallest() {
+    fn hls_master_of_unknown_height_keeps_the_cap() {
+        // The master's variant is picked at download time (lowest bandwidth if all exceed the cap).
         let mut m = yt();
         m.formats = vec![f("1920", "mp4", Some("avc1"), Some("mp4a"), Some(1920), 4_000_000), f("1280", "mp4", Some("avc1"), Some("mp4a"), Some(1280), 2_000_000), f("hls", "mp4", Some("avc1"), Some("mp4a"), None, 0)];
+        let p = choose(&m, &Options { max_height: Some(720), ..Options::default() }, &Caps::default()).unwrap();
+        assert_eq!(p.single.unwrap().id, "hls");
+    }
+
+    #[test]
+    fn cap_below_every_rendition_takes_the_smallest() {
+        let mut m = yt();
+        m.formats = vec![f("1920", "mp4", Some("avc1"), Some("mp4a"), Some(1920), 4_000_000), f("1280", "mp4", Some("avc1"), Some("mp4a"), Some(1280), 2_000_000)];
         let p = choose(&m, &Options { max_height: Some(720), ..Options::default() }, &Caps::default()).unwrap();
         assert_eq!(p.single.unwrap().id, "1280");
     }

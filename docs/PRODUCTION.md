@@ -43,7 +43,7 @@ The user allowed at most two five-hour blocks for this request.
     - The generic extractor hands embedded Wistia, JW Player, Vidyard and Mastodon players off to their extractors.
   - `download --sites` lists 51 entries. Engine tests: 101.
   - Tester round 4 (Gemini, 141 live probes: 64 pass, 37 partial, 13 ours fail, 27 both fail, no regressions; `--jobs 3` batch 13.0 s vs 25.4 s, byte-identical). Fixed from its list: Loom's uploaded `.webm` was treated as HLS; Tumblr durations were milliseconds; `embed.vidyard.com/share/<id>` iframes were not handed to Vidyard. Engine tests: 102.
-  - Also fixed: NRK `/serie/…/sesong/…/episode/…` (followed to the programme id) and `/video/PS*<n>` links; Naver accepts every `serviceType` yt-dlp maps (CLIP, BLOG, NEWS, …). Naver reported a missing codec as the string `none`, so audio-only renditions counted as video and a capped download saved audio only; it now reports no codec. The selector's lowest-height check now ignores formats with unknown height.
+  - Also fixed: NRK `/serie/…/sesong/…/episode/…` (followed to the programme id) and `/video/PS*<n>` links; Naver accepts every `serviceType` yt-dlp maps (CLIP, BLOG, NEWS, …). Naver reported a missing codec as the string `none`, so audio-only renditions counted as video and a capped download saved audio only; it now reports no codec.
   - Open from round 4: ZDF items cross-published from ARD, Wistia playlists, subtitles for Wistia, JW Player, Vidyard, ZDF and TED, and the YouTube empty-playlist exit code.
 
 ## Interruptions log
