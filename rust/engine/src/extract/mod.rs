@@ -5,6 +5,7 @@ pub mod applepodcasts;
 pub mod archiveorg;
 pub mod ard;
 pub mod audius;
+pub mod arte;
 pub mod bandcamp;
 pub mod bilibili;
 pub mod bilibililive;
@@ -18,6 +19,7 @@ pub mod dropbox;
 pub mod facebook;
 pub mod flickr;
 pub mod generic;
+pub mod giphy;
 pub mod googledrive;
 pub mod imgur;
 pub mod instagram;
@@ -53,6 +55,7 @@ pub mod substack;
 pub mod svt;
 pub mod ted;
 pub mod telegram;
+pub mod tenor;
 pub mod tiktok;
 pub mod tumblr;
 pub mod twitch;
@@ -92,6 +95,8 @@ const SITES_BY_HOST: &[Site] = &[
     site!(bandcamp),
     site!(audius),
     site!(imgur),
+    site!(giphy),
+    site!(tenor),
     site!(soundcloud),
     site!(odysee),
     site!(kick),
@@ -138,6 +143,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(acfun),
     site!(vidio),
     site!(ard),
+    site!(arte),
     site!(zdf),
     site!(svt),
     site!(nrk),
@@ -263,6 +269,8 @@ pub const SITES: &[(&str, &str)] = &[
     ("Bandcamp", "Tracks and albums on *.bandcamp.com: the free 128 kbps MP3 stream only. Purchase-only tracks fail."),
     ("Audius", "Tracks, playlists and albums (audius.co/<artist>/<track>, /playlist/<slug>, /album/<slug>) and artist pages (their tracks as a playlist): the public MP3 stream. Stream-gated tracks fail with that reason. Verified live on 2026-12-15 for public tracks, playlists and artist pages; the gated-track error is unverified."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
+    ("Giphy", "GIFs and clips (giphy.com/gifs/..., /clips/..., media*.giphy.com, i.giphy.com): MP4 renditions (audio-enabled MP4s for clips) and original GIF."),
+    ("Tenor", "GIF pages (tenor.com/view/..., /<lang>/view/...) and direct media links: MP4 renditions and the GIF file."),
     ("SoundCloud", "Tracks, sets and artist pages: the public stream (MP3 or AAC). Go+-only tracks (30 s previews) and DRM streams fail."),
     ("PeerTube", "Videos on any PeerTube instance (/videos/watch/..., /w/...), with captions."),
     ("Dropbox", "Shared files (/s/..., /scl/fi/...): the original file. Shared folders and password-protected links fail."),
@@ -299,6 +307,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("AcFun", "Videos (acfun.cn/v/ac<id>, multi-part with _<n>): HLS renditions."),
     ("Vidio", "Free videos (HLS). Premium videos fail."),
     ("ARD Mediathek", "Videos (HLS, subtitles). Items restricted to Germany fail with that reason."),
+    ("ARTE", "Videos on arte.tv (<lang>/videos/<id>/…, api.arte.tv config and embed players): one HLS stream. French and German pages get that language's voice; other editions get the original voice without subtitles. Other versions (VOSTF, audio description) are not offered. Expired, region-restricted and rights-less videos fail with ARTE's message. Collections (RC-…) and LIVE fail. Downloaded on 2026-12-15: a 43-minute episode, H.264 1080p with French audio. Unverified: the region-restriction payload and the embed player."),
     ("ZDF", "Videos on zdf.de and zdfheute.de (HLS). Some items only play in Germany."),
     ("SVT Play", "Videos and clips (HLS). Items restricted to Sweden fail with that reason."),
     ("NRK", "Programmes on tv.nrk.no and clips on nrk.no (HLS). Items restricted to Norway fail."),
