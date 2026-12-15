@@ -72,6 +72,13 @@ pub fn resolve(base: &str, rel: &str) -> String {
         Err(_) => return rel.split('#').next().unwrap_or(rel).to_string(),
     };
     u.set_fragment(None);
+    // CloudFront-signed playlists (Loom) sign every child URL with the parent's query, which a
+    // relative reference drops.
+    if u.query().is_none() {
+        if let Some(q) = url::Url::parse(base).ok().and_then(|b| b.query().filter(|q| q.contains("Key-Pair-Id=")).map(str::to_string)) {
+            u.set_query(Some(&q));
+        }
+    }
     u.to_string()
 }
 
@@ -219,5 +226,13 @@ mod tests {
         assert_eq!(p.segments.iter().map(|s| s.range).collect::<Vec<_>>(), vec![Some((0, 100)), Some((100, 50)), Some((200, 7))]);
         let m = "#EXTM3U\n#EXT-X-MAP:URI=\"v.mp4\",BYTERANGE=\"720@0\"\n#EXTINF:4,\nv.mp4\n";
         assert_eq!(parse_media(m, "https://h/p.m3u8").init.unwrap().range, Some((0, 720)));
+    }
+
+    #[test]
+    fn signed_query_is_inherited() {
+        let base = "https://cdn.example/v/master.m3u8?Policy=p&Signature=s&Key-Pair-Id=k";
+        assert_eq!(super::resolve(base, "720/index.m3u8"), "https://cdn.example/v/720/index.m3u8?Policy=p&Signature=s&Key-Pair-Id=k");
+        assert_eq!(super::resolve(base, "seg1.ts?x=1"), "https://cdn.example/v/seg1.ts?x=1");
+        assert_eq!(super::resolve("https://cdn.example/v/m.m3u8?token=t", "seg1.ts"), "https://cdn.example/v/seg1.ts");
     }
 }

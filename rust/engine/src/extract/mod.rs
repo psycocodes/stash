@@ -5,30 +5,38 @@ pub mod archiveorg;
 pub mod bandcamp;
 pub mod bilibili;
 pub mod bitchute;
-pub mod niconico;
-pub mod jwplayer;
-pub mod kick;
-pub mod mastodon;
-pub mod mixcloud;
-pub mod odysee;
-pub mod okru;
 pub mod bluesky;
+pub mod coub;
 pub mod dailymotion;
 pub mod dropbox;
 pub mod facebook;
+pub mod flickr;
 pub mod generic;
 pub mod googledrive;
 pub mod imgur;
 pub mod instagram;
+pub mod jwplayer;
+pub mod kick;
+pub mod linkedin;
+pub mod loom;
+pub mod mastodon;
+pub mod medaltv;
+pub mod mixcloud;
+pub mod niconico;
+pub mod ninegag;
+pub mod odysee;
+pub mod okru;
 pub mod peertube;
 pub mod pinterest;
 pub mod podbean;
 pub mod reddit;
 pub mod rutube;
+pub mod snapchat;
 pub mod soundcloud;
 pub mod ted;
 pub mod telegram;
 pub mod tiktok;
+pub mod tumblr;
 pub mod twitch;
 pub mod twitter;
 pub mod vidyard;
@@ -86,6 +94,14 @@ const SITES_BY_HOST: &[Site] = &[
     site!(wistia),
     site!(jwplayer),
     site!(vidyard),
+    site!(snapchat),
+    site!(linkedin),
+    site!(tumblr),
+    site!(medaltv),
+    site!(ninegag),
+    site!(coub),
+    site!(flickr),
+    site!(loom),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -212,6 +228,14 @@ pub const SITES: &[(&str, &str)] = &[
     ("Rutube", "Videos via the public API (HLS). Unverified: Rutube's stream host was unreachable from the test network on 2026-12-15."),
     ("Mastodon", "Public posts with video on any instance (https://<instance>/@user/<id>): the original file."),
     ("Wistia / JW Player / Vidyard", "Hosted-player links, and the same players embedded in other sites' pages (found by the generic extractor)."),
+    ("Snapchat", "Spotlight videos: the MP4 from the page's metadata. Public stories are not supported."),
+    ("LinkedIn", "Public posts with video (/posts/..., /feed/update/urn:li:activity:...): progressive MP4 renditions and captions."),
+    ("Tumblr", "Posts with Tumblr-hosted video; posts embedding another site's video name that site."),
+    ("Medal", "Clips: the source MP4."),
+    ("9GAG", "Video posts: the MP4 rendition."),
+    ("Coub", "Coubs: the video loop and its separate audio, merged."),
+    ("Flickr", "Videos. Unverified: Flickr's API answered 502 on 2026-12-15."),
+    ("Loom", "Shared videos (HLS with signed URLs)."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
