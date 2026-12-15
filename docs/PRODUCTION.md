@@ -266,3 +266,4 @@ The user allowed at most two five-hour blocks for this request.
     - NHK World, TwitCasting and CBS News (Haiku) failed on the usage limit before drafting anything. They are not added.
   - `--sites`: 75 entries. Engine tests: 205.
   - 18:20Z: the user asked to wrap up and wait for their go-ahead. Next on their go-ahead: a separate thread with an "Astra 6.3" design advisor, building dark, minimal screens for the extension, iOS and extensions. This lifts the earlier UI pause for that work only.
+    - Also on the go-ahead: Codex agents edit the Figma file `E9Apy8toWjNZJFDBmxCbDT` ("coding", node 0-1).
