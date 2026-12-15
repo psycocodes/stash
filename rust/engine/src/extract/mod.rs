@@ -2,6 +2,7 @@
 
 pub mod archiveorg;
 pub mod bandcamp;
+pub mod bilibili;
 pub mod bluesky;
 pub mod dailymotion;
 pub mod facebook;
@@ -47,6 +48,8 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         imgur::NAME
     } else if soundcloud::matches(&host) {
         soundcloud::NAME
+    } else if bilibili::matches(&host) {
+        bilibili::NAME
     } else if ted::matches(&host) {
         ted::NAME
     } else if pinterest::matches(&host) {
@@ -100,6 +103,7 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
         twitch::NAME => twitch::extract(http, url, opts),
         pinterest::NAME => pinterest::extract(http, url, opts),
         ted::NAME => ted::extract(http, url, opts),
+        bilibili::NAME => bilibili::extract(http, url, opts),
         _ => generic::extract(http, url, opts, depth),
     }
 }

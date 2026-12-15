@@ -79,7 +79,9 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
     let sequential_partial = dest.metadata().is_ok_and(|m| m.len() > 0) && !parts_file.exists();
     if !sequential_partial {
         let total = f.filesize.or_else(|| range_total(client, f));
-        if let Some(t) = total.filter(|&t| t >= 2 * PART) {
+        // Any known size goes the ranged way, even one part: some CDNs (Bilibili's Akamai) refuse
+        // requests without a closed byte range.
+        if let Some(t) = total.filter(|&t| t > 0) {
             match parallel(client, f, t, dest, &parts_file, cancel, progress) {
                 Err(Error::Failed(e)) if e == NO_RANGES => {
                     let _ = std::fs::remove_file(&parts_file);
