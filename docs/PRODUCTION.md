@@ -234,3 +234,8 @@ The user allowed at most two five-hour blocks for this request.
     - Pausing a live job and resuming it now continues the same file (`e7a0614`, unit test only; the time between pause and resume is a gap in the recording).
     - Live streams with a separate audio track cannot be recorded.
     - DASH is not supported.
+  - `94caa2d`: cookies set on a redirect hop no longer travel past a change of host, either in the next request or in the returned page cookies. Local-server test (127.0.0.1 → localhost).
+  - 13:55Z: extractor round 7 dispatched in parallel, one draft per agent, no builds in agents:
+    - Gemini 4 Hydrogen: Giphy, Tenor, Vocaroo.
+    - Haiku 5.5: Audius, ARTE, Substack.
+    - Every site was checked as reachable from this network first. Trovo and DLive do not answer here, and iVoox returns 451, so they were not drafted.
