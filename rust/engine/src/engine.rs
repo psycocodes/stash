@@ -358,6 +358,10 @@ impl Engine {
             };
             if download::is_hls(f) {
                 let out = download::hls(&self.http, f, options.max_height, &dest, cancel, &mut progress)?;
+                // A paused live recording stays where it is, so that resuming appends to it.
+                if cancel.load(Ordering::Relaxed) && self.update(id, |j| j.state) == Some(State::Paused) {
+                    return Err(DlError::Canceled);
+                }
                 let ext = out.ext.clone();
                 if let Some(aext) = out.audio {
                     let apath = work.join(format!("audio.{aext}"));

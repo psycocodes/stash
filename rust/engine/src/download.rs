@@ -522,17 +522,19 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
 
 /// Record a live media playlist from just behind its live edge: reload it about every target
 /// duration and append each new segment in order, until the playlist ends, stops answering or stops
-/// growing, or `stop` is set. Stopping keeps what was recorded. Live recordings do not resume, and a
-/// segment that cannot be fetched is skipped rather than ending the recording.
+/// growing, or `stop` is set. Stopping keeps what was recorded. A resumed (paused) recording continues
+/// at the live edge in the same file, and a segment that cannot be fetched is skipped rather than
+/// ending the recording.
 fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, stop: &AtomicBool, progress: Progress, mut pl: hls::MediaPlaylist) -> Result<String, Error> {
-    let mut out = File::create(dest)?;
+    let mut out = OpenOptions::new().create(true).append(true).open(dest)?;
+    let mut bytes = out.metadata()?.len();
     let keys = Keys::default();
     let fmp4 = pl.init.is_some();
-    if let Some(init) = &pl.init {
+    if let Some(init) = pl.init.as_ref().filter(|_| bytes == 0) {
         out.write_all(&fetch_segment(client, init, headers, &keys, stop)?)?;
     }
     let mut next = pl.segments.iter().rev().nth(LIVE_EDGE - 1).or(pl.segments.first()).map_or(0, |s| s.seq);
-    let (mut bytes, mut fresh) = (0u64, Instant::now());
+    let mut fresh = Instant::now();
     let mut loaded = Instant::now();
     loop {
         let (mut got, from) = (false, next);
@@ -712,5 +714,35 @@ mod tests {
         let (got, hits) = fetch(&big);
         assert!(got == big, "content differs");
         assert_eq!(hits, 2);
+    }
+
+    #[test]
+    fn resumed_live_recording_appends() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let mut line = String::new();
+                r.read_line(&mut line).unwrap();
+                while { let mut h = String::new(); r.read_line(&mut h).unwrap() > 2 } {}
+                let body = match line.split(' ').nth(1).unwrap_or("") {
+                    "/init" => "I",
+                    "/s1" => "A",
+                    _ => "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MAP:URI=\"init\"\n#EXTINF:1,\ns1\n#EXT-X-ENDLIST\n",
+                };
+                let _ = write!(&c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let dest = std::env::temp_dir().join(format!("dl-live-{}.part", std::process::id()));
+        let _ = std::fs::remove_file(&dest);
+        let (http, url) = (crate::http::Http::new(), format!("{base}/live.m3u8"));
+        for _ in 0..2 {
+            let pl = crate::hls::parse_media(&http.get(&url, &[]).unwrap().body, &url);
+            assert_eq!(super::live(&http, &url, &[], &dest, &AtomicBool::new(false), &mut |_, _| {}, pl).unwrap(), "mp4");
+        }
+        // The init segment once, then each session's segments.
+        assert_eq!(std::fs::read(&dest).unwrap(), b"IAA");
+        let _ = std::fs::remove_file(&dest);
     }
 }
