@@ -7,6 +7,7 @@ pub mod dailymotion;
 pub mod generic;
 pub mod imgur;
 pub mod peertube;
+pub mod soundcloud;
 pub mod twitter;
 pub mod vimeo;
 pub mod youtube;
@@ -34,6 +35,8 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         bandcamp::NAME
     } else if imgur::matches(&host) {
         imgur::NAME
+    } else if soundcloud::matches(&host) {
+        soundcloud::NAME
     } else if peertube::video_id(url).is_some() {
         peertube::NAME
     } else {
@@ -55,6 +58,7 @@ fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Ex
         archiveorg::NAME => archiveorg::extract(http, url, opts),
         bandcamp::NAME => bandcamp::extract(http, url, opts),
         imgur::NAME => imgur::extract(http, url, opts),
+        soundcloud::NAME => soundcloud::extract(http, url, opts),
         peertube::NAME => peertube::extract(http, url, opts),
         _ => generic::extract(http, url, opts, depth),
     }
@@ -121,6 +125,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Internet Archive", "Items at archive.org/details/...: single videos and recordings, and multi-file items as playlists. Restricted items fail."),
     ("Bandcamp", "Tracks and albums on *.bandcamp.com: the free 128 kbps MP3 stream only. Purchase-only tracks fail."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
+    ("SoundCloud", "Tracks, sets and artist pages: the public stream (MP3 or AAC). Go+-only tracks (30 s previews) and DRM streams fail."),
     ("PeerTube", "Videos on any PeerTube instance (/videos/watch/..., /w/...), with captions."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "Unencrypted HLS streams, including separate audio renditions."),
