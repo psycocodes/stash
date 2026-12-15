@@ -96,7 +96,8 @@ fn main() {
                     failed.store(true, Ordering::Relaxed);
                     eprintln!("#{id} failed: {}", j.error.unwrap_or_default())
                 }
-                State::Queued => eprintln!("#{id} will retry: {}", j.error.unwrap_or_default()),
+                // Running: another worker already picked up the retry.
+                State::Queued | State::Running => eprintln!("#{id} will retry: {}", j.error.unwrap_or_default()),
                 s => eprintln!("#{id} {:?}: {}", s, j.title.unwrap_or_default()),
             }
         }
