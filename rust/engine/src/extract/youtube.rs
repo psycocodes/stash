@@ -16,7 +16,7 @@ pub const NAME: &str = "youtube";
 
 pub fn matches(host: &str) -> bool {
     let h = host.trim_start_matches("www.").trim_start_matches("m.").trim_start_matches("music.");
-    h == "youtube.com" || h == "youtu.be" || h == "youtube-nocookie.com"
+    h == "youtube.com" || h == "youtu.be" || h == "youtube-nocookie.com" || h == "youtubekids.com"
 }
 
 struct Client {
@@ -61,7 +61,8 @@ pub fn video_id(u: &url::Url) -> Option<String> {
             _ => None,
         }
     };
-    cand.filter(|c| id_re.is_match(c))
+    // "videoseries" (an embedded playlist) happens to be 11 characters long.
+    cand.filter(|c| id_re.is_match(c) && c != "videoseries")
 }
 
 pub fn playlist_id(u: &url::Url) -> Option<String> {
@@ -281,6 +282,12 @@ fn walk(v: &Value, items: &mut Vec<(String, Option<String>)>, tokens: &mut Vec<S
                     }
                 }
             }
+            if let Some(s) = m.get("shortsLockupViewModel") {
+                if let Some(id) = s.pointer("/onTap/innertubeCommand/reelWatchEndpoint/videoId").and_then(Value::as_str) {
+                    let title = s.pointer("/overlayMetadata/primaryText/content").and_then(Value::as_str);
+                    items.push((id.to_string(), title.map(str::to_string)));
+                }
+            }
             if let Some(r) = m.get("playlistVideoRenderer") {
                 if let Some(id) = r["videoId"].as_str() {
                     items.push((id.to_string(), text_of(&r["title"])));
@@ -290,7 +297,7 @@ fn walk(v: &Value, items: &mut Vec<(String, Option<String>)>, tokens: &mut Vec<S
                 tokens.push(t.to_string());
             }
             for (k, x) in m {
-                if k != "lockupViewModel" && k != "playlistVideoRenderer" {
+                if k != "lockupViewModel" && k != "playlistVideoRenderer" && k != "shortsLockupViewModel" {
                     walk(x, items, tokens);
                 }
             }
@@ -330,7 +337,11 @@ fn playlist(http: &Http, list: &str) -> Result<Extracted, String> {
         }
     }
     if entries.is_empty() {
-        return Err("YouTube playlist is empty, private or unavailable".into());
+        return Err(if title.starts_with("Playlist ") {
+            "YouTube playlist is private or unavailable".into()
+        } else {
+            format!("The YouTube playlist \"{title}\" has no available videos")
+        });
     }
     Ok(Extracted::Playlist(Playlist { id: list.into(), title, extractor: NAME.into(), entries }))
 }
@@ -349,6 +360,7 @@ mod tests {
         assert_eq!(video_id(&u("https://www.youtube.com/shorts/jNQXAC9IVRw")).as_deref(), Some("jNQXAC9IVRw"));
         assert_eq!(video_id(&u("https://music.youtube.com/watch?v=jNQXAC9IVRw&list=PLx")).as_deref(), Some("jNQXAC9IVRw"));
         assert_eq!(video_id(&u("https://www.youtube.com/playlist?list=PLzCxunOM5WFI6sgbAppnSgLQxxNg_d10L")), None);
+        assert_eq!(video_id(&u("https://www.youtube.com/embed/videoseries?list=PL6IaIsEjSbf96XFRuNccS_RuEXwNdsoEu")), None);
         assert_eq!(
             playlist_id(&u("https://www.youtube.com/playlist?list=PLzCxunOM5WFI6sgbAppnSgLQxxNg_d10L")).as_deref(),
             Some("PLzCxunOM5WFI6sgbAppnSgLQxxNg_d10L")

@@ -17,6 +17,9 @@ use crate::model::{Extracted, Format, Options, Protocol};
 
 /// Name of the extractor that will handle `url`.
 pub fn site_for(url: &str) -> Option<&'static str> {
+    if bluesky::post_ref(url).is_some() {
+        return Some(bluesky::NAME); // also covers at:// URIs, which are not web URLs
+    }
     let u = url::Url::parse(url).ok()?;
     let host = u.host_str()?.to_ascii_lowercase();
     Some(if youtube::matches(&host) {
@@ -45,7 +48,12 @@ pub fn site_for(url: &str) -> Option<&'static str> {
 }
 
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
-    extract_depth(http, url, opts, 0)
+    // Links copied out of HTML can carry escaped ampersands ("&amp;v=..."), sometimes twice over.
+    let mut url = url.trim().to_string();
+    while url.contains("&amp;") {
+        url = url.replace("&amp;", "&");
+    }
+    extract_depth(http, &url, opts, 0)
 }
 
 fn extract_depth(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extracted, String> {

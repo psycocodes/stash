@@ -8,7 +8,7 @@ fn link_re() -> &'static Regex {
     RE.get_or_init(|| {
         // Explicit http(s) links, or bare hosts of well-known short/share domains.
         Regex::new(
-            r#"(?i)\bhttps?://[^\s<>"'`]+|\b(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|x\.com|twitter\.com|vimeo\.com|reddit\.com|redd\.it|bsky\.app|soundcloud\.com|dailymotion\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|streamable\.com)/[^\s<>"'`]*"#,
+            r#"(?i)\bhttps?://[^\s<>"'`]+|\bat://[\w.:%-]+/app\.bsky\.feed\.post/\w+|\b(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be|x\.com|twitter\.com|vimeo\.com|reddit\.com|redd\.it|bsky\.app|soundcloud\.com|dailymotion\.com|tiktok\.com|instagram\.com|facebook\.com|fb\.watch|streamable\.com|imgur\.com|archive\.org|[\w-]+\.bandcamp\.com)/[^\s<>"'`]*"#,
         )
         .unwrap()
     })
@@ -23,10 +23,11 @@ pub fn extract_links(text: &str) -> Vec<String> {
         while s.ends_with(')') && s.matches('(').count() < s.matches(')').count() {
             s.pop();
         }
-        if !s.to_ascii_lowercase().starts_with("http") {
+        let at_uri = s.starts_with("at://");
+        if !at_uri && !s.to_ascii_lowercase().starts_with("http") {
             s = format!("https://{s}");
         }
-        if url::Url::parse(&s).is_ok() && !out.contains(&s) {
+        if (at_uri || url::Url::parse(&s).is_ok()) && !out.contains(&s) {
             out.push(s);
         }
     }
@@ -41,6 +42,11 @@ mod tests {
     fn finds_links_in_prose() {
         let t = "Check this (https://youtu.be/abc123?si=x). Also x.com/user/status/42, ok?";
         assert_eq!(extract_links(t), vec!["https://youtu.be/abc123?si=x", "https://x.com/user/status/42"]);
+        let t = "see at://did:plc:ia76kvnndjutgedggx2ibrem/app.bsky.feed.post/3l6zrz6zyl2dr and benprunty.bandcamp.com/track/x";
+        assert_eq!(
+            extract_links(t),
+            vec!["at://did:plc:ia76kvnndjutgedggx2ibrem/app.bsky.feed.post/3l6zrz6zyl2dr", "https://benprunty.bandcamp.com/track/x"]
+        );
     }
 
     #[test]
