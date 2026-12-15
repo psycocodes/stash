@@ -10,7 +10,7 @@
 
 use super::{file_format, hls_format};
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options};
+use crate::model::{Extracted, Format, Media, Options, Subtitle};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -85,6 +85,16 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     if formats.is_empty() {
         return Err(format!("Vidyard has no playable file for {id}"));
     }
+    let subtitles = ch["captions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let url = c["vttUrl"].as_str().filter(|u| u.starts_with("https://"))?;
+            let lang = c["language"].as_str().filter(|l| !l.is_empty()).unwrap_or("und").to_string();
+            Some(Subtitle { name: c["name"].as_str().unwrap_or(&lang).to_string(), lang, url: url.into(), ext: "vtt".into(), auto: false })
+        })
+        .collect();
     let duration = ch["milliseconds"].as_f64().map(|ms| (ms / 1000.0) as u64).or(ch["seconds"].as_u64());
     let title = ch["name"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(id.as_str()).to_string();
     Ok(Extracted::Media(Media {
@@ -96,7 +106,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         webpage_url: format!("https://share.vidyard.com/watch/{id}"),
         thumbnail: ch.pointer("/thumbnailUrls/normal").and_then(|t| t.as_str()).map(str::to_string),
         formats,
-        subtitles: vec![],
+        subtitles,
         filename: None,
     }))
 }

@@ -8,7 +8,7 @@
 
 use super::{file_format, hls_format};
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options};
+use crate::model::{Extracted, Format, Media, Options, Subtitle};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -79,6 +79,23 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     if formats.is_empty() {
         return Err(format!("JW Player has no MP4 or HLS file for {id}"));
     }
+    // Caption tracks; JW serves them as WebVTT, SRT or TTML (`.xml`), kept in the form served.
+    let subtitles = item["tracks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| matches!(t["kind"].as_str().map(str::to_ascii_lowercase).as_deref(), Some("captions" | "subtitles")))
+        .filter_map(|t| {
+            let file = t["file"].as_str().filter(|f| f.starts_with("https://"))?;
+            let ext = match ytdlp_utils::determine_ext(file, "vtt").as_str() {
+                "xml" | "dfxp" => "ttml".to_string(),
+                e => e.to_string(),
+            };
+            let name = t["label"].as_str().unwrap_or("English").to_string();
+            let lang = t["language"].as_str().map(str::to_string).unwrap_or_else(|| name.clone());
+            Some(Subtitle { lang, name, url: file.into(), ext, auto: false })
+        })
+        .collect();
     let title = v["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(id.as_str()).to_string();
     Ok(Extracted::Media(Media {
         id: id.clone(),
@@ -89,7 +106,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         webpage_url: url.to_string(),
         thumbnail: item["image"].as_str().map(str::to_string),
         formats,
-        subtitles: vec![],
+        subtitles,
         filename: None,
     }))
 }
