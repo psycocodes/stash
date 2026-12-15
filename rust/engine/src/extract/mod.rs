@@ -6,6 +6,7 @@ pub mod archiveorg;
 pub mod ard;
 pub mod bandcamp;
 pub mod bilibili;
+pub mod bilibililive;
 pub mod bitchute;
 pub mod bluesky;
 pub mod brightcove;
@@ -90,6 +91,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(kick),
     site!(niconico),
     site!(bilibili),
+    site!(bilibililive),
     site!(ted),
     site!(pinterest),
     site!(twitch),
@@ -243,6 +245,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Pinterest", "Video, story and image pins; embedded videos are handed to their own site."),
     ("TED", "Talks (HLS and progressive H.264); YouTube-hosted talks go through YouTube."),
     ("Bilibili", "Videos (BV/av ids) up to 1080p without sign-in, multi-part videos as playlists. Paid and member-only videos fail."),
+    ("Bilibili Live", "Live rooms (live.bilibili.com/<room>, /h5/<room>, /blanc/<room>): the H.264 HLS stream, recorded until the stream ends or Ctrl-C. Unverified: the CDN playlist was unreachable from the test network on 2026-12-15, so no segment has been downloaded. Locked, password-protected and replay rooms fail."),
     ("Niconico", "Guest-viewable videos (encrypted HLS, decrypted with the stream's own key). Japan-only, member and paid videos fail."),
     ("Odysee / LBRY", "Videos and audio (original upload). Channels and livestreams are not supported."),
     ("Bluesky", "Public posts with video (own, next to a quote, or in the quoted post) via the public API: original upload, HLS fallback, captions."),
