@@ -248,3 +248,12 @@ The user allowed at most two five-hour blocks for this request.
     - Unverified: gated Audius tracks, paid Substack posts, ARTE's region-restriction message.
   - `337d972`: at equal height the HLS picker prefers H.264 over HEVC, AV1, VP9 and Dolby Vision. ARTE's 1080p HEVC variant had the higher bandwidth and was picked, while the format said `avc1` and the compat preset expects H.264. Unit test.
   - `--sites`: 67 entries. Engine tests: 178.
+  - Round 8 (dispatched 14:25Z; Haiku 5.5 drafted JioSaavn, ShareChat/Moj and MX Player; Hydrogen drafted Jamendo, Audioboom and Picarto):
+    - `280579d` Jamendo, written in the main session after the agent stopped. The site API needs the web player's SHA-1 request signature, and SHA-1 comes from `aws-lc-rs`, which is already linked. A track's FLAC downloaded exact (12,128,898 bytes) and an album listed 12 named tracks.
+    - `5d63a76` JioSaavn: one song downloaded at 320 kbps AAC. The stream URL comes from JioSaavn's own auth-token endpoint, with no client-side decryption.
+    - `5d63a76` ShareChat / Moj: a 960p ShareChat MP4 and a 746p Moj MP4. An image post fails at once with a permanent "no video" error.
+    - `5d63a76` Picarto: a live 1080p60 channel was recorded for 40 s and finalised on Ctrl-C. A VOD (2.4 h) was sampled for 25 s: 104 segments downloaded with no errors, and its playlist ends with `#EXT-X-ENDLIST`.
+    - `a866b4b` Audioboom: a 28-minute episode MP3, and channel lists of 33 and 206 episodes from their RSS feeds.
+    - Dropped: MX Player. Every www.mxplayer.in page now redirects (301) to Prime Video, and only a leftover API answers.
+    - Unverified: JioSaavn playlists past 50 songs, JioSaavn Pro and region-locked songs, ShareChat `/post/` videos, Picarto private channels, Audioboom locked episodes.
+  - `--sites`: 72 entries. Engine tests: 190.
