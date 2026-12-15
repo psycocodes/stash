@@ -1,17 +1,18 @@
 //! Wistia videos by media id, through the embed JSON that Wistia's own player reads
 //! (`fast.wistia.net/embed/medias/<id>.json`). Accepts `wistia.com/medias/<id>`,
-//! `fast.wistia.net/embed/iframe/<id>` and `fast.wistia.net/embed/medias/<id>`.
+//! `fast.wistia.net/embed/iframe/<id>` and `fast.wistia.net/embed/medias/<id>`; playlists
+//! (`fast.wistia.net/embed/playlists/<id>`) list each media's iframe URL.
 //! The embed host wants a Referer (the iframe page) and answers `{"error":true}` for unknown
 //! or private ids.
 //!
 //! Independent implementation; yt-dlp's `wistia.py` (Unlicense) was read for the endpoint,
 //! the error and password checks, and the asset rules. Verified live on 2026-12-15 (JSON and
 //! iframe page only, no media downloaded). Not handled: the `original` upload (no extension in
-//! the JSON), audio-only assets, captions, channels and playlists.
+//! the JSON), audio-only assets and channels.
 
 use super::file_format;
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options};
+use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Subtitle};
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -52,7 +53,38 @@ fn video_id(url: &str) -> Option<String> {
     PATH.captures(u.path()).map(|c| c[1].to_string())
 }
 
+fn playlist_id(url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    let id = u.path().strip_prefix("/embed/playlists/")?.trim_end_matches(".json");
+    (matches(u.host_str()?) && id.len() == 10 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())).then(|| id.to_string())
+}
+
+fn playlist(http: &Http, id: &str) -> Result<Extracted, String> {
+    let referer = format!("{EMBED}/playlists/{id}");
+    let json = http.get_json(&format!("{referer}.json"), &[("Referer", referer.as_str())])?;
+    if json["error"].as_bool() == Some(true) || json["error"].is_string() {
+        return Err("This Wistia playlist is unavailable or private".into());
+    }
+    let entries: Vec<PlaylistEntry> = json[0]["medias"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let media = &m["embed_config"]["media"];
+            let hashed = media["hashedId"].as_str().filter(|h| h.len() == 10 && h.bytes().all(|b| b.is_ascii_alphanumeric()))?;
+            Some(PlaylistEntry { url: format!("{EMBED}/iframe/{hashed}"), title: media["name"].as_str().map(str::to_string) })
+        })
+        .collect();
+    if entries.is_empty() {
+        return Err("This Wistia playlist has no videos".into());
+    }
+    Ok(Extracted::Playlist(Playlist { id: id.into(), title: json[0]["name"].as_str().unwrap_or(id).to_string(), extractor: NAME.into(), entries }))
+}
+
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
+    if let Some(id) = playlist_id(url) {
+        return playlist(http, &id);
+    }
     let id = video_id(url)
         .ok_or_else(|| format!("Unsupported Wistia link: {url}. Use wistia.com/medias/<id> or fast.wistia.net/embed/iframe/<id>"))?;
     let referer = format!("{EMBED}/iframe/{id}");
@@ -98,6 +130,16 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         .find(|a| a["type"] == "still_image")
         .and_then(|a| a["url"].as_str())
         .map(str::to_string);
+    let subtitles = m["captions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let lang = c["language"].as_str().filter(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))?;
+            let name = c["languageName"].as_str().unwrap_or(lang).to_string();
+            Some(Subtitle { lang: lang.into(), name, url: format!("{EMBED}/captions/{id}.vtt?language={lang}"), ext: "vtt".into(), auto: false })
+        })
+        .collect();
     let title = m["name"].as_str().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(id.as_str()).to_string();
     Ok(Extracted::Media(Media {
         id,
@@ -108,14 +150,14 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         webpage_url: referer,
         thumbnail,
         formats,
-        subtitles: vec![],
+        subtitles,
         filename: None,
     }))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{find_embeds, video_id};
+    use super::{find_embeds, playlist_id, video_id};
 
     #[test]
     fn ids() {
@@ -130,5 +172,11 @@ mod tests {
     fn embeds() {
         let html = r#"<iframe src="https://fast.wistia.net/embed/iframe/a6ndpko1wg"></iframe><div class="wistia_embed wistia_async_sh7fpupwlt"></div>"#;
         assert_eq!(find_embeds(html), vec!["https://fast.wistia.net/embed/iframe/a6ndpko1wg", "https://fast.wistia.net/embed/iframe/sh7fpupwlt"]);
+    }
+
+    #[test]
+    fn playlists() {
+        assert_eq!(playlist_id("https://fast.wistia.net/embed/playlists/aodt9etokc").as_deref(), Some("aodt9etokc"));
+        assert_eq!(playlist_id("https://fast.wistia.net/embed/iframe/aodt9etokc"), None);
     }
 }

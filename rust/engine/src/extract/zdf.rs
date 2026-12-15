@@ -1,7 +1,7 @@
 //! ZDF Mediathek videos (`zdf.de/…/<slug>.html`, `zdf.de/play/…`, `zdfheute.de/…`): the video is found by
 //! its canonical slug in ZDF's public GraphQL API, then each stream list (PTMD) is read: progressive MP4
 //! and WebM files and HLS masters. Sign-language (DGS) variants, livestreams, and channel or section pages
-//! are not supported. Subtitles are skipped: ZDF serves them as EBU-TT-D, which the engine does not convert.
+//! are not supported. Captions are taken in their WebVTT form; the EBU-TT-D copies are skipped.
 //!
 //! Independent implementation; yt-dlp's `zdf.py` (Unlicense) was read for the token, GraphQL and PTMD calls.
 //! Verified live on 2026-12-15 with yt-dlp's test item `heute-journal-vom-19-12-2021-100`: the token, the
@@ -9,7 +9,7 @@
 
 use super::{file_format, hls_format};
 use crate::http::Http;
-use crate::model::{Extracted, Media, Options};
+use crate::model::{Extracted, Media, Options, Subtitle};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -73,14 +73,23 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     let mut seen = HashSet::new();
     let mut basename = None;
     let mut duration = None;
+    let mut subtitles = Vec::new();
     for node in nodes.iter().filter(|n| n["vodMediaType"].as_str() != Some("DGS")) {
-        // The template comes from the API response: only the ZDF media path on ZDF's API host is followed.
-        let Some(template) = node["ptmdTemplate"].as_str().filter(|t| t.starts_with("/tmd/")) else { continue };
+        // The template comes from the API response: only a path on ZDF's API host is followed
+        // (`/tmd/…` for ZDF's own items, `/content/documents/….json?profile=tmd` for items mirrored from ARD).
+        let Some(template) = node["ptmdTemplate"].as_str().filter(|t| t.starts_with('/') && !t.starts_with("//")) else { continue };
         let ptmd_url = format!("https://api.zdf.de{}", template.replace("{playerId}", "android_native_6"));
         let ptmd = http.get_json(&ptmd_url, &[("Api-Auth", auth.as_str())]).map_err(|e| format!("ZDF says: {e}"))?;
         basename = basename.or_else(|| ptmd["basename"].as_str().map(str::to_string));
         duration = duration.or(ptmd.pointer("/attributes/duration/value").and_then(Value::as_u64).map(|ms| ms / 1000));
         duration = duration.or(node["duration"].as_u64());
+        for c in ptmd["captions"].as_array().into_iter().flatten().filter(|c| c["format"].as_str() == Some("webvtt")) {
+            let Some(uri) = c["uri"].as_str().filter(|u| u.starts_with("https://")) else { continue };
+            if subtitles.iter().all(|s: &Subtitle| s.url != uri) {
+                let lang = c["language"].as_str().unwrap_or("deu").to_string();
+                subtitles.push(Subtitle { name: lang.clone(), lang, url: uri.into(), ext: "vtt".into(), auto: false });
+            }
+        }
 
         for stream in ptmd["priorityList"].as_array().into_iter().flatten().flat_map(|p| p["formitaeten"].as_array().into_iter().flatten()) {
             let kind = stream["type"].as_str().unwrap_or("stream");
@@ -124,7 +133,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         webpage_url: url.into(),
         thumbnail,
         formats,
-        subtitles: vec![],
+        subtitles,
         filename: None,
     }))
 }

@@ -19,7 +19,7 @@ pub const NAME: &str = "vidyard";
 const REFERER: &str = "https://play.vidyard.com/";
 
 /// `watch|share|player/<id>` on any Vidyard host, or a bare `/<id>` (checked against the host in `video_id`).
-static PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/(?:(watch|share|player)/)?([\w-]+)/?$").unwrap());
+static PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/(?:(watch|share|player)/)?([\w-]+)(?:/type/\w+)?/?$").unwrap());
 /// Iframes and scripts that load play.vidyard.com/<id> (the thumbnail-named script carries the id too).
 static EMBED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?:<iframe[^>]*\ssrc|<script[^>]*\ssrc)=["'](?:https?:)?//(?:play\.vidyard\.com|embed\.vidyard\.com/share)/([\w-]+)"#).unwrap());
@@ -111,6 +111,7 @@ mod tests {
         assert_eq!(video_id("https://vyexample03.hubs.vidyard.com/watch/oTDMPlUv--51Th455G5u7Q").as_deref(), Some("oTDMPlUv--51Th455G5u7Q"));
         assert_eq!(video_id("https://embed.vidyard.com/share/PaQzDAT1h8JqB8ivEu2j6Y").as_deref(), Some("PaQzDAT1h8JqB8ivEu2j6Y"));
         assert_eq!(video_id("https://play.vidyard.com/player/PaQzDAT1h8JqB8ivEu2j6Y").as_deref(), Some("PaQzDAT1h8JqB8ivEu2j6Y"));
+        assert_eq!(video_id("https://play.vidyard.com/qhMAu5A76GZVrFzOPgSf9A/type/standalone").as_deref(), Some("qhMAu5A76GZVrFzOPgSf9A"));
         assert_eq!(video_id("https://play.vidyard.com/PaQzDAT1h8JqB8ivEu2j6Y").as_deref(), Some("PaQzDAT1h8JqB8ivEu2j6Y"));
         assert_eq!(video_id("https://www.vidyard.com/blog"), None);
     }

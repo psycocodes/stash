@@ -25,7 +25,9 @@ pub fn matches(host: &str) -> bool {
 /// `("BV…" or "av…", part number)` from a video link.
 fn video_ref(url: &str) -> Option<(String, Option<usize>)> {
     let u = url::Url::parse(url).ok()?;
-    let c = Regex::new(r"/video/(?:(BV[0-9A-Za-z]{10})|av(\d+))").unwrap().captures(u.path())?;
+    // Event pages (`/festival/<name>?bvid=BV…`) name the video in the query.
+    let bvid = u.query_pairs().find(|(k, _)| k == "bvid").map(|(_, v)| format!("/video/{v}"));
+    let c = Regex::new(r"/video/(?:(BV[0-9A-Za-z]{10})|av(\d+))").unwrap().captures(bvid.as_deref().unwrap_or(u.path()))?;
     let key = match (c.get(1), c.get(2)) {
         (Some(bv), _) => bv.as_str().to_string(),
         (_, Some(av)) => format!("av{}", av.as_str()),
@@ -146,5 +148,6 @@ mod tests {
         assert_eq!(super::video_ref("http://www.bilibili.com/video/av1074402/"), Some(("av1074402".into(), None)));
         assert_eq!(super::video_ref("https://www.bilibili.com/video/BV1bK411W797?p=3"), Some(("BV1bK411W797".into(), Some(3))));
         assert_eq!(super::video_ref("https://b23.tv/abc"), None);
+        assert_eq!(super::video_ref("https://www.bilibili.com/festival/bh3-7th?bvid=BV1tr4y1f7p2&"), Some(("BV1tr4y1f7p2".into(), None)));
     }
 }

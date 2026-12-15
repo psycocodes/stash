@@ -17,7 +17,7 @@ pub fn matches(host: &str) -> bool {
 
 /// `(video id, unlisted hash)` from vimeo.com/<id>[/<hash>] or player.vimeo.com/video/<id>?h=<hash>.
 pub fn video_id(url: &str) -> Option<(String, Option<String>)> {
-    let c = Regex::new(r"vimeo\.com/(?:.*?/)?(?:video/)?(\d+)(?:/([0-9a-f]{6,}))?(?:.*[?&]h=([0-9a-f]+))?").unwrap().captures(url)?;
+    let c = Regex::new(r"vimeo\.com/(?:.*?/)?(?:video/|moogaloop\.swf\?clip_id=)?(\d+)(?:/([0-9a-f]{6,}))?(?:.*[?&]h=([0-9a-f]+))?").unwrap().captures(url)?;
     Some((c[1].to_string(), c.get(2).or(c.get(3)).map(|m| m.as_str().to_string())))
 }
 
@@ -77,6 +77,7 @@ mod tests {
     #[test]
     fn ids() {
         assert_eq!(super::video_id("https://vimeo.com/76979871"), Some(("76979871".into(), None)));
+        assert_eq!(super::video_id("http://vimeo.com/moogaloop.swf?clip_id=2539741"), Some(("2539741".into(), None)));
         assert_eq!(super::video_id("https://vimeo.com/123456/abcdef12"), Some(("123456".into(), Some("abcdef12".into()))));
         assert_eq!(super::video_id("https://player.vimeo.com/video/42?h=8272103f6e"), Some(("42".into(), Some("8272103f6e".into()))));
     }

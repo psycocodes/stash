@@ -21,6 +21,10 @@ pub fn matches(host: &str) -> bool {
 fn target(url: &str) -> Result<(String, url::Url), String> {
     let mut u = url::Url::parse(url).map_err(|_| "Unsupported Dropbox link".to_string())?;
     let id = share_id(u.path()).ok_or("Unsupported Dropbox link: shared files (/s/… or /scl/fi/…) work; shared folders do not")?.to_string();
+    // `/e/scl/fi/…` is the embed form of `/scl/fi/…`; the file is served from the plain path.
+    if let Some(plain) = u.path().strip_prefix("/e/").map(|p| format!("/{p}")) {
+        u.set_path(&plain);
+    }
     let keep: Vec<(String, String)> = u.query_pairs().filter(|(k, _)| k != "dl").map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
     u.query_pairs_mut().clear().extend_pairs(keep).append_pair("dl", "1");
     Ok((id, u))
@@ -29,7 +33,7 @@ fn target(url: &str) -> Result<(String, url::Url), String> {
 fn share_id(path: &str) -> Option<&str> {
     let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     match parts.as_slice() {
-        ["s", id, ..] | ["scl", "fi", id, ..] => Some(id),
+        ["s", id, ..] | ["scl", "fi", id, ..] | ["e", "scl", "fi", id, ..] => Some(id),
         _ => None,
     }
 }
@@ -81,6 +85,8 @@ mod tests {
         assert_eq!(u.as_str(), "https://www.dropbox.com/scl/fi/cttk/x.mp4?rlkey=abc&dl=1");
         assert!(target("https://www.dropbox.com/sh/2mgpiuq7kv8nqdf/AABy?dl=0").is_err());
         assert!(target("https://www.dropbox.com/scl/fo/zjfq/A/B.mp4?dl=0").is_err());
+        let (id, u) = target("https://www.dropbox.com/e/scl/fi/r2kd/DJI_0003.MP4?dl=0&rlkey=w").unwrap();
+        assert_eq!((id.as_str(), u.as_str()), ("r2kd", "https://www.dropbox.com/scl/fi/r2kd/DJI_0003.MP4?rlkey=w&dl=1"));
         assert_eq!(share_id("/scl/fi/cttk/x.mp4"), Some("cttk"));
     }
 

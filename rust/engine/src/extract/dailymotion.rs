@@ -16,7 +16,7 @@ pub fn matches(host: &str) -> bool {
 }
 
 pub fn video_id(url: &str) -> Option<String> {
-    Regex::new(r"(?:dailymotion\.com/(?:embed/)?video/|dai\.ly/|[?&]video=)([a-zA-Z0-9]+)").unwrap().captures(url).map(|c| c[1].to_string())
+    Regex::new(r"(?:dailymotion\.com/(?:embed/|swf/)?video/|dailymotion\.com/swf/|dai\.ly/|[?&]video=)([a-zA-Z0-9]+)").unwrap().captures(url).map(|c| c[1].to_string())
 }
 
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
@@ -64,5 +64,7 @@ mod tests {
     fn ids() {
         assert_eq!(super::video_id("https://www.dailymotion.com/video/xc5fz7i").as_deref(), Some("xc5fz7i"));
         assert_eq!(super::video_id("https://dai.ly/x8abc").as_deref(), Some("x8abc"));
+        assert_eq!(super::video_id("http://www.dailymotion.com/swf/video/x3n92nf").as_deref(), Some("x3n92nf"));
+        assert_eq!(super::video_id("http://www.dailymotion.com/swf/x3n92nf").as_deref(), Some("x3n92nf"));
     }
 }
