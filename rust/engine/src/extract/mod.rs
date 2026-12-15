@@ -4,6 +4,7 @@ pub mod acfun;
 pub mod applepodcasts;
 pub mod archiveorg;
 pub mod ard;
+pub mod audius;
 pub mod bandcamp;
 pub mod bilibili;
 pub mod bilibililive;
@@ -48,6 +49,7 @@ pub mod soundcloud;
 pub mod spreaker;
 pub mod steam;
 pub mod streamable;
+pub mod substack;
 pub mod svt;
 pub mod ted;
 pub mod telegram;
@@ -88,6 +90,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(bluesky),
     site!(archiveorg),
     site!(bandcamp),
+    site!(audius),
     site!(imgur),
     site!(soundcloud),
     site!(odysee),
@@ -128,6 +131,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(flickr),
     site!(steam),
     site!(streamable),
+    site!(substack),
     site!(loom),
     site!(naver),
     site!(chzzk),
@@ -257,6 +261,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Bluesky", "Public posts with video (own, next to a quote, or in the quoted post) via the public API: original upload, HLS fallback, captions."),
     ("Internet Archive", "Items at archive.org/details/...: single videos and recordings, and multi-file items as playlists. Restricted items fail."),
     ("Bandcamp", "Tracks and albums on *.bandcamp.com: the free 128 kbps MP3 stream only. Purchase-only tracks fail."),
+    ("Audius", "Tracks, playlists and albums (audius.co/<artist>/<track>, /playlist/<slug>, /album/<slug>) and artist pages (their tracks as a playlist): the public MP3 stream. Stream-gated tracks fail with that reason. Verified live on 2026-12-15 for public tracks, playlists and artist pages; the gated-track error is unverified."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
     ("SoundCloud", "Tracks, sets and artist pages: the public stream (MP3 or AAC). Go+-only tracks (30 s previews) and DRM streams fail."),
     ("PeerTube", "Videos on any PeerTube instance (/videos/watch/..., /w/...), with captions."),
@@ -270,6 +275,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
     ("Spreaker", "Podcast episodes and shows (spreaker.com/episode/...--<id>, podcast/...--<id>): MP3 audio and show playlists."),
     ("Vocaroo", "Voice recordings (vocaroo.com/<id>, voca.ro/<id>, vocaroo.com/embed/<id>): the MP3 audio."),
+    ("Substack", "Posts with a video or podcast audio (<pub>.substack.com/p/<slug>): the HLS video or the podcast audio, with cover and duration. Paid posts fail with a paid-subscriber error. Custom domains are not matched. Downloaded on 2026-12-15: a 69-minute podcast (MP3) and a 29-minute 1080p video (HLS). Paid-post marker unverified."),
     ("BitChute", "Videos (bitchute.com/video/<id>/): the MP4 or HLS stream. Channels and playlists are not supported."),
     ("OK.ru", "Videos (ok.ru/video/<id>): progressive MP4 renditions and HLS. Live streams and external players fail."),
     ("Rutube", "Videos via the public API (HLS). Unverified: Rutube's stream host was unreachable from the test network on 2026-12-15."),
