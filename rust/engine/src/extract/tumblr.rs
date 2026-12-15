@@ -84,7 +84,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         id,
         title: post.and_then(|p| p["summary"].as_str()).filter(|s| !s.is_empty()).map(str::to_string).or_else(|| meta(&page.body, "og:title")).unwrap_or_else(|| blog.clone()),
         uploader: post.and_then(|p| p["blogName"].as_str()).map(str::to_string).or(Some(blog)),
-        duration: native.and_then(|b| b["duration"].as_u64()),
+        duration: native.and_then(|b| b["duration"].as_u64()).map(|ms| (ms + 500) / 1000), // the post data counts milliseconds
         extractor: NAME.into(),
         webpage_url: url.into(),
         thumbnail: native.and_then(|b| b.pointer("/poster/0/url")).and_then(Value::as_str).map(str::to_string).or_else(|| meta(&page.body, "og:image")),

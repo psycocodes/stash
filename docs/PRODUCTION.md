@@ -42,6 +42,8 @@ The user allowed at most two five-hour blocks for this request.
     - A height cap below every rendition picks the smallest one instead of failing.
     - The generic extractor hands embedded Wistia, JW Player, Vidyard and Mastodon players off to their extractors.
   - `download --sites` lists 51 entries. Engine tests: 101.
+  - Tester round 4 (Gemini, 141 live probes: 64 pass, 37 partial, 13 ours fail, 27 both fail, no regressions; `--jobs 3` batch 13.0 s vs 25.4 s, byte-identical). Fixed from its list: Loom's uploaded `.webm` was treated as HLS; Tumblr durations were milliseconds; `embed.vidyard.com/share/<id>` iframes were not handed to Vidyard. Engine tests: 102.
+  - Open from round 4: ZDF items cross-published from ARD, NRK `/serie/…/episode/…` and `PS*` URLs, Naver `serviceType=CLIP`, Wistia playlists, subtitles for Wistia, JW Player, Vidyard, ZDF and TED, and the YouTube empty-playlist exit code.
 
 ## Interruptions log
 

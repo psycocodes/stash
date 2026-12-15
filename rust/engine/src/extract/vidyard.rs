@@ -22,7 +22,7 @@ const REFERER: &str = "https://play.vidyard.com/";
 static PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/(?:(watch|share|player)/)?([\w-]+)/?$").unwrap());
 /// Iframes and scripts that load play.vidyard.com/<id> (the thumbnail-named script carries the id too).
 static EMBED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?:<iframe[^>]*\ssrc|<script[^>]*\ssrc)=["'](?:https?:)?//play\.vidyard\.com/([\w-]+)"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"(?:<iframe[^>]*\ssrc|<script[^>]*\ssrc)=["'](?:https?:)?//(?:play\.vidyard\.com|embed\.vidyard\.com/share)/([\w-]+)"#).unwrap());
 
 pub fn matches(host: &str) -> bool {
     host == "vidyard.com" || host.ends_with(".vidyard.com")
@@ -119,5 +119,11 @@ mod tests {
     fn embeds() {
         let html = r#"<iframe src="https://play.vidyard.com/PaQzDAT1h8JqB8ivEu2j6Y.html?autoplay=0"></iframe><script class='vidyard-player-embed' src='https://play.vidyard.com/embed/v4.js'></script>"#;
         assert_eq!(find_embeds(html), vec!["https://play.vidyard.com/PaQzDAT1h8JqB8ivEu2j6Y"]);
+    }
+
+    #[test]
+    fn share_iframe_embed() {
+        let html = r#"<iframe src="https://embed.vidyard.com/share/oTDMPlUv--51Th455G5u7Q" width=640></iframe>"#;
+        assert_eq!(super::find_embeds(html), vec!["https://play.vidyard.com/oTDMPlUv--51Th455G5u7Q"]);
     }
 }

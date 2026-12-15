@@ -13,7 +13,7 @@
 //! string when it joins relative playlist and segment URIs, so segments would 403. Until the
 //! resolver keeps the query, downloads of these formats fail.
 
-use super::hls_format;
+use super::{file_format, hls_format};
 use crate::http::Http;
 use crate::model::{Extracted, Media, Options};
 use serde_json::json;
@@ -70,7 +70,12 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         return Err("Loom did not return a playable URL; the video may still be processing".into());
     };
 
-    let mut format = hls_format(master);
+    // raw-url answers an HLS master for transcoded videos, the uploaded .webm/.mp4 for others.
+    let mut format = if url::Url::parse(master).is_ok_and(|u| u.path().ends_with(".m3u8")) {
+        hls_format(master)
+    } else {
+        file_format("raw", master, &ytdlp_utils::determine_ext(master, "mp4"))
+    };
     format.height = video["video_properties"]["height"].as_u64().map(|h| h as u32);
     Ok(Extracted::Media(Media {
         id: id.clone(),
