@@ -257,3 +257,12 @@ The user allowed at most two five-hour blocks for this request.
     - Dropped: MX Player. Every www.mxplayer.in page now redirects (301) to Prime Video, and only a leftover API answers.
     - Unverified: JioSaavn playlists past 50 songs, JioSaavn Pro and region-locked songs, ShareChat `/post/` videos, Picarto private channels, Audioboom locked episodes.
   - `--sites`: 72 entries. Engine tests: 190.
+  - 14:47:50Z–18:16:01Z: excluded wait. This session and the Haiku agents hit the 5-hour usage limit, which reset at 23:30 IST. The final boundary shifts by the same amount, from 18:19:42Z to about 21:48Z.
+  - `0f34142`: Icecast/Shoutcast radio streams (HTTP 200, `icy-*` headers, no length). Ctrl-C or pause used to cancel such a stream, and the next start truncated it. Stopping now keeps the recording and a resume appends to it. Local-server test; SomaFM recorded live (128 kbps MP3).
+  - Round 9 (dispatched 14:45Z):
+    - `0f573ae` Radio Garden, written in the main session: a station recorded for 24 s and kept on Ctrl-C.
+    - `0f573ae` Deutsche Welle (Hydrogen): a 1080p video, a 28-minute podcast MP3, and the English live channel (42 s at 1080p).
+    - `0f573ae` hearthis.at (Hydrogen): the original WAV exact (12,399,856 bytes) and a 6-track set.
+    - NHK World, TwitCasting and CBS News (Haiku) failed on the usage limit before drafting anything. They are not added.
+  - `--sites`: 75 entries. Engine tests: 205.
+  - 18:20Z: the user asked to wrap up and wait for their go-ahead. Next on their go-ahead: a separate thread with an "Astra 6.3" design advisor, building dark, minimal screens for the extension, iOS and extensions. This lifts the earlier UI pause for that work only.
