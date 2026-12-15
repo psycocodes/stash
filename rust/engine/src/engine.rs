@@ -38,7 +38,7 @@ fn transient(e: &str) -> bool {
         "download stalled", "sent more bytes", "link expired", "invalid JSON from",
     ];
     let busy = e.match_indices("HTTP ").any(|(i, _)| {
-        let code = e[i + 5..].as_bytes();
+        let code = &e.as_bytes()[i + 5..];
         code.len() >= 3 && code[..3].iter().all(u8::is_ascii_digit) && (code[0] == b'5' || &code[..3] == b"429")
     });
     busy || MARKERS.iter().any(|m| e.contains(m))
