@@ -53,6 +53,10 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
     while url.contains("&amp;") {
         url = url.replace("&amp;", "&");
     }
+    // yt-dlp's "peertube:host:id" shorthand.
+    if let Some((host, id)) = url.strip_prefix("peertube:").and_then(|r| r.split_once(':')) {
+        url = format!("https://{host}/videos/watch/{id}");
+    }
     extract_depth(http, &url, opts, 0)
 }
 

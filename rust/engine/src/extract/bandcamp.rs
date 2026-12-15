@@ -34,8 +34,10 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     let tracks = d["trackinfo"].as_array().cloned().unwrap_or_default();
     let thumb = d["art_id"].as_u64().map(|a| format!("https://f4.bcbits.com/img/a{a}_10.jpg"));
     if d["item_type"].as_str() == Some("album") {
+        // The album slug from the URL, as yt-dlp reports it; the numeric id when the URL has none.
+        let slug = base.path_segments().and_then(|mut p| (p.next() == Some("album")).then(|| p.next()).flatten()).filter(|s| !s.is_empty()).map(str::to_string);
         return Ok(Extracted::Playlist(Playlist {
-            id: d["id"].to_string(),
+            id: slug.unwrap_or_else(|| d["id"].to_string()),
             title: d.pointer("/current/title").and_then(Value::as_str).unwrap_or("Bandcamp album").to_string(),
             extractor: NAME.into(),
             entries: tracks

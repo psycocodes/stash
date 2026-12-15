@@ -5,7 +5,7 @@
 
 use crate::hls;
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options, Protocol};
+use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol};
 use regex::Regex;
 use std::io::Read;
 
@@ -171,6 +171,16 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
         f.ext = "mp4".into();
         return Ok(Extracted::Media(simple_media(url, &final_url, None, vec![f], None)));
     }
+    let xml = ct.contains("xml") || ct.contains("rss") || matches!(path_ext.as_deref(), Some("rss" | "xml" | "xspf" | "atom"));
+    if xml && !ct.contains("xhtml") {
+        let mut buf = Vec::new();
+        s.reader.by_ref().take(HTML_LIMIT).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        if let Some((title, entries)) = feed(&String::from_utf8_lossy(&buf), &final_url) {
+            let id = format!("{:x}", fnv(&final_url));
+            let title = title.unwrap_or_else(|| format!("{} {id}", crate::http::host_of(&final_url)));
+            return Ok(Extracted::Playlist(Playlist { id, title, extractor: NAME.into(), entries }));
+        }
+    }
     if !(ct.contains("text/html") || ct.contains("xhtml")) {
         // A direct file: keep the server's bytes and name as they are.
         let name = filename_from(&final_url, s.content_disposition.as_deref());
@@ -222,6 +232,39 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
         "Unsupported link: no site extractor for {} and the page declares no downloadable media",
         crate::http::host_of(&final_url)
     ))
+}
+
+/// Text of an XML element body: CDATA unwrapped, tags stripped, entities decoded.
+fn xml_text(s: &str) -> String {
+    let s = Regex::new(r"(?s)<!\[CDATA\[(.*?)\]\]>").unwrap().replace_all(s, "$1");
+    ytdlp_utils::clean_html(&s)
+}
+
+/// Entries of an RSS/podcast, Atom or XSPF document: enclosure (else link) per item, or track location.
+fn feed(xml: &str, base: &str) -> Option<(Option<String>, Vec<PlaylistEntry>)> {
+    let first = |re: &str, s: &str| Regex::new(re).unwrap().captures(s).map(|c| c[1].to_string());
+    let abs = |u: String| url::Url::parse(base).and_then(|b| b.join(ytdlp_utils::unescape_html(u.trim()).as_str())).ok().map(|u| u.to_string());
+    let (item_re, url_res): (&str, &[&str]) = if Regex::new(r"<rss[\s>]").unwrap().is_match(xml) {
+        (r"(?s)<item[\s>](.*?)</item>", &[r#"<enclosure[^>]+url=["']([^"']+)"#, r#"<media:content[^>]+url=["']([^"']+)"#, r"(?s)<link>(.*?)</link>"])
+    } else if Regex::new(r"<feed[\s>]").unwrap().is_match(xml) {
+        (r"(?s)<entry[\s>](.*?)</entry>", &[r#"<link[^>]+rel=["']enclosure["'][^>]+href=["']([^"']+)"#, r#"<link[^>]+href=["']([^"']+)"#])
+    } else if Regex::new(r"<playlist[^>]+xspf").unwrap().is_match(xml) {
+        (r"(?s)<track[\s>](.*?)</track>", &[r"(?s)<location>(.*?)</location>"])
+    } else {
+        return None;
+    };
+    let entries: Vec<PlaylistEntry> = Regex::new(item_re)
+        .unwrap()
+        .captures_iter(xml)
+        .filter_map(|c| {
+            let item = &c[1];
+            let url = url_res.iter().find_map(|re| first(re, item).map(|u| xml_text(&u)).and_then(abs))?;
+            Some(PlaylistEntry { url, title: first(r"(?s)<title[^>]*>(.*?)</title>", item).map(|t| xml_text(&t)).filter(|t| !t.is_empty()) })
+        })
+        .collect();
+    // The feed's own title is the first <title> outside any item.
+    let head = Regex::new(r"(?s)<(?:item|entry|track)[\s>]").unwrap().split(xml).next().unwrap_or("");
+    (!entries.is_empty()).then(|| (first(r"(?s)<title[^>]*>(.*?)</title>", head).map(|t| xml_text(&t)).filter(|t| !t.is_empty()), entries))
 }
 
 /// Extension for a URL whose server says it is audio, video or HLS; `None` for pages and errors.
@@ -276,6 +319,18 @@ mod tests {
         let html = r#"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},
             {"@type":"VideoObject","name":"Talk","contentUrl":"https:\/\/cdn.example\/t.mp4","embedUrl":"https://www.youtube.com/embed/abc"}]}</script>"#;
         assert_eq!(discover(html, "https://site.example/"), vec!["https://cdn.example/t.mp4", "https://www.youtube.com/embed/abc"]);
+    }
+
+    #[test]
+    fn feeds() {
+        let rss = r#"<rss><channel><title>Show &amp; Tell</title><item><title><![CDATA[Ep 1]]></title><link>https://s/1</link>
+            <enclosure url="/a/1.mp3" type="audio/mpeg"/></item><item><title>Ep 2</title><link>https://s/2</link></item></channel></rss>"#;
+        let (t, e) = feed(rss, "https://s/feed.xml").unwrap();
+        assert_eq!(t.as_deref(), Some("Show & Tell"));
+        assert_eq!(e.iter().map(|e| (e.url.as_str(), e.title.as_deref())).collect::<Vec<_>>(), vec![("https://s/a/1.mp3", Some("Ep 1")), ("https://s/2", Some("Ep 2"))]);
+        let xspf = r#"<playlist version="1" xmlns="http://xspf.org/ns/0/"><trackList><track><location>x.ogg</location></track></trackList></playlist>"#;
+        assert_eq!(feed(xspf, "https://s/p.xspf").unwrap().1[0].url, "https://s/x.ogg");
+        assert!(feed("<svg></svg>", "https://s/").is_none());
     }
 
     #[test]

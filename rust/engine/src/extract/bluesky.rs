@@ -115,13 +115,15 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
     }
     let handle = holder.pointer("/author/handle").and_then(Value::as_str).unwrap_or(&who).to_string();
     let text = holder.pointer("/record/text").or(holder.pointer("/value/text")).and_then(Value::as_str).unwrap_or("");
-    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.replace('\n', " ");
     let id = holder["uri"].as_str().and_then(|u| u.rsplit('/').next()).unwrap_or(&rkey).to_string();
     let title = if text.is_empty() {
-        format!("Bluesky video {id}")
+        format!("Bluesky video #{id}")
+    } else if text.chars().count() > 72 {
+        // yt-dlp's truncate_string(left=72): 69 characters and an ellipsis.
+        format!("{}...", text.chars().take(69).collect::<String>())
     } else {
-        let short: String = text.chars().take(72).collect();
-        if short.len() < text.len() { format!("{short}...") } else { short }
+        text
     };
     Ok(Extracted::Media(Media {
         id,

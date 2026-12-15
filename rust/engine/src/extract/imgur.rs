@@ -23,7 +23,7 @@ pub fn post_ref(url: &str) -> Option<(&'static str, String)> {
     let u = url::Url::parse(url).ok()?;
     let path = u.path();
     let id = |s: &str| s.rsplit('-').next().unwrap_or(s).split('.').next().unwrap_or(s).to_string();
-    let c = Regex::new(r"^/(?:(a|gallery|t/[^/]+)/)?([^/]+)/?$").unwrap().captures(path)?;
+    let c = Regex::new(r"^/(?:(a|gallery|(?:t|topic|r)/[^/]+)/)?([^/]+)/?$").unwrap().captures(path)?;
     let kind = match c.get(1).map(|m| m.as_str()) {
         Some("a") => "albums",
         Some(_) => "posts",
@@ -100,5 +100,7 @@ mod tests {
         assert_eq!(post_ref("https://i.imgur.com/A61SaA1.gifv"), Some(("media", "A61SaA1".into())));
         assert_eq!(post_ref("https://imgur.com/a/j6Orj"), Some(("albums", "j6Orj".into())));
         assert_eq!(post_ref("https://imgur.com/gallery/some-title-Q95ko"), Some(("posts", "Q95ko".into())));
+        assert_eq!(post_ref("https://imgur.com/r/aww/VQcQPhM"), Some(("posts", "VQcQPhM".into())));
+        assert_eq!(post_ref("https://imgur.com/topic/Funny/N8rOudd"), Some(("posts", "N8rOudd".into())));
     }
 }

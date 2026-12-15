@@ -114,14 +114,15 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
     let first = fs.first().copied().unwrap_or(&Value::Null);
     let title = match first["title"].as_str() {
         Some(t) if groups.len() > 1 => t.to_string(),
-        _ if groups.len() > 1 => original.rsplit_once('.').map_or(original.as_str(), |(s, _)| s).to_string(),
+        _ if groups.len() > 1 => original.clone(),
         _ => item_title,
     };
     Ok(Extracted::Media(Media {
         id: if groups.len() > 1 { format!("{id}/{original}") } else { id.clone() },
         title,
-        uploader: first["artist"].as_str().map(str::to_string).or(creator),
-        duration: fs.iter().find_map(|f| num(&f["length"])).map(|s| s.round() as u64),
+        uploader: first["artist"].as_str().map(str::to_string).or(creator).or_else(|| meta["uploader"].as_str().map(str::to_string)),
+        // Derivatives' lengths can disagree with the original's (which may be a non-media .shn); the original wins.
+        duration: files.iter().filter(|f| f["name"].as_str() == Some(original)).chain(fs.iter().copied()).find_map(|f| num(&f["length"])).map(|s| s.round() as u64),
         extractor: NAME.into(),
         webpage_url: url.to_string(),
         thumbnail: Some(format!("https://archive.org/services/img/{}", encode_path(&id))),

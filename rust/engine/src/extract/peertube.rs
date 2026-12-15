@@ -16,7 +16,7 @@ pub const NAME: &str = "peertube";
 /// Video id from a PeerTube watch/embed path, whatever the host.
 pub fn video_id(url: &str) -> Option<String> {
     let u = url::Url::parse(url).ok()?;
-    let re = Regex::new(r"^/(?:videos/(?:watch|embed)|w)/([0-9a-zA-Z-]{20,36})/?$").unwrap();
+    let re = Regex::new(r"^/(?:videos/(?:watch|embed)|w|api/v\d/videos)/([0-9a-zA-Z-]{20,36})/?$").unwrap();
     re.captures(u.path()).map(|c| c[1].to_string())
 }
 
@@ -80,7 +80,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         })
         .collect();
     Ok(Extracted::Media(Media {
-        id: d["uuid"].as_str().unwrap_or(&id).to_string(),
+        id: id.clone(),
         title: d["name"].as_str().unwrap_or("PeerTube video").to_string(),
         uploader: d.pointer("/channel/displayName").or(d.pointer("/account/displayName")).and_then(Value::as_str).map(str::to_string),
         duration: d["duration"].as_u64(),
@@ -103,5 +103,6 @@ mod tests {
         );
         assert_eq!(super::video_id("https://peertube2.cpy.re/w/kkGMgK9ZtnKfYAgnEtQxbv").as_deref(), Some("kkGMgK9ZtnKfYAgnEtQxbv"));
         assert_eq!(super::video_id("https://example.com/w/short"), None);
+        assert_eq!(super::video_id("https://framatube.org/api/v1/videos/kkGMgK9ZtnKfYAgnEtQxbv").as_deref(), Some("kkGMgK9ZtnKfYAgnEtQxbv"));
     }
 }

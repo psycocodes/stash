@@ -314,6 +314,8 @@ fn playlist(http: &Http, list: &str) -> Result<Extracted, String> {
         .and_then(Value::as_str)
         .map(str::to_string)
         .unwrap_or_else(|| format!("Playlist {list}"));
+    // e.g. "4 unavailable videos are hidden", shown when nothing playable is left.
+    let alert = first.pointer("/alerts/0/alertWithButtonRenderer/text").and_then(text_of);
     let mut entries: Vec<PlaylistEntry> = Vec::new();
     let mut seen_tokens: Vec<String> = Vec::new();
     let mut page = first;
@@ -340,7 +342,7 @@ fn playlist(http: &Http, list: &str) -> Result<Extracted, String> {
         return Err(if title.starts_with("Playlist ") {
             "YouTube playlist is private or unavailable".into()
         } else {
-            format!("The YouTube playlist \"{title}\" has no available videos")
+            format!("The YouTube playlist \"{title}\" has no available videos{}", alert.map(|a| format!(" ({a})")).unwrap_or_default())
         });
     }
     Ok(Extracted::Playlist(Playlist { id: list.into(), title, extractor: NAME.into(), entries }))
