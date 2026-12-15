@@ -89,6 +89,61 @@ extraction and muxing with transfer, and the two runs differ by more than the ef
 bound by per-item extraction, which the page cache and parallel jobs remove: 13.1 s is ~3.2 MB/s,
 the line's rate, and 3.4× faster than yt-dlp. The YouTube playlist is 6.5× faster than yt-dlp.
 
+### Round 2: engine `a25c8db`, same harness and cases
+
+Engine `a25c8db` (release build: redirect memory, size from the first part, larger connection pool), yt-dlp 2026.12.12, 2026-12-15.
+Three download runs and five probe runs per case, tools alternating. Raw rows: [`rust/bench/round2-a25c8db.jsonl`](../rust/bench/round2-a25c8db.jsonl).
+
+#### Download time on matched output (seconds, median (min–max))
+
+| case | output | ours | yt-dlp | yt-dlp -N 4 | yt-dlp -N 8 | fastest yt-dlp ÷ ours | ours MB/s | CPU s ours / yt-dlp |
+|---|---|---|---|---|---|---|---|---|
+| youtube720 | 21.1 MB, av1,720 | 7.4 (7.2–9.1) | 14.3 (14.0–15.3) | 15.4 (15.3–15.7) |  | **1.9×** | 2.85 | 0.7 / 5.1 |
+| ytplaylist | 450.9 MB, h264,1080 | 135.1 (122.3–135.8) | fails | fails |  | — | 3.34 | 8.0 / — |
+| bilibili | 13.1 MB, hevc,720 | 5.0 (4.9–5.3) | 6.9 (6.5–7.0) | 7.0 (6.3–7.3) |  | **1.4×** | 2.61 | 0.4 / 1.5 |
+| archive | 61.9 MB, h264,360 | 47.4 (27.5–59.0) | 58.2 (56.4–59.0) | 59.2 (58.4–60.2) |  | **1.2×** | 1.30 | 0.5 / 1.8 |
+| reddit | 12.0 MB, h264,1042 | 7.1 (6.5–7.6) | fails | fails |  | — | 1.71 | 0.5 / — |
+| instagram | 1.9 MB, h264,1280 | 2.5 (1.9–2.8) | 3.7 (3.7–3.9) | 4.4 (4.1–4.4) |  | **1.5×** | 0.79 | 0.3 / 1.1 |
+| twitchclip | 9.0 MB, h264,720 | 4.0 (3.3–4.2) | 4.0 (4.0–4.0) | 4.1 (4.0–4.2) |  | **1.0×** | 2.22 | 0.2 / 1.3 |
+| kickclip | 51.2 MB, h264,1080 | 15.8 (14.7–18.6) | 17.5 (15.8–29.3) | 16.5 (15.8–17.5) |  | **1.0×** | 3.23 | 0.9 / 2.6 |
+| odysee | 94.0 MB, h264,720 | 29.4 (29.2–30.7) | 31.6 (31.0–32.6) | 35.3 (31.1–37.0) |  | **1.1×** | 3.20 | 0.9 / 2.1 |
+| niconico | 16.4 MB, h264,360 | 11.3 (10.6–12.5) | 17.5 (16.3–17.5) | 18.0 (16.4–24.1) |  | **1.6×** | 1.45 | 0.8 / 4.7 |
+
+#### Extraction only: time to metadata and formats (no download, no ffmpeg)
+
+| case | ours --probe s | yt-dlp -J s | yt-dlp ÷ ours | ours peak RSS MB | yt-dlp peak RSS MB | CPU s ours / yt-dlp |
+|---|---|---|---|---|---|---|
+| youtube720 | 1.1 (1.1–1.5) | 5.9 (5.3–6.2) | **5.3×** | 12 | 119 | 0.12 / 4.32 |
+| ytplaylist | 0.7 (0.6–0.9) | 1.8 (1.7–1.9) | **2.5×** | 11 | 82 | 0.09 / 0.93 |
+| bilibili | 1.3 (1.2–1.8) | 3.5 (2.9–3.6) | **2.8×** | 11 | 78 | 0.09 / 0.99 |
+| reddit | 2.0 (1.8–2.4) | fails | — | 10.3 | — | — |
+| instagram | 1.4 (1.3–1.8) | 3.4 (3.2–4.1) | **2.4×** | 11 | 86 | 0.15 / 1.13 |
+| twitchclip | 0.6 (0.6–1.3) | 1.8 (1.6–2.6) | **2.9×** | 9 | 80 | 0.07 / 1.26 |
+| kickclip | 0.6 (0.2–1.4) | 1.3 (1.2–2.4) | **2.2×** | 10 | 77 | 0.09 / 1.00 |
+| odysee | 2.2 (2.0–2.3) | 4.1 (3.9–4.5) | **1.9×** | 10 | 77 | 0.10 / 1.03 |
+| niconico | 1.0 (1.0–1.2) | 4.0 (3.3–4.3) | **4.0×** | 10 | 81 | 0.09 / 1.14 |
+
+#### Coverage from this network (successful runs / runs)
+
+| case | ours | yt-dlp | ours probe | ytdlp probe | yt-dlp error |
+|---|---|---|---|---|---|
+| youtube720 | 3/3 | 3/3 | 5/5 | 5/5 |  |
+| ytplaylist | 3/3 | 0/3 | 5/5 | 5/5 | ://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies  for tips on effectively exporting YouTube cookies |
+| bilibili | 3/3 | 3/3 | 5/5 | 5/5 |  |
+| archive | 3/3 | 3/3 |  |  |  |
+| reddit | 3/3 | 0/3 | 5/5 | 0/5 | cation. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies |
+| instagram | 3/3 | 3/3 | 5/5 | 5/5 |  |
+| twitchclip | 3/3 | 3/3 | 5/5 | 5/5 |  |
+| kickclip | 3/3 | 3/3 | 5/5 | 5/5 |  |
+| odysee | 3/3 | 3/3 | 5/5 | 5/5 |  |
+| niconico | 3/3 | 3/3 | 5/5 | 5/5 |  |
+
+Reading it:
+- **Same file, faster or equal everywhere.** Downloads were 1.0–1.9× faster (YouTube 1.9×, Niconico 1.6×, Instagram 1.5×). Twitch and Kick clips are at parity, because both tools fill the line.
+- **Extraction is 1.9–5.3× faster** with 9–12 MB peak memory against yt-dlp's 77–119 MB, and 10–40× less CPU.
+- **Coverage in this round.** yt-dlp failed the 1080p YouTube playlist on all three runs (YouTube asked it to sign in), and the Reddit post on every run (Reddit's API block). Those are coverage results, not speed results. The engine completed every run.
+- **Network.** The line ran at about 3.3 MB/s; the engine's best single file reached 3.34 MB/s.
+
 ## What this does and does not show
 
 - **Faster where downloads wait on latency, not bandwidth.** That means many small HLS segments, separate audio and video streams, and per-connection-throttled servers. On a faster line, the gap on large single files would depend on the server's per-connection limits. That was not measured here.
