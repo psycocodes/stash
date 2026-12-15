@@ -269,10 +269,18 @@ pub struct HlsOut {
     pub subtitles: Vec<Subtitle>,
 }
 
-/// Download an HLS stream (master or media playlist) by concatenating its segments.
+/// Download an HLS stream (master or media playlist), or one representation of a static DASH
+/// manifest (`Protocol::Dash`), by concatenating its segments.
 /// Resume restarts at the first segment not fully written, tracked in `<dest>.state`.
 pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<HlsOut, Error> {
     let page = playlist(client, &f.url, &f.headers)?;
+    if f.protocol == Protocol::Dash {
+        // The manifest is read again, so a resumed download sees its current segment URLs.
+        let rep = f.id.strip_prefix("dash-").unwrap_or(&f.id);
+        let pl = crate::dash::media_playlist(&page.body, &page.final_url, rep).map_err(Error::Failed)?;
+        let ext = fetch_all(client, pl, &f.headers, dest, cancel, progress)?;
+        return Ok(HlsOut { ext, audio: None, subtitles: vec![] });
+    }
     let subtitles = hls::subtitle_renditions(&page.body, &page.final_url)
         .into_iter()
         .map(|(lang, name, url)| Subtitle { lang, name, url, ext: "vtt".into(), auto: false })
@@ -438,6 +446,11 @@ fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: 
     if pl.live {
         return live(client, media_url, headers, dest, cancel, progress, pl, start);
     }
+    fetch_all(client, pl, headers, dest, cancel, progress)
+}
+
+/// Download a finished media playlist's segments; see `segments`.
+fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<String, Error> {
     if pl.segments.is_empty() {
         return Err(Error::Failed("HLS playlist has no segments".into()));
     }
@@ -664,8 +677,9 @@ pub fn small(client: &Http, url: &str, dest: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn is_hls(f: &Format) -> bool {
-    f.protocol == Protocol::Hls
+/// HLS and segmented DASH: downloaded segment by segment through `hls`.
+pub fn is_segmented(f: &Format) -> bool {
+    f.protocol != Protocol::Https
 }
 
 #[cfg(test)]

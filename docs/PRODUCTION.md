@@ -297,6 +297,14 @@ The user allowed at most two five-hour blocks for this request.
    - Unverified: segmented WebVTT with relative cue times (`X-TIMESTAMP-MAP`), which the merge still ignores.
    - Forced tracks sort after full ones, so the one-per-language pick gets the full track.
    - Live subtitle playlists are refused rather than saved partially. NHK live: the recording is kept and no subtitle file is written.
+4. Static DASH: done. `dash.rs` gained a small XML tree parser, with no new dependency. Templated and listed representations become `Protocol::Dash` formats, downloaded through the HLS segment workers via a built `MediaPlaylist`, so they get the byte window, buffer pool, resume and retries. Direct `.mpd` links work through the generic extractor.
+   - Verified on the public test vectors from the dash.js reference player list:
+     - Qualcomm `$Time$` SegmentTimeline: 720p plus AAC, 654 s.
+     - Akamai bbb `$Number$`: 2160p plus AAC, 635 s.
+     - axprod single files: 1080p plus AAC, 734 s.
+     - nomor two-period manifest: refused.
+   - Refused: live (`type="dynamic"`) manifests, multi-period manifests, and all-DRM manifests. Protected representations are skipped.
+   - Not done: video and audio download one after the other, not in parallel; segmented DASH subtitles are not saved.
 5. Live HLS with a separate audio track: done in `7d56d01`. Video and audio share one start sequence, and `alongside()` keeps a stopped live pair.
    - NHK live, 45 s: both tracks were fetched at sequences 1465842–1465850. The output is H.264 720p plus AAC, 54.054 s and 54.059 s.
    - Known limit: pausing and resuming such a pair can drift by the difference in where each track stopped.

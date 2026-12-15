@@ -59,7 +59,7 @@ fn vrank(f: &Format) -> u8 {
 }
 
 fn mergeable(v: &Format, a: &Format, caps: &Caps) -> bool {
-    if v.protocol == Protocol::Hls || a.protocol == Protocol::Hls {
+    if v.protocol != Protocol::Https || a.protocol != Protocol::Https {
         return caps.ffmpeg || caps.media_muxer;
     }
     let (vf, af) = (family(v.vcodec.as_deref().unwrap_or("")), family(a.acodec.as_deref().unwrap_or("")));

@@ -48,6 +48,9 @@ impl Options {
 pub enum Protocol {
     Https,
     Hls,
+    /// One representation of a static DASH manifest built from segments; `url` is the manifest and the
+    /// format id is `dash-<Representation id>`.
+    Dash,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

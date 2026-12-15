@@ -324,7 +324,7 @@ impl Engine {
         let mut last = Instant::now();
         // A separate (non-HLS) audio stream downloads alongside the video; its bytes count in progress.
         let side_audio = match (&plan.video, &plan.audio) {
-            (Some(v), Some(a)) if !download::is_hls(v) && !download::is_hls(a) => Some(a),
+            (Some(v), Some(a)) if !download::is_segmented(v) && !download::is_segmented(a) => Some(a),
             _ => None,
         };
         let audio_done = std::sync::atomic::AtomicU64::new(0);
@@ -353,7 +353,7 @@ impl Engine {
                 last = Instant::now();
                 let mut st = self.store.lock().unwrap();
                 if let Some(j) = st.get(id) {
-                    if download::is_hls(f) {
+                    if download::is_segmented(f) {
                         j.progress = t.map(|t| done as f32 / t.max(1) as f32);
                         if t.is_none() {
                             j.bytes = done; // a live recording counts bytes
@@ -367,7 +367,7 @@ impl Engine {
                 drop(st);
                 self.save_progress();
             };
-            if download::is_hls(f) {
+            if download::is_segmented(f) {
                 let out = download::hls(&self.http, f, options.max_height, &dest, cancel, &mut progress)?;
                 // A paused live recording stays where it is, so that resuming appends to it.
                 if cancel.load(Ordering::Relaxed) && self.update(id, |j| j.state) == Some(State::Paused) {

@@ -171,6 +171,12 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
         f.ext = "mp4".into();
         return Ok(Extracted::Media(simple_media(url, &final_url, None, vec![f], None)));
     }
+    if ct.contains("dash+xml") || path_ext.as_deref() == Some("mpd") {
+        let mut buf = Vec::new();
+        s.reader.by_ref().take(HTML_LIMIT).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        let formats = crate::dash::formats(&String::from_utf8_lossy(&buf), &final_url)?;
+        return Ok(Extracted::Media(simple_media(url, &final_url, None, formats, None)));
+    }
     let xml = ct.contains("xml") || ct.contains("rss") || matches!(path_ext.as_deref(), Some("rss" | "xml" | "xspf" | "atom"));
     if xml && !ct.contains("xhtml") {
         let mut buf = Vec::new();
