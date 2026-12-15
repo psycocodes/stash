@@ -3,6 +3,7 @@
 pub mod acfun;
 pub mod applepodcasts;
 pub mod archiveorg;
+pub mod ard;
 pub mod bandcamp;
 pub mod bilibili;
 pub mod bitchute;
@@ -27,6 +28,7 @@ pub mod mixcloud;
 pub mod naver;
 pub mod niconico;
 pub mod ninegag;
+pub mod nrk;
 pub mod odysee;
 pub mod okru;
 pub mod peertube;
@@ -36,6 +38,7 @@ pub mod reddit;
 pub mod rutube;
 pub mod snapchat;
 pub mod soundcloud;
+pub mod svt;
 pub mod ted;
 pub mod telegram;
 pub mod tiktok;
@@ -47,6 +50,7 @@ pub mod vidyard;
 pub mod vimeo;
 pub mod wistia;
 pub mod youtube;
+pub mod zdf;
 
 use crate::http::Http;
 use crate::model::{Extracted, Format, Options, Protocol};
@@ -110,6 +114,10 @@ const SITES_BY_HOST: &[Site] = &[
     site!(chzzk),
     site!(acfun),
     site!(vidio),
+    site!(ard),
+    site!(zdf),
+    site!(svt),
+    site!(nrk),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -248,6 +256,10 @@ pub const SITES: &[(&str, &str)] = &[
     ("Chzzk", "Past broadcasts (chzzk.naver.com/video/<no>), HLS. Clips and live streams are not supported."),
     ("AcFun", "Videos (acfun.cn/v/ac<id>, multi-part with _<n>): HLS renditions."),
     ("Vidio", "Free videos (HLS). Premium videos fail."),
+    ("ARD Mediathek", "Videos (HLS, subtitles). Items restricted to Germany fail with that reason."),
+    ("ZDF", "Videos on zdf.de and zdfheute.de (HLS). Some items only play in Germany."),
+    ("SVT Play", "Videos and clips (HLS). Items restricted to Sweden fail with that reason."),
+    ("NRK", "Programmes on tv.nrk.no and clips on nrk.no (HLS). Items restricted to Norway fail."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
