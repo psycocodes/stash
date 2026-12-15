@@ -202,16 +202,14 @@ impl Engine {
             Err(DlError::Canceled) => {
                 // State was set by control(); clean up a cancelled job's files. A job interrupted by
                 // `stop_all` is still Running: queue it again so the next start resumes it.
-                match self.update(id, |j| {
+                let state = self.update(id, |j| {
                     if j.state == State::Running {
                         j.state = State::Queued;
                     }
                     j.state
-                }) {
-                    Some(State::Canceled) => {
-                        let _ = std::fs::remove_dir_all(self.work_dir(id));
-                    }
-                    _ => {}
+                });
+                if state == Some(State::Canceled) {
+                    let _ = std::fs::remove_dir_all(self.work_dir(id));
                 }
             }
             Err(DlError::Failed(e)) => {

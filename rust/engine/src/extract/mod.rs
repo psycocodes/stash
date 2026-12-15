@@ -8,6 +8,7 @@ pub mod bandcamp;
 pub mod bilibili;
 pub mod bitchute;
 pub mod bluesky;
+pub mod brightcove;
 pub mod chzzk;
 pub mod coub;
 pub mod dailymotion;
@@ -38,6 +39,8 @@ pub mod reddit;
 pub mod rutube;
 pub mod snapchat;
 pub mod soundcloud;
+pub mod spreaker;
+pub mod streamable;
 pub mod svt;
 pub mod ted;
 pub mod telegram;
@@ -96,6 +99,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(mixcloud),
     site!(applepodcasts),
     site!(podbean),
+    site!(spreaker),
     site!(bitchute),
     site!(okru),
     site!(rutube),
@@ -109,6 +113,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(ninegag),
     site!(coub),
     site!(flickr),
+    site!(streamable),
     site!(loom),
     site!(naver),
     site!(chzzk),
@@ -118,6 +123,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(zdf),
     site!(svt),
     site!(nrk),
+    site!(brightcove),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -239,11 +245,13 @@ pub const SITES: &[(&str, &str)] = &[
     ("Mixcloud", "Shows (mixcloud.com/<user>/<show>/): the progressive M4A, HLS as fallback. Exclusive (Select) and region-restricted shows fail."),
     ("Apple Podcasts", "Episode links (?i=<id>): the published MP3/M4A enclosure. Show-only links are not expanded."),
     ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
+    ("Spreaker", "Podcast episodes and shows (spreaker.com/episode/...--<id>, podcast/...--<id>): MP3 audio and show playlists."),
     ("BitChute", "Videos (bitchute.com/video/<id>/): the MP4 or HLS stream. Channels and playlists are not supported."),
     ("OK.ru", "Videos (ok.ru/video/<id>): progressive MP4 renditions and HLS. Live streams and external players fail."),
     ("Rutube", "Videos via the public API (HLS). Unverified: Rutube's stream host was unreachable from the test network on 2026-12-15."),
     ("Mastodon", "Public posts with video on any instance (https://<instance>/@user/<id>): the original file."),
     ("Wistia / JW Player / Vidyard", "Hosted-player links, and the same players embedded in other sites' pages (found by the generic extractor)."),
+    ("Brightcove", "Player links (players.brightcove.net/<account>/<player>_<embed>/index.html?videoId=<id>): HLS or MP4 with captions, no sign-in. DRM and DASH-only videos fail. Embeds on other sites are not handed off yet. Verified live on a public video (HLS, DASH only) on 2026-12-15; the MP4 path is unverified."),
     ("Snapchat", "Spotlight videos: the MP4 from the page's metadata. Public stories are not supported."),
     ("LinkedIn", "Public posts with video (/posts/..., /feed/update/urn:li:activity:...): progressive MP4 renditions and captions."),
     ("Tumblr", "Posts with Tumblr-hosted video; posts embedding another site's video name that site."),
@@ -251,6 +259,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("9GAG", "Video posts: the MP4 rendition."),
     ("Coub", "Coubs: the video loop and its separate audio, merged."),
     ("Flickr", "Videos. Unverified: Flickr's API answered 502 on 2026-12-15."),
+    ("Streamable", "Videos (MP4) via the public API. Unverified: streamable.com was unreachable from the test network on 2026-12-15."),
     ("Loom", "Shared videos (HLS with signed URLs)."),
     ("Naver TV", "Videos and clips (tv.naver.com/v/..., /h/...) via Naver's clip viewer: MP4 and HLS."),
     ("Chzzk", "Past broadcasts (chzzk.naver.com/video/<no>), HLS. Clips and live streams are not supported."),
