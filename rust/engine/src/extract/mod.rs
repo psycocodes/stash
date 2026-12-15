@@ -24,6 +24,7 @@ pub mod jamendo;
 pub mod googledrive;
 pub mod imgur;
 pub mod instagram;
+pub mod jiosaavn;
 pub mod jwplayer;
 pub mod kaltura;
 pub mod kick;
@@ -41,12 +42,14 @@ pub mod odysee;
 pub mod okru;
 pub mod onedrive;
 pub mod peertube;
+pub mod picarto;
 pub mod pinterest;
 pub mod pixeldrain;
 pub mod podbean;
 pub mod reddit;
 pub mod rumble;
 pub mod rutube;
+pub mod sharechat;
 pub mod snapchat;
 pub mod soundcloud;
 pub mod spreaker;
@@ -102,6 +105,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(soundcloud),
     site!(odysee),
     site!(kick),
+    site!(picarto),
     site!(niconico),
     site!(bilibili),
     site!(bilibililive),
@@ -152,6 +156,8 @@ const SITES_BY_HOST: &[Site] = &[
     site!(brightcove),
     site!(kaltura),
     site!(onedrive),
+    site!(jiosaavn),
+    site!(sharechat),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -260,6 +266,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("TikTok", "Videos via the page's rehydration data. Unverified: tiktok.com was unreachable from the test network on 2026-12-15."),
     ("Twitch", "Clips, past broadcasts (VODs) and live channels (recorded until the stream ends or Ctrl-C; Twitch's inserted ads are skipped). Subscriber-only VODs fail."),
     ("Kick", "Clips, past broadcasts and live channels (recorded until the stream ends or Ctrl-C). Subscriber-only videos fail."),
+    ("Picarto", "Live channels (picarto.tv/<channel>, recorded until the stream ends or Ctrl-C) and VODs (picarto.tv/<channel>/videos/<id>, /<channel>/profile/videos/<id>, /videopopout/<id>): HLS. Offline, 18+ (adult) and private/password-protected channels and VODs fail. Checked on 2026-12-15: a live 1080p60 channel recorded for 40 s, and a VOD's segments downloaded (25 s sample); the private-channel answer is unverified."),
     ("Pinterest", "Video, story and image pins; embedded videos are handed to their own site."),
     ("TED", "Talks (HLS and progressive H.264); YouTube-hosted talks go through YouTube."),
     ("Bilibili", "Videos (BV/av ids) up to 1080p without sign-in, multi-part videos as playlists. Paid and member-only videos fail."),
@@ -275,6 +282,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Giphy", "GIFs and clips (giphy.com/gifs/..., /clips/..., media*.giphy.com, i.giphy.com): MP4 renditions (audio-enabled MP4s for clips) and original GIF."),
     ("Tenor", "GIF pages (tenor.com/view/..., /<lang>/view/...) and direct media links: MP4 renditions and the GIF file."),
     ("SoundCloud", "Tracks, sets and artist pages: the public stream (MP3 or AAC). Go+-only tracks (30 s previews) and DRM streams fail."),
+    ("JioSaavn", "Songs (jiosaavn.com/song/<slug>/<id>, saavn.com/s/song/…): the 320 kbps M4A when the song offers it, else 128 kbps. Albums (/album/…) and playlists (/featured/…, /s/playlist/…) expand to their songs. Verified live on 2026-12-15: one song downloaded at 320 kbps, one album, and the first 50-song page of one playlist. Unverified: playlists longer than one page, and the error for JioSaavn Pro or region-locked songs, which is a generic message. Artist pages and shows are not supported."),
     ("PeerTube", "Videos on any PeerTube instance (/videos/watch/..., /w/...), with captions."),
     ("Dropbox", "Shared files (/s/..., /scl/fi/...): the original file. Shared folders and password-protected links fail."),
     ("Google Drive", "Files shared with anyone who has the link: the original file. Folders and Google Docs fail; the large-file warning page is handled but unverified."),
@@ -296,6 +304,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Brightcove", "Player links (players.brightcove.net/<account>/<player>_<embed>/index.html?videoId=<id>): HLS or MP4 with captions, no sign-in. DRM and DASH-only videos fail. Embeds in other sites' pages are found by the generic extractor. Verified live on a public video (HLS) on 2026-12-15; the MP4 path is unverified."),
     ("Kaltura", "Player and embed links on kaltura.com and cdnapisec.kaltura.com, and kaltura:<partner>:<entry>: ready MP4 flavors (HLS when none is ready) and captions. Private, DRM and playlist entries fail. Verified on one public university embed only."),
     ("OneDrive / SharePoint", "Public share links: 1drv.ms and onedrive.live.com files and folders (a folder's first page of files), and tenant.sharepoint.com/:v:/… file links. Sign-in links fail. Business links verified live on one public video; personal links unverified (no working public link found on 2026-12-15)."),
+    ("ShareChat / Moj", "Videos on sharechat.com/video/<id> and mojapp.in/@<user>/video/<id>: the MP4 the page plays (schema.org metadata), with uploader and duration. Downloaded on 2026-12-15: one ShareChat and one Moj video; sharechat.com/post/ video posts and HLS are unverified or not offered. Image posts fail with a no-video error. Profile, tag and story links are not supported."),
     ("Snapchat", "Spotlight videos: the MP4 from the page's metadata. Public stories are not supported."),
     ("LinkedIn", "Public posts with video (/posts/..., /feed/update/urn:li:activity:...): progressive MP4 renditions and captions."),
     ("Tumblr", "Posts with Tumblr-hosted video; posts embedding another site's video name that site."),
