@@ -13,6 +13,7 @@ pub mod bilibililive;
 pub mod bitchute;
 pub mod bluesky;
 pub mod brightcove;
+pub mod cbsnews;
 pub mod chzzk;
 pub mod coub;
 pub mod dailymotion;
@@ -38,6 +39,7 @@ pub mod medaltv;
 pub mod mediafire;
 pub mod mixcloud;
 pub mod naver;
+pub mod nhk;
 pub mod niconico;
 pub mod ninegag;
 pub mod nrk;
@@ -66,6 +68,7 @@ pub mod telegram;
 pub mod tenor;
 pub mod tiktok;
 pub mod tumblr;
+pub mod twitcasting;
 pub mod twitch;
 pub mod twitter;
 pub mod vidio;
@@ -117,6 +120,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(ted),
     site!(pinterest),
     site!(twitch),
+    site!(twitcasting),
     site!(tiktok),
     site!(facebook),
     site!(instagram),
@@ -161,11 +165,13 @@ const SITES_BY_HOST: &[Site] = &[
     site!(svt),
     site!(nrk),
     site!(dw),
+    site!(nhk),
     site!(brightcove),
     site!(kaltura),
     site!(onedrive),
     site!(jiosaavn),
     site!(sharechat),
+    site!(cbsnews),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -275,6 +281,8 @@ pub const SITES: &[(&str, &str)] = &[
     ("Twitch", "Clips, past broadcasts (VODs) and live channels (recorded until the stream ends or Ctrl-C; Twitch's inserted ads are skipped). Subscriber-only VODs fail."),
     ("Kick", "Clips, past broadcasts and live channels (recorded until the stream ends or Ctrl-C). Subscriber-only videos fail."),
     ("Picarto", "Live channels (picarto.tv/<channel>, recorded until the stream ends or Ctrl-C) and VODs (picarto.tv/<channel>/videos/<id>, /<channel>/profile/videos/<id>, /videopopout/<id>): HLS. Offline, 18+ (adult) and private/password-protected channels and VODs fail. Checked on 2026-12-15: a live 1080p60 channel recorded for 40 s, and a VOD's segments downloaded (25 s sample); the private-channel answer is unverified."),
+    ("TwitCasting", "Live channels (twitcasting.tv/<user>, recorded from the live edge until the stream ends or Ctrl-C) and public recorded movies (twitcasting.tv/<user>/movie/<id>): HLS. Offline users, password-protected, login-required, member-only (group) and age-gated streams fail. Verified 2026-12-16: a 20-min public movie downloaded in full (396p H.264 + AAC, 1216 s). Live channels and the member-only and age-gated errors are unverified."),
+
     ("Radio Garden", "Stations (radio.garden/listen/<station>/<id>): the station's live stream, recorded until Ctrl-C or pause. Recorded live on 2026-12-15."),
     ("Pinterest", "Video, story and image pins; embedded videos are handed to their own site."),
     ("TED", "Talks (HLS and progressive H.264); YouTube-hosted talks go through YouTube."),
@@ -335,7 +343,11 @@ pub const SITES: &[(&str, &str)] = &[
     ("SVT Play", "Videos and clips (HLS). Items restricted to Sweden fail with that reason."),
     ("NRK", "Programmes on tv.nrk.no and clips on nrk.no (HLS). Items restricted to Norway fail."),
     ("Deutsche Welle", "Videos (dw.com/<lang>/.../video-<id>: HLS and WebVTT captions), audio/podcasts (audio-<id>: MP3), and public live TV channels (live-tv/channel-<name>: HLS). Downloaded on 2026-12-15: a 1080p video, a 28-minute podcast MP3, and 42 s of the English live channel at 1080p."),
+    ("NHK WORLD-JAPAN", "On-demand videos (shows/<id>, ondemand/video/<id>: HLS), on-demand audio (shows/audio/<id>, ondemand/audio/<id>: HLS), and live TV (live/, live_tv/: HLS). NHK World Premium (ja/live_tv/) fails inside Japan; captions inside HLS playlists are not extracted as sidecar files. Verified 2026-12-16: a 28-min episode downloaded in full (720p, the top variant, 1679 s). Live TV currently fails: it has a separate audio track. Audio episodes are unverified."),
+
     ("Steam", "Store game trailers (store.steampowered.com/app/<appid>): HLS and progressive MP4/WebM when offered. Multi-trailer apps expand as playlists; apps returning success=false (including gated apps) fail."),
+    ("CBS News", "Videos (cbsnews.com/video/<slug>/), articles with an embedded main video (cbsnews.com/news/<slug>/), and public live streams (cbsnews.com/live/): HLS and WebVTT captions when present. TV-provider, Paramount+ and DRM streams fail; geo-restricted streams fail with CBS's message. Verified 2026-12-16: a 275 s video (1080p, English captions) and 52 s of the CBS News 24/7 live stream (1080p). Articles and the geo-restricted, DRM and TV-provider errors are unverified."),
+
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
