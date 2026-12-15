@@ -227,10 +227,10 @@ The user allowed at most two five-hour blocks for this request.
     - `bfac036` MediaFire files and folders. Both downloaded exactly (233,373 bytes).
     - `9123b23` OneDrive / SharePoint share links. A public SharePoint business video downloaded exactly (10,644,750 bytes, 6.3 s, 14 MB RSS). Personal `1drv.ms` links are unverified: no working public link was found.
   - `9123b23`: the shared HTTP client now sends cookies set during a redirect chain to later hops on the same host, as browsers do. SharePoint sets its guest cookie on the first 302; without it the chain ended at the sign-in page. Local-server test. The guest cookie is stored in the job's saved headers in local state, not in Git; it is an anonymous share session, not a credential.
-  - Engine tests: 156.
+  - Engine tests: 157.
   - Still open:
     - VPN checks for TikTok, Streamable, YouTube live and Bilibili live recording. ProtonVPN needs a fresh sign-in.
     - YouTube live has answered `LOGIN_REQUIRED` from this IP since about 18:30 IST.
-    - Pausing a live job restarts the recording on resume.
+    - Pausing a live job and resuming it now continues the same file (`e7a0614`, unit test only; the time between pause and resume is a gap in the recording).
     - Live streams with a separate audio track cannot be recorded.
     - DASH is not supported.
