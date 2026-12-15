@@ -129,7 +129,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("X / Twitter", "Public posts with video, GIF or photos via the public embed endpoint. No sign-in."),
     ("Vimeo", "Partial: metadata and captions resolve, but videos served with DRM (FairPlay/Widevine) fail with an honest error. Seen on the sample tested 2026-12-15."),
     ("Dailymotion", "Not working yet: metadata resolves, but the CDN answered HTTP 403 to this engine (curl succeeds) in tests on 2026-12-15."),
-    ("Bluesky", "Public posts with video via the public API."),
+    ("Bluesky", "Public posts with video (own, next to a quote, or in the quoted post) via the public API: original upload, HLS fallback, captions."),
     ("Internet Archive", "Items at archive.org/details/...: single videos and recordings, and multi-file items as playlists. Restricted items fail."),
     ("Bandcamp", "Tracks and albums on *.bandcamp.com: the free 128 kbps MP3 stream only. Purchase-only tracks fail."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),

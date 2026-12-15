@@ -83,3 +83,30 @@ This is the durable log for the two five-hour implementation blocks. A scheduled
   - Known limits: lone UTF-16 surrogates (`&#xD800;`) stay literal; integers in the number parsers are bounded to i64.
   - Tester round 1 (live extractor checks against binary 99fac02) is still running.
   - Next: use these helpers in the engine (generic extractor, meta/JSON-LD), then DASH, then more site extractors.
+- 2026-12-15T06:00Z: helpers wired into the engine, five new extractors, and the tester's round-1 findings fixed.
+  - **Tester round 1** (binary 99fac02, Gemini 4 Hydrogen): 63 live comparisons against yt-dlp. 18 pass, 17 partial, 13 fail on our side, 15 fail for both tools.
+    - Real download and decode passed for YouTube, X and Bluesky. Dailymotion fails with HTTP 403; Vimeo fails because its HLS is encrypted.
+    - Report: `~/.cache/download-dev/reports/round-1/summary.md`.
+  - Commits:
+    - e6f4b9b: the generic extractor uses `unescape_html`/`clean_html` and reads JSON-LD.
+    - cb52c9a: Internet Archive, Bandcamp, Imgur and PeerTube extractors.
+    - 903ca0d: SoundCloud.
+    - 9f90856: round-1 fixes for YouTube (Shorts playlists, embedded playlists, escaped `&amp;`, youtubekids) and Bluesky (quoted videos, `at://` links, original upload, captions).
+  - Live CLI downloads checked with ffprobe:
+
+    | Site | Result |
+    |---|---|
+    | archive.org | Theora/Vorbis, 2086 s |
+    | Bandcamp | MP3, 261 s |
+    | Imgur | H.264 MP4 |
+    | PeerTube | H.264+AAC 360p, with captions |
+    | SoundCloud | AAC, 143 s |
+    | Bluesky quoted post | H.264 1080p, with English captions |
+
+  - Not fixed yet:
+    - X: broadcasts, long-form video, multi-video posts and captions.
+    - Vimeo: channel URLs.
+    - Dailymotion: the CDN answers 403.
+    - SoundCloud: legacy private-link tracks answer 401.
+    - YouTube: bare video IDs.
+  - **Tester round 2** started on binary 9f90856.
