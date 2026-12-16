@@ -4,7 +4,7 @@
 
 use crate::model::Options;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +115,15 @@ pub struct Store {
     seen: HashMap<u64, Job>,
     #[serde(skip)]
     seen_meta: (u64, Options),
+    /// Changes found by `commit` and not yet appended to the log.
+    #[serde(skip)]
+    pending: Vec<Entry>,
+    /// Recently removed jobs and the revision they went at, for [`Store::changes_since`].
+    #[serde(skip)]
+    gone: VecDeque<(u64, u64)>,
+    /// Oldest revision a client can still be brought up to date from with a delta.
+    #[serde(skip)]
+    floor: u64,
     #[serde(skip)]
     snapshot_bytes: u64,
     #[serde(skip)]
@@ -123,6 +132,22 @@ pub struct Store {
     #[serde(skip)]
     log_broken: bool,
 }
+
+/// What changed since a revision, as returned by [`Store::changes_since`].
+#[derive(Serialize)]
+pub struct Changes {
+    /// Pass this as `since` next time.
+    pub rev: u64,
+    /// The client cannot be brought up to date from a delta: replace its whole list with `jobs`.
+    pub full: bool,
+    pub jobs: Vec<Job>,
+    /// Jobs removed since (always empty when `full`).
+    pub removed: Vec<u64>,
+    pub prefs: Options,
+}
+
+/// Removals remembered for deltas; a client that is further behind gets a full list.
+const MAX_GONE: usize = 1024;
 
 /// One line of `jobs.log`. Every entry carries the revision it was saved at, so replaying entries a
 /// newer snapshot already contains (a crash between writing it and removing the log) changes nothing.
@@ -177,6 +202,7 @@ impl Store {
         }
         st.seen = st.jobs.iter().map(|j| (j.id, j.clone())).collect();
         st.seen_meta = (st.next_id, st.prefs.clone());
+        st.floor = st.rev; // removals before this start are not remembered
         if replayed {
             st.compact(dir).unwrap_or_else(|e| {
                 eprintln!("download-engine: {e}");
@@ -226,11 +252,12 @@ impl Store {
         Ok(true)
     }
 
-    /// Entries for everything that differs from the last save, stamped with the next revision.
-    fn commit(&mut self) -> Vec<Entry> {
+    /// Find everything that differs from the last commit and stamp it with the next revision.
+    fn commit(&mut self) {
         let rev = self.rev + 1;
         let (known, mut found) = (self.seen.len(), 0);
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.pending);
+        let queued = out.len();
         for j in &mut self.jobs {
             match self.seen.get(&j.id) {
                 Some(old) if old == j => {
@@ -249,6 +276,10 @@ impl Store {
             let gone: Vec<u64> = self.seen.keys().filter(|id| !live.contains(id)).copied().collect();
             for id in gone {
                 self.seen.remove(&id);
+                self.gone.push_back((rev, id));
+                if self.gone.len() > MAX_GONE {
+                    self.floor = self.floor.max(self.gone.pop_front().map_or(0, |g| g.0));
+                }
                 out.push(Entry::Remove { id, rev });
             }
         }
@@ -256,16 +287,31 @@ impl Store {
             self.seen_meta = (self.next_id, self.prefs.clone());
             out.push(Entry::Meta { next_id: self.next_id, prefs: self.prefs.clone(), rev });
         }
-        if !out.is_empty() {
+        if out.len() > queued {
             self.rev = rev;
         }
-        out
+        self.pending = out;
+    }
+
+    /// The jobs changed and removed after revision `since` (0 asks for everything). Picks up changes
+    /// made since the last save, so progress is as fresh as the engine's memory.
+    pub fn changes_since(&mut self, since: u64) -> Changes {
+        self.commit();
+        let full = since == 0 || since < self.floor || since > self.rev;
+        Changes {
+            rev: self.rev,
+            full,
+            jobs: self.jobs.iter().filter(|j| full || j.rev > since).cloned().collect(),
+            removed: if full { vec![] } else { self.gone.iter().filter(|g| g.0 > since).map(|g| g.1).collect() },
+            prefs: self.prefs.clone(),
+        }
     }
 
     /// Write what changed since the last save: a few appended lines, or a fresh snapshot when the
     /// log has grown large.
     pub fn save(&mut self, dir: &Path) -> Result<(), String> {
-        let entries = self.commit();
+        self.commit();
+        let entries = std::mem::take(&mut self.pending);
         if entries.is_empty() && !self.log_broken {
             return Ok(());
         }
@@ -491,6 +537,59 @@ mod tests {
         assert!(log < MIN_LOG_BYTES, "20 saves of a 100 kB job stayed bounded: {log}");
         assert!(std::fs::metadata(dir.join("jobs.json")).unwrap().len() > 100_000);
         assert_eq!(Store::load(&dir).unwrap().jobs[0].bytes, 19);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn feed(c: &Changes) -> (Vec<u64>, Vec<u64>) {
+        (c.jobs.iter().map(|j| j.id).collect(), c.removed.clone())
+    }
+
+    #[test]
+    fn change_feed_returns_only_what_changed() {
+        let mut s = Store::default();
+        for u in ["a", "b", "c"] {
+            s.add(Kind::Download, format!("https://{u}"), Options::default());
+        }
+        let all = s.changes_since(0);
+        assert!(all.full && feed(&all) == (vec![1, 2, 3], vec![]));
+        let r0 = all.rev;
+        assert!(r0 > 0 && s.changes_since(r0).jobs.is_empty() && s.changes_since(r0).rev == r0, "no change, no news, same revision");
+        s.get(2).unwrap().progress = Some(0.5); // changed in memory, never saved
+        let c = s.changes_since(r0);
+        assert!(!c.full && feed(&c) == (vec![2], vec![]) && c.rev > r0);
+        s.jobs.retain(|j| j.id != 1);
+        s.add(Kind::Download, "https://d".into(), Options::default());
+        let d = s.changes_since(c.rev);
+        assert_eq!(feed(&d), (vec![4], vec![1]));
+        assert_eq!(feed(&s.changes_since(r0)), (vec![2, 4], vec![1]), "a client further behind gets the union");
+        assert!(s.changes_since(d.rev + 5).full, "a revision from the future means another run: start over");
+    }
+
+    #[test]
+    fn change_feed_after_restart_and_with_forgotten_removals() {
+        let dir = scratch("feed");
+        let mut s = Store::load(&dir).unwrap();
+        for u in ["a", "b"] {
+            s.add(Kind::Download, format!("https://{u}"), Options::default());
+        }
+        s.save(&dir).unwrap();
+        let before = s.changes_since(0).rev;
+        let mut l = Store::load(&dir).unwrap();
+        assert_eq!(l.rev, before, "revisions continue where they stopped");
+        assert!(l.changes_since(before).jobs.is_empty(), "a client that is current stays current");
+        l.add(Kind::Download, "https://c".into(), Options::default());
+        assert!(l.changes_since(before).rev > before);
+        let (old, now) = (before - 1, l.rev);
+        assert!(l.changes_since(old).full || old == 0, "removals before the restart are unknown");
+        // Removals past the cap are forgotten; a client that missed them starts over.
+        let start = l.changes_since(0).rev;
+        for _ in 0..MAX_GONE + 2 {
+            l.add(Kind::Download, "https://x".into(), Options::default());
+            l.changes_since(0);
+            l.jobs.pop();
+            l.changes_since(0);
+        }
+        assert!(l.changes_since(start).full && l.gone.len() == MAX_GONE && now >= before);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

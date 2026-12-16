@@ -139,6 +139,11 @@ impl Engine {
         self.store.lock().unwrap().jobs.clone()
     }
 
+    /// Jobs changed and removed after store revision `since`; see [`crate::jobs::Changes`].
+    pub fn changes_since(&self, since: u64) -> crate::jobs::Changes {
+        self.store.lock().unwrap().changes_since(since)
+    }
+
     pub fn has_work(&self) -> bool {
         self.store.lock().unwrap().jobs.iter().any(|j| matches!(j.state, State::Queued | State::Running))
     }
