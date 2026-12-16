@@ -567,12 +567,20 @@ impl Drop for Removed {
 }
 
 impl Spill {
+    // Never truncate another download’s spill or follow a pre-existing symlink.
+    // shortcut: a crash leaves its spill files beside the output, as nothing reclaims `.seg` names; upgrade when the state file records spills so a resume or sweep removes them.
     fn create(dest: &Path, i: usize) -> Result<Spill, Error> {
-        let mut path = dest.as_os_str().to_owned();
-        path.push(format!(".seg{i}"));
-        let path = std::path::PathBuf::from(path);
-        let file = OpenOptions::new().create(true).read(true).write(true).truncate(true).open(&path)?;
-        Ok(Spill { file, _path: Removed(path) })
+        static N: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let mut path = dest.as_os_str().to_owned();
+            path.push(format!(".seg{i}-{}", N.fetch_add(1, Ordering::Relaxed)));
+            let path = std::path::PathBuf::from(path);
+            match OpenOptions::new().create_new(true).read(true).write(true).open(&path) {
+                Ok(file) => return Ok(Spill { file, _path: Removed(path) }),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 
     /// Copy the `n` bytes into `out` at `at` (in the kernel on Linux and Android).
@@ -959,7 +967,8 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
                 };
                 let mut seg = Seg { run: &run, i, encrypted: segs[i].key.is_some(), place: None };
                 let mut buf = Buf::default();
-                let r = match fetch_segment(client, &segs[i], headers, &keys, cancel, &mut buf, &mut seg) {
+                // Stops with the writer, which turns an outside cancel into `stop`; a writer error stops it too.
+                let r = match fetch_segment(client, &segs[i], headers, &keys, &run.stop, &mut buf, &mut seg) {
                     Ok(()) => Ok(seg.done(buf)),
                     Err(e) => {
                         run.mem.give_back(&run.lane, buf.blocks);
@@ -979,6 +988,10 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
             let (i, data) = {
                 let mut q = run.queue.lock().unwrap();
                 loop {
+                    // Checked before queued data is taken: with segments always ready, no wait would come first.
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(Error::Canceled);
+                    }
                     if q.write >= count {
                         return Ok(());
                     }
@@ -986,10 +999,7 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
                     if let Some(d) = q.done.remove(&i) {
                         break (i, d);
                     }
-                    q = ready.wait_timeout(q, Duration::from_millis(500)).unwrap().0;
-                    if cancel.load(Ordering::Relaxed) {
-                        return Err(Error::Canceled);
-                    }
+                    q = ready.wait_timeout(q, Duration::from_millis(100)).unwrap().0;
                 }
             };
             let len = run.queue.lock().unwrap().len;
@@ -1017,8 +1027,13 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
             run.mem.wake(); // the new next-to-write segment may be waiting for memory
             progress(i as u64 + 1, Some(count as u64));
         })();
-        run.stop.store(true, Ordering::Relaxed);
+        // Set under the queue lock: a worker checks `stop` under it before waiting on `room`, so it can't miss this wakeup.
+        {
+            let _q = run.queue.lock().unwrap();
+            run.stop.store(true, Ordering::Relaxed);
+        }
         room.notify_all();
+        run.mem.wake(); // workers waiting for segment memory
         r
     });
     // Also drops what a failed retry or an unfinished segment left past the end.
@@ -1594,6 +1609,29 @@ mod tests {
         cancel.store(true, Ordering::Relaxed);
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(20)).expect("stalled"), Err("Canceled".to_string()));
         assert_eq!(spills(&dir), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writer_error_with_a_full_window_stops_workers_and_leaves_other_spill_files_alone() {
+        // Unknown lengths force spills while the first segment holds the window open.
+        let mut segs = vec![("head", vec![0u8; 100_000], true, 1000)];
+        segs.extend(vec![("other", vec![1u8; 5000], false, 0); super::HLS_WINDOW]);
+        let dir = folder("state-error");
+        let dest = dir.join("v.ts");
+        std::fs::write(dir.join("v.ts.seg1"), "keep").unwrap(); // not ours: another download's spill file
+        std::fs::create_dir(super::beside(&dest, "state")).unwrap(); // the state file can't be written
+        let rx = download(serve_hls(segs, ""), dest.clone(), Arc::default());
+        let t = std::time::Instant::now();
+        while spills(&dir).len() < super::HLS_WINDOW && t.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(std::fs::read(dir.join("v.ts.seg1")).ok().as_deref(), Some(&b"keep"[..]), "another download's spill file was truncated or removed");
+        assert_eq!(spills(&dir).len(), super::HLS_WINDOW, "read-ahead window filled");
+        let r = rx.recv_timeout(std::time::Duration::from_secs(30)).expect("stalled");
+        assert!(matches!(&r, Err(e) if e.contains("file error")), "the state file error fails the download: {r:?}");
+        assert_eq!(spills(&dir), vec!["v.ts.seg1".to_string()], "our spill files are removed, the other one is not");
+        assert_eq!(std::fs::read(dir.join("v.ts.seg1")).unwrap(), b"keep");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
