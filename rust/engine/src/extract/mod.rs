@@ -39,6 +39,7 @@ pub mod mastodon;
 pub mod medaltv;
 pub mod mediafire;
 pub mod mixcloud;
+pub mod mux;
 pub mod naver;
 pub mod nhk;
 pub mod niconico;
@@ -127,6 +128,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(instagram),
     site!(reddit),
     site!(dropbox),
+    site!(mux),
     site!(cloudflarestream),
     site!(googledrive),
     site!(pixeldrain),
@@ -322,6 +324,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Rumble", "Videos (rumble.com/v<id>-<slug>.html and /embed/v<id>/): MP4 renditions when offered, otherwise the HLS master, which also carries live streams. Unverified: not yet built or downloaded on a device."),
     ("Mastodon", "Public posts with video on any instance (https://<instance>/@user/<id>): the original file."),
     ("Wistia / JW Player / Vidyard", "Hosted-player links, and the same players embedded in other sites' pages (found by the generic extractor)."),
+    ("Mux", "Videos (stream.new/v/<id>, player.mux.com/<id>): the public HLS stream, with the playback id as title; a signed playback token in the link is passed on (unverified). iframes and <mux-player>/<mux-video> elements in other sites' pages are found by the generic extractor. Downloaded on 2026-12-16: one 20 s 1080p H.264+AAC video from stream.new; a third-party <mux-player> page was probed, not downloaded."),
     ("Cloudflare Stream", "Videos (watch|iframe|customer-*.cloudflarestream.com/<id>, the embed player script URL with ?video=<id>, videodelivery.net): the public HLS manifest, with the video id as title. Private and signed-URL-only videos fail. Embeds in other sites' pages are found by the generic extractor. Downloaded on 2026-12-16: one 11 s 1080p H.264 video (it has no audio track), and the same player found in a third-party page (probe only)."),
     ("Brightcove", "Player links (players.brightcove.net/<account>/<player>_<embed>/index.html?videoId=<id>): HLS or MP4 with captions, no sign-in. DRM and DASH-only videos fail. Embeds in other sites' pages are found by the generic extractor. Verified live on a public video (HLS) on 2026-12-15; the MP4 path is unverified."),
     ("Kaltura", "Player and embed links on kaltura.com and cdnapisec.kaltura.com, and kaltura:<partner>:<entry>: ready MP4 flavors (HLS when none is ready) and captions. Private, DRM and playlist entries fail. Verified on one public university embed only."),
