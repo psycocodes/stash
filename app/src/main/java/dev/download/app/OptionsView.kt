@@ -1,51 +1,50 @@
 package dev.download.app
 
 import android.content.Context
+import android.view.View
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.TextView
 import org.json.JSONObject
 
-/** Compact download options; every change is reported as an engine `Options` JSON object. */
-class OptionsView(ctx: Context, initial: JSONObject, private val onChange: (JSONObject) -> Unit) : LinearLayout(ctx) {
+/** Compact controls for the download options saved in the engine. */
+internal class OptionsView(
+    ctx: Context,
+    initial: JSONObject,
+    menus: StashMenus,
+    private val onChange: (JSONObject) -> Unit,
+) : LinearLayout(ctx) {
     private val opts = JSONObject(initial.toString())
     private val heights = listOf(0, 2160, 1440, 1080, 720, 480, 360)
-
-    private val video = Ui.chip(ctx, "Video") { setMode("video") }
-    private val audio = Ui.chip(ctx, "Audio only") { setMode("audio") }
-    private val quality = Ui.chip(ctx, "") { pickQuality(it) }
-    private val subs = Ui.chip(ctx, "Subtitles") { opts.put("subtitles", !it.isSelected); changed() }
+    private val strip = StashStrip(ctx, menus)
     private val compat = Ui.chip(ctx, "MP4 compatible") { opts.put("compat", !it.isSelected); changed() }
-    val playlist: TextView = Ui.chip(ctx, "Whole playlist") {
-        if (it.isSelected) opts.put("playlist", JSONObject.NULL) else opts.put("playlist", true)
+    private val playlist: TextView = Ui.chip(ctx, "Whole playlist") {
+        opts.put("playlist", if (it.isSelected) JSONObject.NULL else true)
         changed()
     }
 
     init {
         orientation = VERTICAL
-        addView(Ui.row(ctx, video, audio, quality))
-        addView(Ui.row(ctx, subs, compat, playlist), LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(ctx, 8) })
-        playlist.visibility = GONE
+        addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(ctx, 60)))
+        addView(LinearLayout(ctx).apply {
+            val gap = Ui.dp(ctx, 6)
+            addView(compat, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(playlist, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = gap })
+            listOf(compat, playlist).forEach { it.maxLines = 2 }
+        }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.dp(ctx, 8) })
+        showPlaylist(false)
         render()
     }
 
     fun options(): JSONObject = JSONObject(opts.toString())
 
-    private fun setMode(m: String) {
-        opts.put("mode", m)
-        changed()
-    }
-
-    private fun pickQuality(anchor: TextView) {
-        val menu = PopupMenu(context, anchor)
-        heights.forEachIndexed { i, h -> menu.menu.add(0, i, i, if (h == 0) "Best available" else "Up to ${h}p") }
-        menu.setOnMenuItemClickListener { item ->
-            val h = heights[item.itemId]
-            opts.put("max_height", if (h == 0) JSONObject.NULL else h)
-            changed()
-            true
+    fun showPlaylist(show: Boolean) {
+        val visibility = if (show) View.VISIBLE else View.GONE
+        if (playlist.visibility == visibility) return
+        playlist.visibility = visibility
+        compat.layoutParams = (compat.layoutParams as LayoutParams).apply {
+            width = if (show) 0 else LayoutParams.WRAP_CONTENT
+            weight = if (show) 1f else 0f
         }
-        menu.show()
     }
 
     private fun changed() {
@@ -54,19 +53,29 @@ class OptionsView(ctx: Context, initial: JSONObject, private val onChange: (JSON
     }
 
     private fun render() {
-        val isAudio = opts.optString("mode") == "audio"
-        video.isSelected = !isAudio
-        audio.isSelected = isAudio
-        val h = if (opts.isNull("max_height")) 0 else opts.optInt("max_height")
-        quality.text = if (h == 0) "Best quality" else "≤ ${h}p"
-        quality.isSelected = h != 0
-        quality.isEnabled = !isAudio
-        quality.alpha = if (isAudio) 0.4f else 1f
-        subs.isSelected = opts.optBoolean("subtitles", true)
-        subs.isEnabled = !isAudio
-        subs.alpha = if (isAudio) 0.4f else 1f
+        val audio = opts.optString("mode") == "audio"
+        val height = opts.optInt("max_height")
+        val subtitles = opts.optBoolean("subtitles", true)
+        fun choice(label: String, selected: Boolean, action: () -> Unit) =
+            StashChoice(label, null, selected) { action(); changed() }
+
+        strip.setSettings(listOf(
+            StashSetting("Format", if (audio) "Audio" else "Video", listOf(
+                choice("Video", !audio) { opts.put("mode", "video") },
+                choice("Audio only", audio) { opts.put("mode", "audio") },
+            )),
+            StashSetting("Quality", if (height == 0) "Best" else "≤ ${height}p", if (audio) emptyList() else heights.map { h ->
+                choice(if (h == 0) "Best available" else "Up to ${h}p", h == height) {
+                    opts.put("max_height", if (h == 0) JSONObject.NULL else h)
+                }
+            }),
+            StashSetting("Subtitles", if (subtitles) "On" else "Off", if (audio) emptyList() else listOf(
+                choice("On", subtitles) { opts.put("subtitles", true) },
+                choice("Off", !subtitles) { opts.put("subtitles", false) },
+            )),
+        ))
         compat.isSelected = opts.optBoolean("compat")
-        playlist.isSelected = !opts.isNull("playlist") && opts.optBoolean("playlist")
-        listOf(video, audio, quality, subs, compat, playlist).forEach { Ui.refreshChip(it) }
+        playlist.isSelected = opts.optBoolean("playlist")
+        listOf(compat, playlist).forEach(Ui::refreshChip)
     }
 }

@@ -33,7 +33,6 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:label="@string/share_label"
-            android:taskAffinity=""
             android:theme="@style/AppTheme.Sheet">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

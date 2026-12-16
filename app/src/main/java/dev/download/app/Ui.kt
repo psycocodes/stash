@@ -8,17 +8,43 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.transition.ChangeBounds
+import android.transition.ChangeClipBounds
+import android.transition.ChangeTransform
+import android.transition.TransitionSet
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.animation.PathInterpolator
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.TextView
 
 /** Shared view vocabulary: one type scale, one shape language, one set of colour roles. */
 object Ui {
     fun dp(ctx: Context, v: Number): Int = (v.toFloat() * ctx.resources.displayMetrics.density + 0.5f).toInt()
+    fun sp(ctx: Context, v: Number): Float = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v.toFloat(), ctx.resources.displayMetrics)
     fun color(ctx: Context, id: Int): Int = ctx.getColor(id)
+
+    private val fonts = mutableMapOf<Pair<Boolean, Int>, Typeface>()
+
+    @Synchronized
+    fun font(ctx: Context, weight: Int = 400, mono: Boolean = false): Typeface =
+        fonts.getOrPut(mono to weight) {
+            Typeface.Builder(ctx.assets, if (mono) "fonts/GeistMono.ttf" else "fonts/Geist.ttf")
+                .setFontVariationSettings("'wght' $weight")
+                .setWeight(weight)
+                .build() ?: Typeface.create(if (mono) Typeface.MONOSPACE else Typeface.DEFAULT, weight, false)
+        }
+
+    fun cardTransition() = TransitionSet().apply {
+        addTransition(ChangeBounds())
+        addTransition(ChangeClipBounds())
+        addTransition(ChangeTransform())
+        duration = 340
+        interpolator = PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
+    }
 
     fun rounded(ctx: Context, fill: Int, radiusDp: Int, stroke: Int? = null): GradientDrawable = GradientDrawable().apply {
         setColor(fill)
@@ -28,7 +54,7 @@ object Ui {
 
     fun ripple(ctx: Context, content: GradientDrawable?, radiusDp: Int): RippleDrawable {
         val mask = rounded(ctx, 0xFFFFFFFF.toInt(), radiusDp)
-        val tint = (color(ctx, R.color.text) and 0x00FFFFFF) or 0x1F000000
+        val tint = if (content?.color?.defaultColor == color(ctx, R.color.accent)) 0x1F000000 else 0x1FFFFFFF
         return RippleDrawable(ColorStateList.valueOf(tint), content, mask)
     }
 
@@ -36,15 +62,19 @@ object Ui {
     fun text(ctx: Context, role: String, s: CharSequence = ""): TextView = TextView(ctx).apply {
         text = s
         val (size, weight, colorId) = when (role) {
-            "title" -> Triple(22f, Typeface.create(Typeface.DEFAULT, 500, false), R.color.text)
-            "heading" -> Triple(14f, Typeface.create(Typeface.DEFAULT, 500, false), R.color.text_2)
-            "label" -> Triple(15f, Typeface.create(Typeface.DEFAULT, 500, false), R.color.text)
-            "meta" -> Triple(13f, Typeface.DEFAULT, R.color.text_2)
-            else -> Triple(16f, Typeface.DEFAULT, R.color.text)
+            "title" -> Triple(30f, font(ctx, 600), R.color.text)
+            "heading" -> Triple(18f, font(ctx, 600), R.color.text)
+            "label" -> Triple(15f, font(ctx, 500), R.color.text)
+            "meta" -> Triple(13f, font(ctx), R.color.muted)
+            "mono" -> Triple(11f, font(ctx, 500, mono = true), R.color.muted)
+            else -> Triple(15f, font(ctx), R.color.text)
         }
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+        includeFontPadding = false
         typeface = weight
         setTextColor(color(ctx, colorId))
+        if (role == "mono") letterSpacing = 0.06f
+        if (role == "title" || role == "heading") letterSpacing = -0.02f
     }
 
     /** Filled pill: the one primary action on a screen. */
@@ -52,8 +82,9 @@ object Ui {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         setTextColor(color(ctx, R.color.on_accent))
         gravity = Gravity.CENTER
-        minHeight = dp(ctx, 52)
-        background = ripple(ctx, rounded(ctx, color(ctx, R.color.accent), 26), 26)
+        minHeight = dp(ctx, 54)
+        typeface = font(ctx, 600)
+        background = ripple(ctx, rounded(ctx, color(ctx, R.color.accent), 27), 27)
         isClickable = true
         isFocusable = true
     }
@@ -68,6 +99,17 @@ object Ui {
         background = ripple(ctx, null, 24)
         isClickable = true
         isFocusable = true
+    }
+
+    fun backButton(ctx: Context, label: String, action: () -> Unit): ImageView = ImageView(ctx).apply {
+        contentDescription = label
+        setImageResource(R.drawable.ic_back)
+        scaleType = ImageView.ScaleType.CENTER
+        minimumWidth = dp(ctx, 48)
+        minimumHeight = dp(ctx, 48)
+        background = ripple(ctx, null, 24)
+        isFocusable = true
+        setOnClickListener { action() }
     }
 
     /** Toggle chip; selection shown by fill and accent text. */
