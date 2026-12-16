@@ -7,6 +7,7 @@ pub mod amp;
 pub mod applepodcasts;
 pub mod archiveorg;
 pub mod ard;
+pub mod art19;
 pub mod audioboom;
 pub mod audius;
 pub mod arte;
@@ -159,6 +160,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(audioboom),
     site!(simplecast),
     site!(acast),
+    site!(art19),
     site!(hearthis),
     site!(vocaroo),
     site!(bitchute),
@@ -347,6 +349,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Audioboom", "Episodes (audioboom.com/posts/<id>, /boos/<id>) and channels (/channels/<id>, /channel/<slug>, .rss as playlists): the public MP3 stream. Private and subscriber-only episodes fail. Verified live on 2026-12-15 on public episodes and channels; the locked-episode error is unverified."),
     ("Simplecast", "Podcast episodes (api.simplecast.com/episodes/<uuid>, player.simplecast.com/<uuid>, <show>.simplecast.com/episodes/<slug>) and shows (<show>.simplecast.com, /episodes, first 100 episodes as a playlist): the published MP3. Verified live on 2026-12-16: an 89-minute episode downloaded and decoded (MP3), and the player, subdomain episode and show endpoints probed."),
     ("Acast", "Podcast episodes (shows.acast.com/<show>/episodes/<episode>, www.acast.com/<show>/<episode>, embed.acast.com/<show>/<episode>, play.acast.com/s/<show>/<episode>) and shows (acast.com/<show>, shows.acast.com/<show>, play.acast.com/s/<show> as playlists): the published MP3. Premium episodes fail with an error. Verified live on 2026-12-16: a 46-minute episode downloaded and decoded (MP3), and play.acast.com and a show playlist were probed; the premium-episode error is unverified."),
+    ("Art19", "Podcast episodes (art19.com/shows/<show>/episodes/<uuid>, rss.art19.com/episodes/<uuid>.mp3): the published MP3. Subscriber-only episodes fail; shows are not supported. Verified live on 2026-12-16: an 8.8-minute episode downloaded and decoded (MP3), and the show-episode URL probed; the subscriber-only error is unverified."),
     ("hearthis.at", "Tracks (hearthis.at/<artist>/<track>/, optional share secret /<secret>/, /embed/) and sets (/<artist>/set/<slug>/, /set/<id>/): original download (WAV/MP3) preferred when public, else the MP3 stream. Private and fan-exclusive tracks fail. Verified live on 2026-12-15 on public tracks (WAV download and MP3 stream), a private track error, and a 6-track set; fan-exclusive tracks and private sets are unverified."),
     ("Vocaroo", "Voice recordings (vocaroo.com/<id>, voca.ro/<id>, vocaroo.com/embed/<id>): the MP3 audio."),
     ("Substack", "Posts with a video or podcast audio (<pub>.substack.com/p/<slug>): the HLS video or the podcast audio, with cover and duration. Paid posts fail with a paid-subscriber error. Custom domains are not matched. Downloaded on 2026-12-15: a 69-minute podcast (MP3) and a 29-minute 1080p video (HLS). Paid-post marker unverified."),
