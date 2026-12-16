@@ -1044,14 +1044,17 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
         return Err(Error::Failed("HLS playlist has no segments".into()));
     }
     let state = beside(dest, "state");
+    let segs: Vec<_> = pl.init.iter().chain(&pl.segments).collect();
+    let count = segs.len();
+    let out = OpenOptions::new().create(true).write(true).truncate(false).open(dest)?;
+    let available = out.metadata()?.len();
+    // A stale checkpoint must never extend a missing or truncated file with zeroes.
     let (first, len) = std::fs::read_to_string(&state)
         .ok()
         .and_then(|s| s.split_once(' ').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.trim().parse::<u64>().ok()?))))
+        .filter(|&(first, len)| first > 0 && first <= count && len > 0 && len <= available)
         .unwrap_or((0, 0));
-    let out = OpenOptions::new().create(true).write(true).truncate(false).open(dest)?;
     out.set_len(len)?;
-    let segs: Vec<hls::Segment> = pl.init.iter().chain(pl.segments.iter()).cloned().collect();
-    let count = segs.len();
     let mem = Memory::global();
     let run = Run {
         mem,
@@ -1065,7 +1068,7 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
     let keys = Keys::default();
     let (ready, room) = (Condvar::new(), Condvar::new());
     let result = std::thread::scope(|sc| -> Result<(), Error> {
-        for _ in 0..HLS_WORKERS.min(count - first.min(count)) {
+        for _ in 0..HLS_WORKERS.min(count - first) {
             sc.spawn(|| loop {
                 let i = {
                     let mut q = run.queue.lock().unwrap();
@@ -1081,7 +1084,7 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
                 let mut seg = Seg { run: &run, i, encrypted: segs[i].key.is_some(), place: None };
                 let mut buf = Buf::default();
                 // Stops with the writer, which turns an outside cancel into `stop`; a writer error stops it too.
-                let r = match fetch_segment(client, &segs[i], headers, &keys, &run.stop, &mut buf, &mut seg) {
+                let r = match fetch_segment(client, segs[i], headers, &keys, &run.stop, &mut buf, &mut seg) {
                     Ok(()) => Ok(seg.done(buf)),
                     Err(e) => {
                         run.mem.give_back(&run.lane, buf.blocks);
@@ -1716,6 +1719,29 @@ mod tests {
             let _ = tx.send(r.map_err(|e| format!("{e:?}")));
         });
         rx
+    }
+
+    #[test]
+    fn hls_resume_checks_the_checkpoint_against_the_file_and_playlist() {
+        let dir = folder("hls-resume");
+        let url = serve_hls(vec![("a", b"abc".to_vec(), true, 0), ("b", b"def".to_vec(), true, 0)], "");
+        for (i, (partial, state, expected)) in [
+            (None, "1 3", "abcdef"),
+            (Some("a"), "1 3", "abcdef"),
+            (Some("old"), "3 3", "abcdef"),
+            (Some("old"), "1 0", "abcdef"),
+            (Some("ABCextra"), "1 3", "ABCdef"),
+        ].into_iter().enumerate() {
+            let dest = dir.join(format!("{i}.ts"));
+            if let Some(data) = partial {
+                std::fs::write(&dest, data).unwrap();
+            }
+            std::fs::write(super::beside(&dest, "state"), state).unwrap();
+            let rx = download(url.clone(), dest.clone(), Arc::default());
+            rx.recv_timeout(std::time::Duration::from_secs(15)).expect("stalled").unwrap();
+            assert_eq!(std::fs::read(&dest).unwrap(), expected.as_bytes(), "case {i}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
