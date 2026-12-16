@@ -34,8 +34,11 @@ def spread(rs, key="wall"):
 
 
 def parity(a, b):
-    """Same video stream (codec, height) and bytes within 5%."""
+    """Same video stream (codec, height), output count when recorded, and bytes within 5%."""
     if not a or not b:
+        return False
+    # Older rounds lack file counts. A partial playlist must not enter a speed comparison.
+    if len({r.get("files") for r in a + b}) != 1 or any(r["bytes"] <= 0 for r in a + b):
         return False
     va, vb = {r["video"] for r in a}, {r["video"] for r in b}
     ba, bb = med([r["bytes"] for r in a]), med([r["bytes"] for r in b])
@@ -82,7 +85,7 @@ if nonparity:
         out.append(f"| {c} | {LABEL[t]} | {med([r['bytes'] for r in o]):.0f}, {o[0]['video']} | {med([r['bytes'] for r in y]):.0f}, {y[0]['video']} |")
 
 out.append("\n### Extraction only: time to metadata and formats (no download, no ffmpeg)\n")
-out.append("| case | ours --probe s | yt-dlp -J s | yt-dlp ÷ ours | ours peak RSS MB | yt-dlp peak RSS MB | CPU s ours / yt-dlp |")
+out.append("| case | ours --probe s | yt-dlp -J s | yt-dlp ÷ ours | ours peak RSS MiB | yt-dlp peak RSS MiB | CPU s ours / yt-dlp |")
 out.append("|---|---|---|---|---|---|---|")
 for c in cases:
     o, y = ok(c, "ours_probe"), ok(c, "ytdlp_probe")

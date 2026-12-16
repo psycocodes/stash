@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OURS = os.environ.get("OURS", os.path.join(HERE, "..", "target", "release", "download"))
 # yt-dlp is a development-only oracle here, never a runtime dependency of the app.
 YTDLP_DIR = os.environ.get("YTDLP_DIR", f"{HOME}/.cache/download-dev/yt-dlp")
-YTDLP = ["python3", "-I", "-c", f"import sys; sys.path.insert(0,{YTDLP_DIR!r}); from yt_dlp import main; main()"]
+YTDLP = ["python3", "-I", "-c", f"import sys; sys.path.insert(0,{YTDLP_DIR!r}); from yt_dlp import main; main()", "--ignore-config"]
 SCRATCH = os.environ.get("BENCH_TMP", tempfile.gettempdir())
 
 # name: (url, our extra words, yt-dlp format args)
@@ -77,7 +77,7 @@ def main():
                 if tool in ("ours", "base"):
                     cmd = ["nice", "-n", "5", OURS if tool == "ours" else os.environ["BASE"], "--data", os.path.join(tmp, "data"), "--out", o, f"{url} {words} no subtitles".strip()]
                 elif tool == "ours_probe":
-                    cmd = ["nice", "-n", "5", OURS, "--probe", url]
+                    cmd = ["nice", "-n", "5", OURS, "--data", os.path.join(tmp, "data"), "--out", o, "--probe", url]
                 elif tool == "ytdlp_probe":
                     cmd = ["nice", "-n", "5", *YTDLP, "-J", "--flat-playlist", "--no-warnings", url]
                 else:
@@ -93,7 +93,7 @@ def main():
                     main_file = max(files, key=os.path.getsize)
                     pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,height", "-of", "csv=p=0", main_file], capture_output=True, text=True)
                     video = pr.stdout.strip()
-                rec = {**META, "case": name, "tool": tool, "run": r, "rc": rc, "wall": round(wall, 2), "cpu": round(cpu, 2), "rss_mb": rss, "bytes": size, "video": video, "err": "" if rc == 0 else err.strip()[-200:]}
+                rec = {**META, "case": name, "tool": tool, "run": r, "rc": rc, "wall": round(wall, 2), "cpu": round(cpu, 2), "rss_mb": rss, "files": len(files), "bytes": size, "video": video, "err": "" if rc == 0 else err.strip()[-200:]}
                 print(json.dumps(rec, ensure_ascii=False), flush=True)
                 with open(out, "a") as fh:
                     fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
