@@ -8,7 +8,11 @@ use jni::sys::{jlong, jstring};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
+mod share;
+
 static ENGINE: OnceLock<Engine> = OnceLock::new();
+
+const ANDROID_CAPS: Caps = Caps { media_muxer: true, av1_mux: false, ffmpeg: false };
 
 fn engine() -> Result<&'static Engine, String> {
     ENGINE.get().ok_or_else(|| "engine not initialised".to_string())
@@ -41,7 +45,9 @@ pub extern "system" fn Java_dev_download_app_Core_init(mut env: JNIEnv, _: JClas
     let (dir, caps) = (arg(&mut env, &dir), arg(&mut env, &caps));
     respond(&mut env, move || {
         if ENGINE.get().is_none() {
-            let caps: Caps = serde_json::from_str(&caps).map_err(|e| format!("bad caps: {e}"))?;
+            let caps: Caps = if caps.is_empty() { ANDROID_CAPS } else {
+                serde_json::from_str(&caps).map_err(|e| format!("bad caps: {e}"))?
+            };
             let e = Engine::open(std::path::Path::new(&dir), caps)?;
             let _ = ENGINE.set(e);
         }
@@ -57,6 +63,18 @@ pub extern "system" fn Java_dev_download_app_Core_preview(mut env: JNIEnv, _: JC
         let sites: Vec<_> = c.urls.iter().map(|u| download_engine::extract::site_for(u)).collect();
         Ok(json!({ "command": c, "sites": sites }))
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_probeShare(mut env: JNIEnv, _: JClass, url: JString, opts: JString) -> jstring {
+    let (url, opts) = (arg(&mut env, &url), arg(&mut env, &opts));
+    respond(&mut env, move || share::probe(&url, &options(&opts)?))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_safeName(mut env: JNIEnv, _: JClass, name: JString) -> jstring {
+    let name = arg(&mut env, &name);
+    env.new_string(download_engine::jobs::sanitize(&name)).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]

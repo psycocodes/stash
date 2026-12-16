@@ -87,6 +87,8 @@ pub struct Job {
     /// 0.0–1.0 when known.
     pub progress: Option<f32>,
     pub bytes: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live_radio: bool,
     pub error: Option<String>,
     /// Requested caption languages that could not be saved alongside the media.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -374,6 +376,7 @@ impl Store {
             updated: t,
             progress: None,
             bytes: 0,
+            live_radio: false,
             error: None,
             missing_subtitles: vec![],
             attempts: 0,

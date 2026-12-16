@@ -11,6 +11,7 @@ use std::io::Read;
 use std::sync::LazyLock;
 
 pub const NAME: &str = "generic";
+pub(crate) const RADIO_FORMAT: &str = "direct-radio";
 
 const HTML_LIMIT: u64 = 8 * 1024 * 1024;
 
@@ -23,6 +24,7 @@ fn ext_from_mime(ct: &str) -> Option<&'static str> {
         "video/quicktime" => "mov",
         "video/mp2t" => "ts",
         "audio/mpeg" => "mp3",
+        "audio/aac" | "audio/aacp" | "audio/x-aac" => "aac",
         "audio/mp4" | "audio/x-m4a" => "m4a",
         "audio/ogg" | "audio/opus" => "ogg",
         "audio/webm" => "weba",
@@ -200,6 +202,9 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
             .or(ext_from_mime(&ct).map(str::to_string))
             .unwrap_or_else(|| "bin".into());
         let mut f = format("direct", &final_url, &ext, Protocol::Https);
+        if s.live && f.has_audio() && !f.has_video() {
+            f.id = RADIO_FORMAT.into();
+        }
         f.filesize = s.content_length;
         return Ok(Extracted::Media(simple_media(url, &final_url, name.clone(), vec![f], name)));
     }

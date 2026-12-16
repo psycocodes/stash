@@ -148,13 +148,21 @@ impl Engine {
         self.store.lock().unwrap().jobs.iter().any(|j| matches!(j.state, State::Queued | State::Running))
     }
 
-    /// pause | resume | cancel | retry | remove
+    /// pause | resume | cancel | retry | remove | stop (save a live radio recording)
     pub fn control(&self, id: u64, action: &str) -> Result<(), String> {
         let flag = self.cancels.lock().unwrap().get(&id).cloned();
         let running = flag.is_some();
         let mut st = self.store.lock().unwrap();
         let children: Vec<u64> = st.jobs.iter().filter(|j| j.parent == Some(id)).map(|j| j.id).collect();
         let j = st.get(id).ok_or("No such job")?;
+        if action == "stop" {
+            if let Some(flag) = flag.as_ref().filter(|_| j.live_radio && j.state == State::Running && j.bytes > 0) {
+                // Retain Running so the downloader can publish the recording when it returns.
+                flag.store(true, Ordering::Relaxed);
+                return Ok(());
+            }
+            return Err("There is no active radio recording to save yet".into());
+        }
         if j.kind == Kind::Playlist {
             // A playlist entry is a group: act on its items.
             if action == "remove" {
@@ -338,7 +346,11 @@ impl Engine {
             Extracted::Media(m) => m,
         };
         let plan = select::choose(&media, options, &self.caps)?;
-        let ids: Vec<String> = [&plan.single, &plan.video, &plan.audio].iter().filter_map(|f| f.as_ref().map(|f| f.id.clone())).collect();
+        let live_radio = extract::is_live_radio(&media);
+        let ids: Vec<String> = [&plan.single, &plan.video, &plan.audio].into_iter().flatten().map(|f| {
+            // Keep partial ICY streams created before the extractor identified them explicitly.
+            if media.extractor == extract::generic::NAME && live_radio { "direct".into() } else { f.id.clone() }
+        }).collect();
         let work = self.work_dir(id);
         let (index, folder, stale, listed) = self
             .update(id, |j| {
@@ -346,6 +358,7 @@ impl Engine {
                 let listed = j.parent.and(media.filename.as_ref()).and(j.title.clone());
                 j.title = Some(listed.clone().unwrap_or_else(|| media.title.clone()));
                 j.site = Some(media.extractor.clone());
+                j.live_radio = live_radio;
                 let stale = j.formats != ids;
                 j.formats = ids.clone();
                 (j.index, j.folder.clone(), stale, listed)
@@ -607,5 +620,32 @@ mod tests {
                   "This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported", "Unsupported link", "ARTE: Cette vidéo n'est plus disponible.", "HTTP 5"] {
             assert!(!super::transient(e), "{e}");
         }
+    }
+
+    #[test]
+    fn stop_saves_only_an_active_radio_recording() {
+        use super::{Engine, Options, State};
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+        let dir = std::env::temp_dir().join(format!("dl-stop-radio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = Engine::open(&dir, Default::default()).unwrap();
+        let jobs = engine.submit("https://example.com/radio https://example.com/file", &Options::default()).unwrap();
+        let radio = jobs[0].id;
+        let file = jobs[1].id;
+        let radio_flag = Arc::new(AtomicBool::new(false));
+        let file_flag = Arc::new(AtomicBool::new(false));
+        engine.cancels.lock().unwrap().extend([(radio, radio_flag.clone()), (file, file_flag.clone())]);
+        engine.update(radio, |j| { j.state = State::Running; j.live_radio = true; });
+        engine.update(file, |j| { j.state = State::Running; j.bytes = 1234; });
+        assert!(engine.control(file, "stop").is_err());
+        assert!(engine.control(radio, "stop").is_err(), "a recording needs some bytes to save");
+        assert!(!file_flag.load(Ordering::Relaxed) && !radio_flag.load(Ordering::Relaxed));
+        engine.update(radio, |j| j.bytes = 1234);
+        engine.control(radio, "stop").unwrap();
+        assert!(radio_flag.load(Ordering::Relaxed));
+        assert!(!file_flag.load(Ordering::Relaxed));
+        assert_eq!(engine.jobs()[0].state, State::Running, "the downloader may still publish its result");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

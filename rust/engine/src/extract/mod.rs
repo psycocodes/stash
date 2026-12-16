@@ -262,6 +262,13 @@ pub fn site_for(url: &str) -> Option<&'static str> {
     })
 }
 
+/// Radio station extractors identify live media. For a direct audio link, require ICY headers.
+pub fn is_live_radio(m: &crate::model::Media) -> bool {
+    m.extractor == radiogarden::NAME
+        || (m.extractor == tunein::NAME && m.id.starts_with('s'))
+        || (m.extractor == generic::NAME && m.formats.first().is_some_and(|f| f.id == generic::RADIO_FORMAT))
+}
+
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
     // Links copied out of HTML can carry escaped ampersands ("&amp;v=..."), sometimes twice over.
     let mut url = url.trim().to_string();
