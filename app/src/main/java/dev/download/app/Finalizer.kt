@@ -87,9 +87,9 @@ object Finalizer {
         else -> MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
     }
 
-    private class Src(val ex: MediaExtractor, var track: Int = -1, var done: Boolean = false)
+    private class Src(val ex: MediaExtractor, val tracks: MutableMap<Int, Int> = mutableMapOf())
 
-    /** Copy the first track whose MIME starts with each prefix ("" = all tracks) into one container. */
+    /** Copy matching tracks into one container. An empty prefix selects all audio and video tracks. */
     fun mux(inputs: List<Pair<File, String>>, out: File, format: Int) {
         val muxer = MediaMuxer(out.path, format)
         val srcs = mutableListOf<Src>()
@@ -97,35 +97,33 @@ object Finalizer {
             var maxSize = 1 shl 20
             for ((file, prefix) in inputs) {
                 val ex = MediaExtractor()
+                val src = Src(ex)
+                srcs += src
                 ex.setDataSource(file.path)
-                var picked = false
                 for (i in 0 until ex.trackCount) {
                     val f = ex.getTrackFormat(i)
                     val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
-                    if (mime.startsWith(prefix) && (prefix.isNotEmpty() || !picked)) {
+                    val matches = if (prefix.isEmpty()) mime.startsWith("video/") || mime.startsWith("audio/") else mime.startsWith(prefix)
+                    if (matches) {
                         ex.selectTrack(i)
                         if (f.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxSize = maxOf(maxSize, f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
-                        srcs += Src(ex, muxer.addTrack(f))
-                        picked = true
-                        break
+                        src.tracks[i] = muxer.addTrack(f)
                     }
                 }
-                if (!picked) throw CoreError("no ${prefix.ifEmpty { "media" }} track in ${file.name}")
+                if (src.tracks.isEmpty()) throw CoreError("no ${prefix.ifEmpty { "media" }} track in ${file.name}")
             }
             muxer.start()
             val buf = ByteBuffer.allocateDirect(maxOf(maxSize, 4 shl 20))
             val info = MediaCodec.BufferInfo()
             while (true) {
                 // Interleave by timestamp so players can stream the result.
-                val s = srcs.filter { !it.done }.minByOrNull { it.ex.sampleTime } ?: break
+                val s = srcs.filter { it.ex.sampleTrackIndex >= 0 }.minByOrNull { it.ex.sampleTime } ?: break
+                val track = s.tracks.getValue(s.ex.sampleTrackIndex)
                 val size = s.ex.readSampleData(buf, 0)
-                if (size < 0) {
-                    s.done = true
-                    continue
-                }
+                if (size < 0) throw CoreError("Could not read a media sample")
                 val flags = if (s.ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                 info.set(0, size, s.ex.sampleTime, flags)
-                muxer.writeSampleData(s.track, buf, info)
+                muxer.writeSampleData(track, buf, info)
                 s.ex.advance()
             }
             muxer.stop()
