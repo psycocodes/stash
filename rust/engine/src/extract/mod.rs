@@ -46,6 +46,7 @@ pub mod nrk;
 pub mod odysee;
 pub mod okru;
 pub mod onedrive;
+pub mod patreon;
 pub mod peertube;
 pub mod picarto;
 pub mod radiogarden;
@@ -174,6 +175,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(sharechat),
     site!(shemaroome),
     site!(cbsnews),
+    site!(patreon),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -351,6 +353,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("CBS News", "Videos (cbsnews.com/video/<slug>/), articles with an embedded main video (cbsnews.com/news/<slug>/), and public live streams (cbsnews.com/live/): HLS and WebVTT captions when present. TV-provider, Paramount+ and DRM streams fail; geo-restricted streams fail with CBS's message. Verified 2026-12-16: a 275 s video (1080p, English captions) and 52 s of the CBS News 24/7 live stream (1080p). Articles and the geo-restricted, DRM and TV-provider errors are unverified."),
 
     ("ShemarooMe", "Free (ad-supported) movies and show episodes (shemaroome.com/movies/<title>, /shows/<show>/<episode>): HLS up to 1080p with the English subtitles as SRT. Premium titles fail with a sign-in and subscription message. Verified 2026-12-16: a 2 h 56 min movie downloaded in full (1080p H.264 + AAC, decoded) and the premium-title error on another. Show episodes are unverified."),
+    ("Patreon", "Public posts (patreon.com/posts/<title>-<id>, /<creator>/posts/<id>, /creation?hid=<id>): the post's video (HLS, with its auto-generated captions), audio or attached media files; an embedded YouTube/Vimeo player goes to that site, and a post with several media becomes a playlist. Patrons-only and image-only posts fail. Verified 2026-12-16: an 18 s video with captions (H.264 + AAC) and a 98-minute podcast MP3. Playlist, embed and in-text media paths are tested offline only."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
