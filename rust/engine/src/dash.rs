@@ -7,7 +7,7 @@
 
 use crate::hls::{MAX_SEGMENTS, MediaPlaylist, Segment, charge_url_bytes, resolve};
 use crate::http::TEXT_LIMIT;
-use crate::model::{Format, Protocol};
+use crate::model::{Format, Protocol, Subtitle};
 use regex::Regex;
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -334,6 +334,45 @@ pub fn formats(mpd: &str, url: &str) -> Result<Vec<Format>, String> {
     Ok(out)
 }
 
+/// Single-file text tracks of a static MPD fetched from `url`: AdaptationSets of `contentType="text"` or a
+/// `text/*` or TTML `mimeType` whose Representation has a `BaseURL`. WebVTT is `vtt`, TTML is `ttml` (saved as
+/// is; there is no converter). One track per language, WebVTT before TTML, forced ones last.
+/// Not saved: segmented text (SegmentTemplate or SegmentList, including `wvtt`/`stpp` in MP4 segments), which
+/// would need an MP4 box parser, and DRM-protected tracks.
+pub fn subtitles(mpd: &str, url: &str) -> Vec<Subtitle> {
+    let Ok(root) = parse(mpd) else { return vec![] };
+    let Some(period) = root.all("Period").next() else { return vec![] };
+    let mut found: Vec<(bool, Subtitle)> = vec![];
+    for set in period.all("AdaptationSet") {
+        for rep in set.all("Representation") {
+            let chain = [&root, period, set, rep];
+            let get = |k: &str| rep.attr(k).or(set.attr(k)).unwrap_or("");
+            let (mime, content) = (get("mimeType"), get("contentType"));
+            let text = content == "text" || mime.starts_with("text/") || mime.contains("ttml");
+            let segmented = nearest(&chain, "SegmentTemplate").is_some() || nearest(&chain, "SegmentList").is_some();
+            if !text || segmented || rep.kid("BaseURL").is_none() || set.kid("ContentProtection").or(rep.kid("ContentProtection")).is_some() {
+                continue;
+            }
+            let file = chain.iter().filter_map(|n| n.kid("BaseURL")).fold(url.to_string(), |b, u| resolve(&b, u.text.trim()));
+            let path = file.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+            let ext = if mime == "text/vtt" || path.ends_with(".vtt") {
+                "vtt"
+            } else if mime.contains("ttml") || [".ttml", ".xml", ".dfxp"].iter().any(|e| path.ends_with(e)) {
+                "ttml"
+            } else {
+                continue;
+            };
+            let lang = Some(get("lang")).filter(|l| !l.is_empty()).unwrap_or("und").to_string();
+            let name = set.kid("Label").map(|l| l.text.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| lang.clone());
+            let forced = set.all("Role").any(|r| matches!(r.attr("value"), Some("forced-subtitle" | "forced_subtitle")));
+            found.push((forced, Subtitle { lang, name, url: file, ext: ext.into(), auto: false }));
+        }
+    }
+    found.sort_by_key(|(forced, s)| (*forced, s.ext != "vtt"));
+    let mut seen = std::collections::HashSet::new();
+    found.into_iter().map(|(_, s)| s).filter(|s| seen.insert(s.lang.clone())).collect()
+}
+
 /// The segments of representation `id` in a static MPD fetched from `url`, as an HLS-style media playlist.
 pub fn media_playlist(mpd: &str, url: &str, id: &str) -> Result<MediaPlaylist, String> {
     let root = parse(mpd)?;
@@ -522,6 +561,31 @@ mod tests {
         let pl = super::media_playlist(mpd, "https://c/m.mpd", "1").unwrap();
         assert_eq!(pl.init.map(|i| (i.url, i.range)), Some(("https://c/a.mp4".to_string(), Some((0, 100)))));
         assert_eq!(pl.segments.iter().map(|s| s.range).collect::<Vec<_>>(), [Some((100, 100)), Some((200, 150))]);
+    }
+
+    #[test]
+    fn single_file_text_tracks_become_subtitles() {
+        let mpd = r#"<MPD type="static"><Period><BaseURL>https://c/d/</BaseURL>
+            <AdaptationSet mimeType="video/mp4"><Representation id="v"><BaseURL>v.mp4</BaseURL></Representation></AdaptationSet>
+            <AdaptationSet mimeType="application/ttml+xml" lang="en"><Role value="subtitle"/><Representation id="t1"><BaseURL>en.xml</BaseURL></Representation></AdaptationSet>
+            <AdaptationSet contentType="text" lang="en"><Label>English</Label><Representation id="t2" mimeType="text/vtt"><BaseURL>en.vtt?x=1</BaseURL></Representation></AdaptationSet>
+            <AdaptationSet contentType="text" lang="fr"><Role value="forced-subtitle"/><Representation id="t3" mimeType="text/vtt"><BaseURL>fr-forced.vtt</BaseURL></Representation></AdaptationSet>
+            <AdaptationSet contentType="text" lang="fr"><Representation id="t4" mimeType="text/vtt"><BaseURL>fr.vtt</BaseURL></Representation></AdaptationSet>
+            <AdaptationSet contentType="text" lang="de"><Representation id="t5" mimeType="application/mp4" codecs="stpp"><SegmentTemplate media="de_$Number$.m4s" duration="2"/></Representation></AdaptationSet>
+            <AdaptationSet contentType="text" lang="es"><Representation id="t6" mimeType="text/vtt"><SegmentTemplate media="es_$Number$.vtt" duration="2"/></Representation></AdaptationSet>
+            <AdaptationSet contentType="text" lang="it"><ContentProtection/><Representation id="t7" mimeType="text/vtt"><BaseURL>it.vtt</BaseURL></Representation></AdaptationSet>
+            </Period></MPD>"#;
+        let got: Vec<(String, String, String, String)> = super::subtitles(mpd, "https://c/m.mpd").into_iter().map(|s| (s.lang, s.name, s.ext, s.url)).collect();
+        let row = |a: &str, b: &str, c: &str, d: &str| (a.to_string(), b.to_string(), c.to_string(), d.to_string());
+        // One per language (the WebVTT English beats the TTML one); the forced French one comes after the full one.
+        assert_eq!(got, [row("en", "English", "vtt", "https://c/d/en.vtt?x=1"), row("fr", "fr", "vtt", "https://c/d/fr.vtt")]);
+    }
+
+    #[test]
+    fn ttml_without_a_vtt_twin_is_kept_as_ttml() {
+        let mpd = r#"<MPD><Period><AdaptationSet mimeType="application/ttml+xml" lang="de"><Representation id="8"><BaseURL>German_track.xml</BaseURL></Representation></AdaptationSet></Period></MPD>"#;
+        let s = super::subtitles(mpd, "https://c/x/m.mpd");
+        assert_eq!((s.len(), s[0].ext.as_str(), s[0].url.as_str()), (1, "ttml", "https://c/x/German_track.xml"));
     }
 
     #[test]
