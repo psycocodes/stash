@@ -70,6 +70,13 @@ pub extern "system" fn Java_dev_download_app_Core_jobs(mut env: JNIEnv, _: JClas
     respond(&mut env, || Ok(json!({ "jobs": engine()?.jobs(), "prefs": engine()?.prefs() })))
 }
 
+/// Delta feed for polling: `{rev, full, jobs, removed, prefs}`. Start with `since = 0`, then pass the
+/// returned `rev`. When `full` is true, replace the whole list with `jobs`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_changes(mut env: JNIEnv, _: JClass, since: jlong) -> jstring {
+    respond(&mut env, move || serde_json::to_value(engine()?.changes_since(since.max(0) as u64)).map_err(|e| e.to_string()))
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_download_app_Core_setPrefs(mut env: JNIEnv, _: JClass, opts: JString) -> jstring {
     let opts = arg(&mut env, &opts);

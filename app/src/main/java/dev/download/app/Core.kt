@@ -15,6 +15,7 @@ object Core {
     @JvmStatic external fun preview(text: String, opts: String): String
     @JvmStatic external fun submit(text: String, opts: String): String
     @JvmStatic external fun jobs(): String
+    @JvmStatic external fun changes(since: Long): String
     @JvmStatic external fun setPrefs(opts: String): String
     @JvmStatic external fun control(id: Long, action: String): String
     @JvmStatic external fun runNext(): String
