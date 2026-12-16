@@ -132,7 +132,7 @@ fn api_get(http: &Http, path: &str, params: &[(&str, &str)]) -> Result<Value, Ap
 }
 
 /// Decode standard or URL-safe base64 (with or without `=` padding).
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
+pub(super) fn base64_decode(s: &str) -> Option<Vec<u8>> {
     let (mut out, mut acc, mut bits) = (Vec::new(), 0u32, 0u32);
     for b in s.bytes().filter(|b| !b.is_ascii_whitespace() && *b != b'=') {
         let v = match b {
