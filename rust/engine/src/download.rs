@@ -1,22 +1,24 @@
 //! Resumable stream downloads into app-private part files.
 
+mod connections;
+
 use crate::hls;
-use crate::http::Http;
+use crate::http::{Http, Stream};
 use crate::model::{Format, Protocol, Subtitle};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{mpsc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Range size for chunked downloads; googlevideo throttles single huge responses.
 const CHUNK: u64 = 10 * 1024 * 1024;
-/// Part size for parallel ranged downloads, and the number of connections per stream.
+/// Part size for parallel ranged downloads.
 /// Bounded so a phone keeps a few sockets and no file data in memory (parts stream to disk).
 const PART: u64 = 4 * 1024 * 1024;
-const WORKERS: usize = 4;
+const RAMP_WINDOW: Duration = Duration::from_millis(400);
 /// HLS segments fetched ahead of the one being written (each held in memory until its turn).
 const HLS_WINDOW: usize = 2 * HLS_WORKERS;
 /// Segment bytes held in memory by the whole process, shared by every stream of every job: a 1080p
@@ -88,6 +90,18 @@ fn write_at(f: &File, mut buf: &[u8], mut off: u64) -> std::io::Result<()> {
     Ok(())
 }
 
+fn open_progressive(
+    client: &Http,
+    url: &str,
+    headers: &[(String, String)],
+    range: Option<(u64, Option<u64>)>,
+    cancel: &AtomicBool,
+    stop: &AtomicBool,
+) -> Result<(Stream, connections::Permit), Error> {
+    let permit = connections::acquire(url, cancel, stop).ok_or(Error::Canceled)?;
+    Ok((client.open(url, headers, range)?, permit))
+}
+
 /// Download `f` (HTTPS) to `dest`: in parallel ranged parts when the size is known and the
 /// server honours ranges, else as one resumable stream.
 pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
@@ -118,11 +132,12 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
             // one part is a single request and a larger one starts without a separate size probe.
             let (total, first) = match known {
                 Some(t) => (Some(t), None),
-                None => match client.open(&f.url, &f.headers, Some((0, Some(PART - 1)))) {
-                    Ok(s) if s.status == 206 => (s.total, Some(s)),
-                    Ok(s) if matches!(s.status, 403 | 410) => {
+                None => match open_progressive(client, &f.url, &f.headers, Some((0, Some(PART - 1))), cancel, &AtomicBool::new(false)) {
+                    Ok(first) if first.0.status == 206 => (first.0.total, Some(first)),
+                    Ok((s, _)) if matches!(s.status, 403 | 410) => {
                         return Err(Error::Failed(format!("HTTP {} while downloading", s.status)));
                     }
+                    Err(Error::Canceled) => return Err(Error::Canceled),
                     _ => (None, None),
                 },
             };
@@ -191,12 +206,11 @@ impl Origin {
     }
 }
 
-/// `WORKERS` connections each take the next missing `PART` and stream it straight to its offset.
+/// Workers take the next missing `PART` and stream it straight to its offset.
 /// Finished part indices are appended to `parts_file`, so a resume skips them. `first` is an already
 /// open response for bytes `0..PART`, used for part 0.
 #[allow(clippy::too_many_arguments)]
-fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::Stream>, dest: &Path, parts_file: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
-    let first = Mutex::new(first);
+fn parallel(client: &Http, f: &Format, total: u64, first: Option<(Stream, connections::Permit)>, dest: &Path, parts_file: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
     let count = total.div_ceil(PART) as usize;
     let mut origin = Origin::load(dest);
     let mut finished: Vec<usize> = std::fs::read_to_string(parts_file).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).filter(|&i| i < count).collect();
@@ -212,6 +226,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
     let (headers, if_range) = (origin.headers(&f.headers), origin.validator.is_some());
     let origin = Mutex::new(origin);
     let todo: Vec<usize> = (0..count).filter(|i| finished.binary_search(i).is_err()).collect();
+    let first = Mutex::new(first.filter(|_| todo.first() == Some(&0)));
     let span = |i: usize| (i as u64 * PART, ((i as u64 + 1) * PART).min(total) - 1);
     let out = OpenOptions::new().create(true).write(true).truncate(false).open(dest)?;
     out.set_len(total)?;
@@ -219,13 +234,21 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
     let done = AtomicU64::new(finished.iter().map(|&i| span(i).1 - span(i).0 + 1).sum());
     let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
     let failure: Mutex<Option<Error>> = Mutex::new(None);
+    let rollbacks = AtomicUsize::new(0);
+    let discard = |bytes| {
+        if bytes > 0 {
+            done.fetch_sub(bytes, Ordering::Relaxed);
+            rollbacks.fetch_add(1, Ordering::Relaxed);
+        }
+    };
     let fetch = |i: usize, after: &mut Option<Duration>| -> Result<(), Error> {
         let (start, end) = span(i);
         let opened = if i == 0 { first.lock().unwrap().take() } else { None };
-        let mut s = match opened {
-            Some(s) => s,
-            None => client.open(&f.url, &headers, Some((start, Some(end))))?,
+        let mut response = match opened {
+            Some(response) => response,
+            None => open_progressive(client, &f.url, &headers, Some((start, Some(end))), cancel, &stop)?,
         };
+        let s = &mut response.0;
         match s.status {
             206 | 416 if s.total.is_some_and(|t| t != total) => return Err(Error::Failed(CHANGED.into())),
             206 if s.range != Some((start, end)) || s.content_length.is_some_and(|n| n != end - start + 1) => {
@@ -253,33 +276,69 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
         let (mut buf, mut off) = (vec![0u8; 256 * 1024], start);
         while off <= end {
             if cancel.load(Ordering::Relaxed) || stop.load(Ordering::Relaxed) {
-                done.fetch_sub(off - start, Ordering::Relaxed);
+                discard(off - start);
                 return Err(Error::Canceled);
             }
             let n = match s.reader.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => n.min((end + 1 - off) as usize),
                 Err(e) => {
-                    done.fetch_sub(off - start, Ordering::Relaxed);
+                    discard(off - start);
                     return Err(Error::Failed(format!("connection error: {e}")));
                 }
             };
-            write_at(&out, &buf[..n], off)?;
+            if let Err(e) = write_at(&out, &buf[..n], off) {
+                discard(off - start);
+                return Err(e.into());
+            }
             off += n as u64;
             done.fetch_add(n as u64, Ordering::Relaxed);
         }
         if off <= end {
-            done.fetch_sub(off - start, Ordering::Relaxed);
+            discard(off - start);
             return Err(Error::Failed("connection closed early".into()));
         }
         Ok(())
     };
+    struct WorkerExit(mpsc::Sender<()>);
+
+    impl Drop for WorkerExit {
+        fn drop(&mut self) {
+            let _ = self.0.send(());
+        }
+    }
+
+    let mut ramp = connections::Ramp::new();
+    let target = AtomicUsize::new(ramp.workers());
     std::thread::scope(|sc| {
-        let workers: Vec<_> = (0..WORKERS.min(todo.len()))
-            .map(|_| {
-                sc.spawn(|| {
-                    while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let r = retry(cancel, |e| e != NO_RANGES && e != CHANGED && e != BAD_RANGE && !e.starts_with("HTTP 4"), |after| fetch(i, after));
+        let (exited, exits) = mpsc::channel();
+        let mut spawned = 0;
+        let mut active = 0;
+        let mut sampled_at = Instant::now();
+        let mut sampled_bytes = done.load(Ordering::Relaxed);
+        let mut sampled_rollbacks = 0;
+        loop {
+            while spawned < ramp.workers()
+                && next.load(Ordering::Relaxed) < todo.len()
+                && !stop.load(Ordering::Relaxed)
+                && !cancel.load(Ordering::Relaxed)
+            {
+                let worker = spawned;
+                let exit = WorkerExit(exited.clone());
+                let (target, next, todo, stop) = (&target, &next, &todo, &stop);
+                let (fetch, failure, record) = (&fetch, &failure, &record);
+                sc.spawn(move || {
+                    let _exit = exit;
+                    while worker < target.load(Ordering::Relaxed)
+                        && !stop.load(Ordering::Relaxed)
+                        && !cancel.load(Ordering::Relaxed)
+                    {
+                        let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                        let r = retry(
+                            cancel,
+                            |e| !stop.load(Ordering::Relaxed) && e != NO_RANGES && e != CHANGED && e != BAD_RANGE && !e.starts_with("HTTP 4"),
+                            |after| fetch(i, after),
+                        );
                         if let Err(e) = r {
                             failure.lock().unwrap().get_or_insert(e);
                             stop.store(true, Ordering::Relaxed);
@@ -288,16 +347,37 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
                         let mut r = record.lock().unwrap();
                         let _ = write!(r, "{i} ").and_then(|_| r.flush());
                     }
-                })
-            })
-            .collect();
-        while !workers.iter().all(|w| w.is_finished()) {
-            progress(done.load(Ordering::Relaxed), Some(total));
-            std::thread::sleep(Duration::from_millis(200));
+                });
+                spawned += 1;
+                active += 1;
+            }
+            if active == 0 {
+                break;
+            }
+
+            let remaining = RAMP_WINDOW.saturating_sub(sampled_at.elapsed());
+            if exits.recv_timeout(remaining).is_ok() {
+                active -= 1;
+            } else {
+                let now = Instant::now();
+                let bytes = done.load(Ordering::Relaxed);
+                let discarded = rollbacks.load(Ordering::Relaxed);
+                if discarded == sampled_rollbacks {
+                    ramp.sample(now.duration_since(sampled_at), bytes.saturating_sub(sampled_bytes));
+                    target.store(ramp.workers(), Ordering::Relaxed);
+                }
+                sampled_at = now;
+                sampled_bytes = bytes;
+                sampled_rollbacks = discarded;
+                progress(bytes, Some(total));
+            }
         }
     });
     if let Some(e) = failure.into_inner().unwrap() {
         return Err(e);
+    }
+    if cancel.load(Ordering::Relaxed) && next.load(Ordering::Relaxed) < todo.len() {
+        return Err(Error::Canceled);
     }
     out.sync_data()?;
     let _ = std::fs::remove_file(parts_file);
@@ -334,11 +414,13 @@ fn sequential_from(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, 
         return Ok(done);
     }
     let chunked = total.is_some();
+    let stop = AtomicBool::new(false);
     loop {
         let end = if chunked { Some((done + CHUNK - 1).min(total.unwrap() - 1)) } else { None };
         let range = if done > 0 || chunked { Some((done, end)) } else { None };
         let headers = if done > 0 { origin.headers(&f.headers) } else { f.headers.clone() };
-        let mut s = client.open(&f.url, &headers, range)?;
+        let mut response = open_progressive(client, &f.url, &headers, range, cancel, &stop)?;
+        let s = &mut response.0;
         match s.status {
             206 if done > 0 && (origin.differs(&s.validator) || total.or(origin.total).zip(s.total).is_some_and(|(a, b)| a != b)) => {
                 // Not the version the file so far came from, though the server ignored If-Range.
@@ -1568,6 +1650,11 @@ mod tests {
     /// Serves `/v.m3u8` listing `segs` (path, body, sent with a length, bytes per write with 20 ms
     /// pauses or 0 for at once) and `/k`, the AES-128 key `[7; 16]`, under `key_line` when given.
     fn serve_hls(segs: Vec<(&'static str, Vec<u8>, bool, usize)>, key_line: &'static str) -> String {
+        serve_gated(segs, key_line, None)
+    }
+
+    // Hold the head until read-ahead reaches the state under test, even on a busy builder.
+    fn serve_gated(segs: Vec<(&'static str, Vec<u8>, bool, usize)>, key_line: &'static str, gate: Option<Arc<AtomicBool>>) -> String {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
         let list: String = segs.iter().map(|(p, ..)| format!("#EXTINF:1,\n{p}\n")).collect();
@@ -1575,13 +1662,19 @@ mod tests {
         let segs = Arc::new(segs);
         std::thread::spawn(move || {
             for c in l.incoming().flatten() {
-                let (segs, playlist) = (segs.clone(), playlist.clone());
+                let (segs, playlist, gate) = (segs.clone(), playlist.clone(), gate.clone());
                 std::thread::spawn(move || {
                     let mut r = BufReader::new(c.try_clone().unwrap());
                     let mut line = String::new();
                     r.read_line(&mut line).unwrap();
                     while { let mut h = String::new(); r.read_line(&mut h).unwrap() > 2 } {}
                     let path = line.split(' ').nth(1).unwrap_or("").trim_start_matches('/').to_string();
+                    if segs.first().is_some_and(|s| s.0 == path) && let Some(gate) = gate {
+                        let start = std::time::Instant::now();
+                        while !gate.load(Ordering::Acquire) && start.elapsed() < std::time::Duration::from_secs(30) {
+                            std::thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                    }
                     let (body, sized, step) = match segs.iter().find(|s| s.0 == path) {
                         Some((_, b, sized, step)) => (b.clone(), *sized, *step),
                         None if path == "k" => (vec![7u8; 16], true, 0),
@@ -1668,19 +1761,21 @@ mod tests {
     #[test]
     fn writer_error_with_a_full_window_stops_workers_and_leaves_other_spill_files_alone() {
         // Unknown lengths force spills while the first segment holds the window open.
-        let mut segs = vec![("head", vec![0u8; 100_000], true, 1000)];
+        let mut segs = vec![("head", vec![0u8; 100], true, 0)];
         segs.extend(vec![("other", vec![1u8; 5000], false, 0); super::HLS_WINDOW]);
         let dir = folder("state-error");
         let dest = dir.join("v.ts");
         std::fs::write(dir.join("v.ts.seg1"), "keep").unwrap(); // not ours: another download's spill file
         std::fs::create_dir(super::beside(&dest, "state")).unwrap(); // the state file can't be written
-        let rx = download(serve_hls(segs, ""), dest.clone(), Arc::default());
+        let gate = Arc::new(AtomicBool::new(false));
+        let rx = download(serve_gated(segs, "", Some(gate.clone())), dest.clone(), Arc::default());
         let t = std::time::Instant::now();
-        while spills(&dir).len() < super::HLS_WINDOW && t.elapsed() < std::time::Duration::from_secs(5) {
+        while spills(&dir).len() < super::HLS_WINDOW && t.elapsed() < std::time::Duration::from_secs(20) {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(std::fs::read(dir.join("v.ts.seg1")).ok().as_deref(), Some(&b"keep"[..]), "another download's spill file was truncated or removed");
         assert_eq!(spills(&dir).len(), super::HLS_WINDOW, "read-ahead window filled");
+        gate.store(true, Ordering::Release);
         let r = rx.recv_timeout(std::time::Duration::from_secs(30)).expect("stalled");
         assert!(matches!(&r, Err(e) if e.contains("file error")), "the state file error fails the download: {r:?}");
         assert_eq!(spills(&dir), vec!["v.ts.seg1".to_string()], "our spill files are removed, the other one is not");
