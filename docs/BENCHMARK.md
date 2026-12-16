@@ -2,7 +2,28 @@
 
 This compares the Rust engine's CLI (`rust/cli`, release build) with yt-dlp on fixed links from one machine and network. yt-dlp is the development oracle here; the app never runs it.
 
-## How it was measured
+## Round 3 · 2026-12-16
+
+The Linux CLI at `28258f9` had a lower median download time on seven of the eight matched cases. Odysee took 1.07 s longer. Results describe this run on one connection. Each case has three trials per tool, so small differences are weak evidence of a lasting advantage.
+
+The [180 measurements](../rust/bench/round3-28258f9.jsonl) use the same case, tool and run combinations as round 2. Error messages are condensed. The new build adjusts progressive connections up to four per original host and checks finished media. This round used yt-dlp 2026.12.12 with local configuration disabled. The table uses the lower median from its default and `-N 4` runs. Each matched case produced the same file count, video codec and height across all nine trials, with sizes within 5%. Matching these properties does not establish byte identity.
+
+| Download | Rust median (s) | Best yt-dlp median (s) | yt-dlp time ÷ Rust time |
+|---|---:|---:|---:|
+| YouTube 720p | 7.86 | 14.82 | 1.89× |
+| Bilibili | 6.35 | 7.36 | 1.16× |
+| Internet Archive | 50.61 | 59.87 | 1.18× |
+| Instagram | 2.17 | 4.44 | 2.05× |
+| Twitch clip | 3.53 | 4.79 | 1.36× |
+| Kick clip | 15.39 | 16.70 | 1.09× |
+| Odysee | 32.97 | 31.90 | 0.97× |
+| Niconico | 8.57 | 17.13 | 2.00× |
+
+**Excluded cases.** The YouTube playlist finished 10 of 10 items once and 8 of 10 twice. Each incomplete run had two HTTP 403 responses. Neither yt-dlp mode completed the playlist. A separate Rust retry with one worker finished all 10 files (450,917,849 bytes). Concurrency as the cause remains unproven. Reddit finished three times in Rust and required authentication in yt-dlp.
+
+**Metadata only.** Across the eight cases with five successful probes per tool, median yt-dlp time divided by median Rust time ranged from 2.06× to 4.56×. Median peak RSS ranged from 9.9 to 11.9 MiB for Rust and 77.1 to 119.8 MiB for yt-dlp. The probes request different metadata and the comparison includes process startup. The Kick clip's median downloader RSS during transfer was 18.4 MiB, down from 59.6 MiB in round 2. These RSS measurements exclude external media tools. Android memory and battery use remain unmeasured.
+
+## Original method for rounds 1 and 2
 
 - **Harness.** [`rust/bench/bench.py`](../rust/bench/bench.py) runs each case with each tool. Tools alternate order on every round, and each run gets fresh output and state directories, so nothing resumes or caches between runs. yt-dlp keeps its own on-disk cache, as a normal user's would.
 - **Summary.** [`rust/bench/summarize.py`](../rust/bench/summarize.py) builds the tables below from the JSONL.
@@ -20,7 +41,7 @@ This compares the Rust engine's CLI (`rust/cli`, release build) with yt-dlp on f
 - **Extraction only.** `download --probe URL` against `yt-dlp -J --flat-playlist URL`. Both fetch metadata and the format list and download no media.
 - **Network.** About 3.3 MB/s on this line whether 1 or 4 connections are used. Where both tools reach that, the honest result is parity, and the tables say so.
 
-## Results
+## Results from rounds 1 and 2
 
 
 Round 1: engine `2f5d0cc` (release build), yt-dlp 2026.12.12, 2026-12-15, one Linux machine on a ~3.3 MB/s line.
@@ -144,7 +165,7 @@ Reading it:
 - **Coverage in this round.** yt-dlp failed the 1080p YouTube playlist on all three runs (YouTube asked it to sign in), and the Reddit post on every run (Reddit's API block). Those are coverage results, not speed results. The engine completed every run.
 - **Network.** The line ran at about 3.3 MB/s; the engine's best single file reached 3.34 MB/s.
 
-## What this does and does not show
+## Interpretation of rounds 1 and 2
 
 - **Faster where downloads wait on latency, not bandwidth.** That means many small HLS segments, separate audio and video streams, and per-connection-throttled servers. On a faster line, the gap on large single files would depend on the server's per-connection limits. That was not measured here.
 - **Much quicker to start.** The engine is a native binary with no interpreter start-up and does no player-JavaScript work. This shows up clearly in extraction time, CPU and memory.

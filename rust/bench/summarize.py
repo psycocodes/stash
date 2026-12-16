@@ -70,11 +70,13 @@ for c in cases:
         cells.append(spread(y))
         m = med([r["wall"] for r in y])
         best = m if best is None else min(best, m)
+    if best is None:
+        continue  # Report unmatched runs only under coverage or different outputs.
     om = med([r["wall"] for r in o])
     mb = med([r["bytes"] for r in o]) / 1e6
     y1 = ok(c, "ytdlp")
-    cpu = f"{med([r['cpu'] for r in o]):.1f} / {med([r['cpu'] for r in y1]):.1f}" if y1 else f"{med([r['cpu'] for r in o]):.1f} / —"
-    ratio = f"**{best / om:.1f}×**" if best else "—"
+    cpu = f"{med([r['cpu'] for r in o]):.1f} / {med([r['cpu'] for r in y1]):.1f}" if parity(o, y1) else f"{med([r['cpu'] for r in o]):.1f} / —"
+    ratio = f"**{best / om:.2f}×**"
     out.append(f"| {c} | {mb:.1f} MB, {o[0]['video'] or 'audio'} | {spread(o)} | {' | '.join(cells)} | {ratio} | {mb / om:.2f} | {cpu} |")
 
 if nonparity:
