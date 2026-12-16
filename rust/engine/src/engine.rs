@@ -29,11 +29,13 @@ pub struct Engine {
 }
 
 /// Bytes the work folder still has to gain: what is missing from the streams, plus a second copy of
-/// them while ffmpeg or MediaMuxer joins separate video and audio or changes the container.
-fn space_needed(total: Option<u64>, plan: &Plan, on_disk: u64) -> u64 {
+/// them while ffmpeg or MediaMuxer joins separate video and audio or changes the container, and one more
+/// when the finished file is copied out of app storage.
+fn space_needed(total: Option<u64>, plan: &Plan, on_disk: u64, copy_out: bool) -> u64 {
     let Some(total) = total else { return 0 };
     let second_copy = plan.video.is_some() && plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.ext != plan.ext);
-    total.saturating_sub(on_disk) + if second_copy { total } else { 0 }
+    // shortcut: media_muxer stands for Android, which always copies out through the Storage Access Framework to storage that usually shares this free space; a folder on an SD card makes this too strict.
+    total.saturating_sub(on_disk) + if second_copy { total } else { 0 } + if copy_out { total } else { 0 }
 }
 
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
@@ -336,7 +338,7 @@ impl Engine {
             .map(|f| f.filesize)
             .sum::<Option<u64>>();
         // An unknown size proceeds; a resume only needs the bytes still missing.
-        storage::preflight(&self.dir, space_needed(total, &plan, crate::storage::dir_size(&work))).map_err(DlError::Failed)?;
+        storage::preflight(&self.dir, space_needed(total, &plan, crate::storage::dir_size(&work), self.caps.media_muxer)).map_err(DlError::Failed)?;
         let mut parts: Vec<Part> = Vec::new();
         // Subtitle renditions found in HLS masters, used when the extractor listed none.
         let mut hls_subs: Vec<crate::model::Subtitle> = Vec::new();
@@ -529,14 +531,16 @@ mod tests {
     fn space_needed_counts_second_copy_and_resume() {
         let plan = |single, video, audio, ext: &str| Plan { single, video, audio, subtitles: vec![], ext: ext.into() };
         let same = plan(Some(fmt("mp4", Some(100))), None, None, "mp4");
-        assert_eq!(super::space_needed(Some(100), &same, 0), 100);
-        assert_eq!(super::space_needed(Some(100), &same, 40), 60, "a resume needs only the missing bytes");
-        assert_eq!(super::space_needed(Some(100), &same, 500), 0);
+        assert_eq!(super::space_needed(Some(100), &same, 0, false), 100);
+        assert_eq!(super::space_needed(Some(100), &same, 40, false), 60, "a resume needs only the missing bytes");
+        assert_eq!(super::space_needed(Some(100), &same, 500, false), 0);
         let remux = plan(Some(fmt("ts", Some(100))), None, None, "mp4");
-        assert_eq!(super::space_needed(Some(100), &remux, 0), 200);
+        assert_eq!(super::space_needed(Some(100), &remux, 0, false), 200);
         let mux = plan(None, Some(fmt("mp4", Some(70))), Some(fmt("m4a", Some(30))), "mp4");
-        assert_eq!(super::space_needed(Some(100), &mux, 0), 200);
-        assert_eq!(super::space_needed(None, &mux, 0), 0, "unknown size proceeds");
+        assert_eq!(super::space_needed(Some(100), &mux, 0, false), 200);
+        assert_eq!(super::space_needed(Some(100), &mux, 0, true), 300, "Android: parts + merged file + copy in the output folder");
+        assert_eq!(super::space_needed(Some(100), &same, 0, true), 200);
+        assert_eq!(super::space_needed(None, &mux, 0, false), 0, "unknown size proceeds");
     }
 
     #[test]
