@@ -76,7 +76,7 @@ impl Engine {
 
     fn save(&self) {
         *self.saved.lock().unwrap() = Instant::now();
-        let st = self.store.lock().unwrap();
+        let mut st = self.store.lock().unwrap();
         if let Err(e) = st.save(&self.dir) {
             eprintln!("download-engine: {e}");
         }
