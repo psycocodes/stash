@@ -95,6 +95,8 @@ pub struct Stream {
     /// Total size from `Content-Range`, when the server honoured a range request.
     pub total: Option<u64>,
     pub content_disposition: Option<String>,
+    /// What an `If-Range` can name to resume only the same file: a strong ETag, else Last-Modified (RFC 9110 13.1.5).
+    pub validator: Option<String>,
     /// An endless live stream (Icecast/Shoutcast radio): `icy-*` headers and no length.
     pub live: bool,
     pub reader: Box<dyn Read + Send>,
@@ -306,9 +308,10 @@ impl Http {
         let content_length = Self::header(&resp, "content-length").and_then(|v| v.parse().ok());
         let total = Self::header(&resp, "content-range").and_then(|v| v.rsplit('/').next().and_then(|t| t.parse().ok()));
         let content_disposition = Self::header(&resp, "content-disposition");
+        let validator = Self::header(&resp, "etag").filter(|e| !e.starts_with("W/")).or_else(|| Self::header(&resp, "last-modified"));
         let live = status == 200 && content_length.is_none() && total.is_none() && resp.headers().keys().any(|k| k.as_str().starts_with("icy-"));
         let reader = Box::new(resp.into_body().into_reader());
-        Ok(Stream { status, retry_after, final_url, content_type, content_length, total, content_disposition, live, reader })
+        Ok(Stream { status, retry_after, final_url, content_type, content_length, total, content_disposition, validator, live, reader })
     }
 }
 
