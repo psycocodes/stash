@@ -51,6 +51,7 @@ pub mod mastodon;
 pub mod medaltv;
 pub mod mediafire;
 pub mod mixcloud;
+pub mod mixlr;
 pub mod mux;
 pub mod naver;
 pub mod nhk;
@@ -125,6 +126,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(bandlab),
     site!(freesound),
     site!(genius),
+    site!(mixlr),
     site!(audius),
     site!(jamendo),
     site!(imgur),
@@ -346,6 +348,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("MediaFire", "Public files (/file/..., /?...) and folders (/folder/... as playlists): the original file. Password-protected, malware-flagged and taken-down files fail."),
     ("Telegram", "Public channel posts with a video (t.me/<channel>/<id>): the first video of the post. Private channels fail."),
     ("Mixcloud", "Shows (mixcloud.com/<user>/<show>/): the progressive M4A, HLS as fallback. Exclusive (Select) and region-restricted shows fail."),
+    ("Mixlr", "Public recordings (<channel>.mixlr.com/recordings/<id>) and live events (<channel>.mixlr.com/events/<id>): the signed MP3/M4A/AAC/OGG recording or progressive live stream (recorded until the event ends or Ctrl-C). Ended, unstarted and non-public events fail. Verified 2026-12-16: a 2 h public recording downloaded at 192 kbps MP3 (7188 s, decoded) and an ended event returned its ended-event error; active live events are tested offline only."),
     ("Apple Podcasts", "Episode links (?i=<id>): the published MP3/M4A enclosure. Show-only links are not expanded."),
     ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
     ("Spreaker", "Podcast episodes and shows (spreaker.com/episode/...--<id>, podcast/...--<id>): MP3 audio and show playlists."),
