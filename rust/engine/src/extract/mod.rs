@@ -10,6 +10,7 @@ pub mod audioboom;
 pub mod audius;
 pub mod arte;
 pub mod bandcamp;
+pub mod bbc;
 pub mod bilibili;
 pub mod bilibililive;
 pub mod bitchute;
@@ -181,6 +182,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(cnn),
     site!(foxnews),
     site!(abcnews),
+    site!(bbc),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -361,6 +363,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("CNN", "Video pages and articles with videos on cnn.com, edition.cnn.com, money.cnn.com and cnnespanol.cnn.com: the MP4 rendition (1080p when offered), HLS as the other format, and WebVTT captions. An article with several videos expands to a playlist. Verified 2026-12-16: a 6-minute video downloaded at 1080p H.264 + AAC with English captions. Multi-video articles and audio pages are unverified."),
     ("Fox News", "Videos (video.foxnews.com/v/<id>, foxnews.com/video/<id>, video.foxbusiness.com/v/<id>): the adaptive HLS stream (up to 720p on the tested video) and WebVTT captions. Articles are not parsed for embedded videos. Verified 2026-12-16: a 6-minute video downloaded at 720p H.264 + AAC with its captions."),
     ("ABC News", "Videos (abcnews.go.com/.../video/<slug>-<id>, abcnews.com/video/<id>, video/embed?id=): the adaptive HLS stream. Captions (an unverified transcript format) and story pages are not handled. Verified 2026-12-16 on one video (720p H.264 + AAC); the feed reported 180 s but the file ran 18 minutes."),
+    ("BBC News and Sounds", "BBC News videos and articles with clips (bbc.com/news/videos/<id>, /news/articles/<id>), and programme, music and Sounds clips (bbc.co.uk/programmes/<pid>, /sounds/play/<pid>, /music/clips/<pid>): HLS video (720p50 on the tested clip) or AAC audio, with TTML captions saved as a sidecar. BBC iPlayer is not supported, and UK-only items fail with BBC's message. Verified 2026-12-16: a News clip (720p H.264 + AAC, captions) and a 59-minute Sounds episode (AAC). The UK-only error and articles with several clips are unverified."),
 
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
