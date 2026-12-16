@@ -217,4 +217,51 @@ mod tests {
         assert_eq!(s2.next_id, 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// Run: `DL_BENCH_DIR=<folder> cargo test --release -p download-engine store_save_time -- --ignored --nocapture`
+    #[test]
+    #[ignore = "timing measurement, not a check"]
+    fn store_save_time() {
+        let dir = std::env::var_os("DL_BENCH_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("dl-store-bench-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in [1_000usize, 10_000] {
+            let mut s = Store::load(&dir).unwrap();
+            for i in 0..n {
+                let j = s.add(Kind::Download, format!("https://example.com/watch?v=abcdefghijk{i}"), Options::default());
+                j.state = State::Done;
+                j.title = Some(format!("A typical video title number {i} with some words"));
+                j.site = Some("example".into());
+                j.progress = Some(1.0);
+                j.formats = vec!["137".into(), "140".into()];
+                j.results = vec![format!("content://com.android.externalstorage.documents/tree/primary%3ADownload/document/primary%3ADownload%2Fvideo{i}.mp4")];
+                j.output = Some(Output {
+                    stem: format!("A typical video title number {i} with some words [abcdefghijk]"),
+                    ext: "mp4".into(),
+                    folder: None,
+                    parts: ["video", "audio"].iter().map(|r| Part { role: Role::Media, path: format!("/data/user/0/dev.download.app/files/engine/work/{i}/{r}.mp4"), ext: "mp4".into(), lang: None }).collect(),
+                    expected_media: None,
+                });
+            }
+            let mut times: Vec<f64> = (0..21)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    s.save(&dir).unwrap();
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            times.sort_by(|a, b| a.total_cmp(b));
+            let bytes = std::fs::metadata(dir.join("jobs.json")).unwrap().len();
+            let mut ser: Vec<f64> = (0..21)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    std::hint::black_box(serde_json::to_vec(&s).unwrap());
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            ser.sort_by(|a, b| a.total_cmp(b));
+            println!("{n} jobs: {} KB, save median {:.2} ms, min {:.2}, max {:.2}; serialising alone {:.2} ms", bytes / 1000, times[10], times[0], times[20], ser[10]);
+            std::fs::remove_file(dir.join("jobs.json")).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
