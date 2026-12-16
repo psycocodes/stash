@@ -13,6 +13,8 @@ object Core {
 
     @JvmStatic external fun init(dir: String, caps: String): String
     @JvmStatic external fun preview(text: String, opts: String): String
+    @JvmStatic external fun probeShare(url: String, opts: String): String
+    @JvmStatic external fun safeName(name: String): String
     @JvmStatic external fun submit(text: String, opts: String): String
     @JvmStatic external fun jobs(): String
     @JvmStatic external fun changes(since: Long): String
@@ -34,8 +36,7 @@ object Core {
         synchronized(this) {
             if (started) return
             // MediaMuxer merges H.264/H.265+AAC (MP4) and VP9+Opus (WebM). AV1-in-MP4 stays off: unverified on devices.
-            val caps = JSONObject().put("media_muxer", true).put("av1_mux", false).put("ffmpeg", false)
-            ok(init(ctx.applicationContext.filesDir.resolve("engine").path, caps.toString()))
+            ok(init(ctx.applicationContext.filesDir.resolve("engine").path, ""))
             started = true
         }
     }

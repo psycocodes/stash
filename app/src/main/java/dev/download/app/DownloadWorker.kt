@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ServiceInfo
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -17,6 +16,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONObject
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * Runs the engine queue. WorkManager persists the request, so queued downloads resume after
@@ -24,14 +24,17 @@ import org.json.JSONObject
  */
 class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     companion object {
-        private const val CHANNEL = "downloads"
+        internal const val CHANNEL = "downloads"
         private const val NOTIFY_ID = 1
+        internal val drain = ReentrantLock(true)
 
         fun kick(ctx: Context) {
-            val req = OneTimeWorkRequest.Builder(DownloadWorker::class.java)
+            val builder = OneTimeWorkRequest.Builder(DownloadWorker::class.java)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .build()
+            // If a worker already owns the queue, schedule a regular follow-up without the
+            // compatibility foreground notification that expedited work can show before it runs.
+            if (!drain.isLocked) builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            val req = builder.build()
             WorkManager.getInstance(ctx).enqueueUniqueWork("queue", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
 
@@ -44,7 +47,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
     private fun notification(text: String, progress: Int?): Notification {
         channel(applicationContext)
         val open = PendingIntent.getActivity(
-            applicationContext, 0, Intent(applicationContext, MainActivity::class.java),
+            applicationContext, 0, ShareProbe.queueIntent(applicationContext),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return Notification.Builder(applicationContext, CHANNEL)
@@ -64,7 +67,24 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
     override fun getForegroundInfo(): ForegroundInfo = info("Preparing", null)
 
     override fun doWork(): Result {
+        try {
+            drain.lockInterruptibly()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return Result.retry()
+        }
+        try {
+            return if (isStopped) Result.retry() else runQueue()
+        } finally {
+            drain.unlock()
+        }
+    }
+
+    private fun runQueue(): Result {
         Core.ensure(applicationContext)
+        if (!Core.ok(Core.hasWork()).getBoolean("work") && Core.ok(Core.ready()).getJSONArray("jobs").length() == 0) {
+            return Result.success()
+        }
         // Background starts can be refused (Android 12+); the work still runs, just without the notification.
         runCatching { setForegroundAsync(info("Preparing", null)).get() }
         val ticker = Thread {
@@ -92,7 +112,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         } finally {
             ticker.interrupt()
         }
-        return Result.success()
+        return if (isStopped) Result.retry() else Result.success()
     }
 
     private fun status(): Pair<String, Int?>? {

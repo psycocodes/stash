@@ -1,6 +1,7 @@
 package dev.download.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -8,6 +9,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.abs
@@ -17,33 +19,38 @@ import kotlin.math.abs
  * then copies the results into the user's folder. Mirrors rust/engine/src/finalize.rs.
  */
 object Finalizer {
+    @Synchronized
     fun runAll(ctx: Context) {
         val jobs = Core.ok(Core.ready()).getJSONArray("jobs")
         for (i in 0 until jobs.length()) {
             val job = jobs.getJSONObject(i)
             val id = job.getLong("id")
             val result = try {
-                JSONObject().put("files", JSONArray(finalize(ctx, job.getJSONObject("output"))))
+                val destination = Store.shareOutputForJob(ctx, job) ?: ShareOutput(
+                    Store.folder(ctx) ?: throw CoreError("Choose an output folder, then retry"), null,
+                )
+                JSONObject().put("files", JSONArray(finalize(ctx, job.getJSONObject("output"), destination)))
             } catch (e: Exception) {
                 JSONObject().put("error", e.message ?: e.javaClass.simpleName)
             }
             Core.ok(Core.finalized(id, result.toString()))
+            if (result.has("files")) Store.forgetShareOutput(ctx, id)
         }
     }
 
     private class Part(val role: String, val file: File, val ext: String, val lang: String?)
 
-    private fun finalize(ctx: Context, out: JSONObject): List<String> {
-        val tree = Store.folder(ctx) ?: throw CoreError("Choose an output folder, then retry")
+    private fun finalize(ctx: Context, out: JSONObject, destination: ShareOutput): List<String> {
         val cr = ctx.contentResolver
         val parts = out.getJSONArray("parts").let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.map {
                 Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.str("lang"))
             }
         }
-        var stem = out.getString("stem")
+        val defaultStem = out.getString("stem")
+        var stem = defaultStem
         val wanted = out.getString("ext")
-        val dir = Saf.dir(cr, tree, out.str("folder"))
+        val folder = out.str("folder")
         val results = mutableListOf<Uri>()
         val video = parts.firstOrNull { it.role == "video" }
         val audio = parts.firstOrNull { it.role == "audio" }
@@ -53,16 +60,42 @@ object Finalizer {
         val needsVideo = expected?.getBoolean("video") ?: legacyPair
         val needsAudio = expected?.getBoolean("audio") ?: legacyPair
         val duration = expected?.optLong("duration_seconds", 0L) ?: 0L
-        fun publish(file: File, ext: String) {
+        fun validateMedia(file: File, removeOnError: Boolean) {
             if (needsVideo || needsAudio) {
                 try {
                     validate(file, needsVideo, needsAudio, duration)
                 } catch (e: Exception) {
-                    if (file != media?.file) file.delete()
+                    if (removeOnError) file.delete()
                     throw CoreError("Media validation failed: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
-            results += Saf.writeFile(cr, tree, dir, stem, ext, file)
+        }
+        fun publish(file: File, ext: String) {
+            validateMedia(file, removeOnError = file != media?.file)
+            stem = destination.stem(defaultStem, ext)
+            fun write(source: File) = source.inputStream().use { destination.write(ctx, folder, stem, ext, Saf.mimeFor(ext), it) }
+            val cover = destination.coverUrl
+            if (cover == null) {
+                results += write(file)
+            } else {
+                if (ext != "mp4" && ext != "m4a") throw CoreError("Cannot embed a thumbnail in .$ext")
+                if (file.parentFile!!.usableSpace < file.length()) throw CoreError("Free more space to embed the thumbnail")
+                val tagged = File.createTempFile("cover-", ".$ext", file.parentFile)
+                try {
+                    try {
+                        val bitmap = StashThumbnails.fetch(cover) ?: throw CoreError("Could not load the thumbnail")
+                        val jpeg = ByteArrayOutputStream()
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 88, jpeg)) throw CoreError("Could not encode the thumbnail")
+                        Mp4Cover.write(file, tagged, jpeg.toByteArray())
+                        validateMedia(tagged, removeOnError = false)
+                    } catch (e: Exception) {
+                        throw CoreError("Could not embed thumbnail: ${e.message ?: e.javaClass.simpleName}")
+                    }
+                    results += write(tagged)
+                } finally {
+                    tagged.delete()
+                }
+            }
         }
         if (video != null && audio != null) {
             val merged = File(video.file.parentFile, "merged.$wanted")
@@ -102,7 +135,9 @@ object Finalizer {
         // Subtitles follow the media file's final name ("x (1).webm" → "x (1).en.vtt") so players pair them.
         results.firstOrNull()?.let { Saf.name(cr, it) }?.let { stem = it.substringBeforeLast('.') }
         for (s in parts.filter { it.role == "subtitle" }) {
-            results += Saf.writeFile(cr, tree, dir, "$stem.${s.lang ?: "und"}", s.ext, s.file)
+            results += s.file.inputStream().use {
+                destination.write(ctx, folder, "$stem.${s.lang ?: "und"}", s.ext, Saf.mimeFor(s.ext), it)
+            }
         }
         if (results.isEmpty()) throw CoreError("Nothing was downloaded")
         return results.map { it.toString() }
