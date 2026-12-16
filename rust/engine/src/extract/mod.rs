@@ -4,6 +4,7 @@ pub mod abcnews;
 pub mod acast;
 pub mod acfun;
 pub mod amp;
+pub mod aparat;
 pub mod applepodcasts;
 pub mod archiveorg;
 pub mod ard;
@@ -82,6 +83,7 @@ pub mod sharechat;
 pub mod shemaroome;
 pub mod simplecast;
 pub mod snapchat;
+pub mod soop;
 pub mod soundcloud;
 pub mod spreaker;
 pub mod steam;
@@ -93,6 +95,7 @@ pub mod telegram;
 pub mod tenor;
 pub mod tiktok;
 pub mod tumblr;
+pub mod tver;
 pub mod tunein;
 pub mod twitcasting;
 pub mod twitch;
@@ -227,6 +230,9 @@ const SITES_BY_HOST: &[Site] = &[
     site!(espn),
     site!(fifa),
     site!(mlb),
+    site!(soop),
+    site!(aparat),
+    site!(tver),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -431,6 +437,9 @@ pub const SITES: &[(&str, &str)] = &[
     ("FIFA+", "Videos on fifa.com (fifa.com/<lang>/watch/<id>, fifa.com/fifaplus/<lang>/watch/<id>): the HLS master from the UpLynk preplay endpoint. DRM-flagged videos fail. Verified 2026-12-16: a 28 s highlight downloaded in full (1080p H.264 + AAC, 28.3 s) and the 2006 Final full match replay probed; DRM refusal and generic-fallback paths are tested offline only."),
     ("MLB", "Video clips (mlb.com/video/<slug>, mlb.com/<team>/video/<slug>, legacy .../c-<id>, and m.mlb.com/shared/video/embed/embed.html?content_id=<id>): the progressive MP4 (up to 720p59 on modern clips), adaptive HLS playlist, and WebVTT captions when present. MLB.TV game streams (/tv/...) require an MLB account and fail; other MLB pages fall back to generic discovery. Verified 2026-12-16: a 28 s modern clip downloaded in full (720p H.264 + AAC, 27.8 s) with English VTT captions, a legacy c-<id> clip probed, and an MLB.TV link refused; embed and generic-fallback paths are tested offline or unverified."),
     ("Likee", "Videos (likee.video/@<user>/video/<id>, likee.video/v/<code>): the MP4 from the page, the watermark-free copy preferred. Unverified: every Likee page redirected to its not-found page from the test network on 2026-12-16, so this is built from a synthetic page only and needs a check from another network."),
+    ("SOOP (AfreecaTV)", "Public VODs (vod.sooplive.com/player/<id>, /PLAYER/STATION/<id>): HLS (multi-part VODs expand as a playlist). Subscriber-only, private, removed and age-restricted VODs fail; live channels are not supported. Verified 2026-12-16: a 211 s VOD downloaded in full (576p H.264 + AAC, decoded), and subscriber-only, private, missing and age-restricted VODs returned their refusal errors. Multi-part playlists are tested offline only."),
+    ("Aparat", "Videos (aparat.com/v/<id>, /video/video/embed/videohash/<id>/...): HLS and progressive MP4 renditions. Password-protected and removed videos fail. Verified 2026-12-16: a 231 s video downloaded in full (360p H.264 + AAC, decoded), and a missing id failed. Password-protected and multi-tier labelled MP4 paths are tested offline only."),
+    ("TVer", "Catch-up episodes (tver.jp/episodes/<id>): HLS and WebVTT captions via TVer's STREAKS backend. Plays only in Japan; live simulcasts, DRM streams, Brightcove-only episodes and series pages fail. Unverified (needs VPN check): checked from outside Japan on 2026-12-16 up to STREAKS' GEO_RESTRICTED refusal; the playback and caption parser is tested offline only."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
