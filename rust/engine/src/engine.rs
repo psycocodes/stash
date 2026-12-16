@@ -41,12 +41,12 @@ fn space_needed(total: Option<u64>, plan: &Plan, on_disk: u64, copy_out: bool) -
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 
 /// Failures worth another attempt: network trouble, an overloaded server (HTTP 429 or 5xx), a
-/// stalled or cut-short transfer, or an expired stream link (a new attempt extracts a fresh one).
+/// stalled or cut-short transfer.
 /// Anything else (not found, private, paid, DRM, unsupported) fails at once.
 fn transient(e: &str) -> bool {
-    const MARKERS: [&str; 9] = [
+    const MARKERS: [&str; 8] = [
         "request to ", "download from ", "reading response failed", "connection error", "connection closed early",
-        "download stalled", "sent more bytes", "link expired", "invalid JSON from",
+        "download stalled", "sent more bytes", "invalid JSON from",
     ];
     let busy = e.match_indices("HTTP ").any(|(i, _)| {
         let code = &e.as_bytes()[i + 5..];
@@ -247,9 +247,16 @@ impl Engine {
                     let _ = std::fs::remove_dir_all(self.work_dir(id));
                 }
             }
-            Err(DlError::Failed(e)) => {
+            Err(error) => {
+                let (e, permanent) = match error {
+                    DlError::Failed(e) => {
+                        let permanent = !transient(&e);
+                        (e, permanent)
+                    }
+                    DlError::Expired(code) => (format!("HTTP {code}: the stream link expired again"), true),
+                    DlError::Canceled => unreachable!(),
+                };
                 // Count failures, not starts: a restart after process death must not use up retries.
-                let permanent = !transient(&e);
                 let (retry, attempts) = self
                     .update(id, |j| {
                         j.attempts += 1;
@@ -287,7 +294,18 @@ impl Engine {
     }
 
     fn process(&self, id: u64, url: &str, options: &Options, cancel: &AtomicBool) -> Result<(), DlError> {
-        let extracted = extract::extract(&self.http, url, options)?;
+        match self.process_with_http(id, url, options, cancel, &self.http) {
+            Err(DlError::Expired(_)) if cancel.load(Ordering::Relaxed) => Err(DlError::Canceled),
+            Err(DlError::Expired(_)) => {
+                // A fresh client bypasses cached pages and redirects carrying stale URLs.
+                self.process_with_http(id, url, options, cancel, &Http::new())
+            }
+            result => result,
+        }
+    }
+
+    fn process_with_http(&self, id: u64, url: &str, options: &Options, cancel: &AtomicBool, http: &Http) -> Result<(), DlError> {
+        let extracted = extract::extract(http, url, options)?;
         if cancel.load(Ordering::Relaxed) {
             return Err(DlError::Canceled);
         }
@@ -361,7 +379,7 @@ impl Engine {
         let audio_done = std::sync::atomic::AtomicU64::new(0);
         let audio_dest = side_audio.map(|a| work.join(format!("audio.{}", a.ext)));
         let side = side_audio.zip(audio_dest.clone()).map(|(a, dest)| {
-            let (http, audio_done) = (&self.http, &audio_done);
+            let audio_done = &audio_done;
             move |stop: &AtomicBool| match a.protocol {
                 crate::model::Protocol::Dash => download::hls(http, a, None, &dest, stop, &mut |_, _| {}).map(|_| 0),
                 _ => download::http(http, a, &dest, stop, &mut |done, _| audio_done.store(done, Ordering::Relaxed)),
@@ -402,7 +420,7 @@ impl Engine {
                 self.save_progress();
             };
             if download::is_segmented(f) {
-                let out = download::hls(&self.http, f, options.max_height, &dest, cancel, &mut progress)?;
+                let out = download::hls(http, f, options.max_height, &dest, cancel, &mut progress)?;
                 // A paused live recording stays where it is, so that resuming appends to it.
                 if cancel.load(Ordering::Relaxed) && self.update(id, |j| j.state) == Some(State::Paused) {
                     return Err(DlError::Canceled);
@@ -430,7 +448,7 @@ impl Engine {
                 let role = if parts.iter().any(|p| p.role == Role::Audio) { Role::Video } else { role };
                 parts.push(Part { role, path: fixed.to_string_lossy().into(), ext, lang: None });
             } else {
-                base += download::http(&self.http, f, &dest, cancel, &mut progress)?;
+                base += download::http(http, f, &dest, cancel, &mut progress)?;
                 parts.push(Part { role, path: dest.to_string_lossy().into(), ext: f.ext.clone(), lang: None });
             }
         }
@@ -441,7 +459,7 @@ impl Engine {
         }
         for s in plan.subtitles.iter().chain(&hls_subs) {
             let dest = work.join(format!("sub.{}.{}", sanitize(&s.lang), s.ext));
-            if dest.exists() || download::small(&self.http, &s.url, &dest).is_ok() {
+            if dest.exists() || download::small(http, &s.url, &dest).is_ok() {
                 parts.push(Part { role: Role::Subtitle, path: dest.to_string_lossy().into(), ext: s.ext.clone(), lang: Some(s.lang.clone()) });
             }
         }
@@ -576,10 +594,11 @@ mod tests {
     #[test]
     fn only_transient_failures_retry() {
         for e in ["request to vocaroo.com failed: timed out", "download from cdn failed: io", "HTTP 503 from api.x", "HTTP 429 for HLS segment",
-                  "connection error: reset", "download stalled: server sent no data", "HTTP 403: the stream link expired or was refused", "Vocaroo answered HTTP 502 for this recording"] {
+                  "connection error: reset", "download stalled: server sent no data", "Vocaroo answered HTTP 502 for this recording"] {
             assert!(super::transient(e), "{e}");
         }
         for e in ["This Vocaroo recording was not found or has expired", "This Substack post is for paid subscribers only", "HTTP 404 from api.x",
+                  "HTTP 403 while downloading", "HTTP 410 while downloading", "HTTP 403: the stream link expired again",
                   "This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported", "Unsupported link", "ARTE: Cette vidéo n'est plus disponible.", "HTTP 5"] {
             assert!(!super::transient(e), "{e}");
         }

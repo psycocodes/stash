@@ -39,6 +39,7 @@ const LIVE_STALL: Duration = Duration::from_secs(60);
 #[derive(Debug, PartialEq)]
 pub enum Error {
     Canceled,
+    Expired(u16),
     Failed(String),
 }
 
@@ -119,6 +120,9 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
                 Some(t) => (Some(t), None),
                 None => match client.open(&f.url, &f.headers, Some((0, Some(PART - 1)))) {
                     Ok(s) if s.status == 206 => (s.total, Some(s)),
+                    Ok(s) if matches!(s.status, 403 | 410) => {
+                        return Err(Error::Failed(format!("HTTP {} while downloading", s.status)));
+                    }
                     _ => (None, None),
                 },
             };
@@ -240,7 +244,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
             // With If-Range, a whole file instead of the range means it changed.
             200 if if_range => return Err(Error::Failed(CHANGED.into())),
             200 => return Err(Error::Failed(NO_RANGES.into())),
-            403 | 410 => return Err(Error::Failed(format!("HTTP {}: the stream link expired or was refused", s.status))),
+            code @ (403 | 410) if done.load(Ordering::Relaxed) > 0 => return Err(Error::Expired(code)),
             code => {
                 *after = s.retry_after;
                 return Err(Error::Failed(format!("HTTP {code} while downloading")));
@@ -293,8 +297,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
         }
     });
     if let Some(e) = failure.into_inner().unwrap() {
-        // A cancel is reported as such even if a worker saw it as a stop first.
-        return Err(if cancel.load(Ordering::Relaxed) { Error::Canceled } else { e });
+        return Err(e);
     }
     out.sync_data()?;
     let _ = std::fs::remove_file(parts_file);
@@ -363,7 +366,7 @@ fn sequential_from(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, 
                 total = s.content_length.or(total);
                 origin = Origin::default();
             }
-            403 | 410 => return Err(Error::Failed(format!("HTTP {}: the stream link expired or was refused", s.status))),
+            code @ (403 | 410) if done > 0 => return Err(Error::Expired(code)),
             416 if s.total == Some(done) && !origin.differs(&s.validator) && total.or(origin.total).is_none_or(|t| t == done) => return Ok(done),
             code => return Err(Error::Failed(format!("HTTP {code} while downloading"))),
         }
