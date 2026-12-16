@@ -645,7 +645,8 @@ fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Pat
 /// Download a small text resource (subtitles) to `dest`. A segmented WebVTT playlist is fetched segment by
 /// segment and merged into one document; a live one is refused, since only its current window would be saved.
 pub fn small(client: &Http, url: &str, dest: &Path) -> Result<(), Error> {
-    let page = client.get(url, &[])?;
+    let get = |u: &str| client.get(u, &[]).or_else(|_| client.get(u, &[])); // a pooled connection idle since the media download may have been dropped
+    let page = get(url)?;
     if page.status >= 400 {
         return Err(Error::Failed(format!("subtitle download failed (HTTP {})", page.status)));
     }
@@ -657,7 +658,7 @@ pub fn small(client: &Http, url: &str, dest: &Path) -> Result<(), Error> {
         }
         let mut bodies = Vec::with_capacity(pl.segments.len());
         for seg in &pl.segments {
-            let s = client.get(&seg.url, &[])?;
+            let s = get(&seg.url)?;
             if s.status >= 400 {
                 return Err(Error::Failed(format!("subtitle segment failed (HTTP {})", s.status)));
             }
