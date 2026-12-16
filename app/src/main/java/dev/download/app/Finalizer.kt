@@ -56,6 +56,16 @@ object Finalizer {
                 throw CoreError("Could not merge video and audio on this device (${e.message})")
             }
             results += Saf.writeFile(cr, tree, dir, stem, wanted, merged)
+        } else if (audio != null && media == null) {
+            val ext = audioContainer(audio.file)
+            val target = File(audio.file.parentFile, "extracted.$ext")
+            try {
+                mux(listOf(audio.file to "audio/"), target, containerFor(ext), firstTrackOnly = true)
+            } catch (e: Exception) {
+                target.delete()
+                throw CoreError("Could not extract audio on this device (${e.message})")
+            }
+            results += Saf.writeFile(cr, tree, dir, stem, ext, target)
         } else if (media != null) {
             var file = media.file
             var ext = media.ext
@@ -87,10 +97,30 @@ object Finalizer {
         else -> MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
     }
 
+    private fun audioContainer(file: File): String {
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(file.path)
+            for (i in 0 until ex.trackCount) {
+                val mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+                if (!mime.startsWith("audio/")) continue
+                return when (mime) {
+                    MediaFormat.MIMETYPE_AUDIO_AAC -> "m4a"
+                    MediaFormat.MIMETYPE_AUDIO_OPUS -> "ogg"
+                    MediaFormat.MIMETYPE_AUDIO_VORBIS -> "webm"
+                    else -> throw CoreError("This device cannot extract $mime into a supported audio container")
+                }
+            }
+            throw CoreError("No audio track in ${file.name}")
+        } finally {
+            ex.release()
+        }
+    }
+
     private class Src(val ex: MediaExtractor, val tracks: MutableMap<Int, Int> = mutableMapOf())
 
     /** Copy matching tracks into one container. An empty prefix selects all audio and video tracks. */
-    fun mux(inputs: List<Pair<File, String>>, out: File, format: Int) {
+    fun mux(inputs: List<Pair<File, String>>, out: File, format: Int, firstTrackOnly: Boolean = false) {
         val muxer = MediaMuxer(out.path, format)
         val srcs = mutableListOf<Src>()
         try {
@@ -104,7 +134,7 @@ object Finalizer {
                     val f = ex.getTrackFormat(i)
                     val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
                     val matches = if (prefix.isEmpty()) mime.startsWith("video/") || mime.startsWith("audio/") else mime.startsWith(prefix)
-                    if (matches) {
+                    if (matches && (!firstTrackOnly || src.tracks.isEmpty())) {
                         ex.selectTrack(i)
                         if (f.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxSize = maxOf(maxSize, f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
                         src.tracks[i] = muxer.addTrack(f)

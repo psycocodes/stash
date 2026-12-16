@@ -322,6 +322,7 @@ impl Engine {
         let mut hls_subs: Vec<crate::model::Subtitle> = Vec::new();
         let mut base = 0u64;
         let mut last = Instant::now();
+        let extract_audio = plan.video.is_none() && plan.audio.is_some();
         // A separate audio stream downloads alongside the video: HTTPS with HTTPS (its bytes count in
         // progress) and DASH with DASH (progress follows the video's segments).
         let dash = crate::model::Protocol::Dash;
@@ -348,7 +349,7 @@ impl Engine {
         for (role, f) in streams {
             let name = match role {
                 Role::Video => "video",
-                Role::Audio => "audio",
+                Role::Audio if !extract_audio => "audio",
                 _ => "media",
             };
             let dest = work.join(format!("{name}.{}", f.ext));
@@ -395,6 +396,9 @@ impl Engine {
                 let fixed = work.join(format!("{name}.{ext}"));
                 if fixed != dest {
                     std::fs::rename(&dest, &fixed)?;
+                }
+                if extract_audio && parts.iter().any(|p| p.role == Role::Audio) {
+                    continue; // The HLS variant supplied a separate audio rendition.
                 }
                 let role = if parts.iter().any(|p| p.role == Role::Audio) { Role::Video } else { role };
                 parts.push(Part { role, path: fixed.to_string_lossy().into(), ext, lang: None });

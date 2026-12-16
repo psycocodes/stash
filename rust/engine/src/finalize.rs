@@ -11,13 +11,37 @@ pub fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     (0..).map(|n| dir.join(name(n))).find(|p| !p.exists()).unwrap()
 }
 
-fn ffmpeg(bin: &Path, args: &[&str]) -> Result<(), String> {
+fn ffmpeg(bin: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let out = Command::new(bin).arg("-hide_banner").arg("-loglevel").arg("error").arg("-y").args(args).output().map_err(|e| format!("cannot run ffmpeg: {e}"))?;
     if out.status.success() {
-        Ok(())
+        Ok(out.stdout)
     } else {
         Err(format!("ffmpeg failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
     }
+}
+
+fn audio_ext(codec: &str) -> &str {
+    match codec {
+        "aac" => "m4a",
+        "opus" => "ogg",
+        _ => "mka",
+    }
+}
+
+fn extract_audio(bin: &Path, source: &str, dir: &Path, stem: &str) -> Result<PathBuf, String> {
+    let copy = ["-i", source, "-map", "0:a:0", "-c", "copy"];
+    // The framecrc header identifies the copied stream even on installs without ffprobe.
+    let header = ffmpeg(bin, &[&copy[..], &["-frames:a", "0", "-f", "framecrc", "pipe:1"]].concat())
+        .map_err(|e| format!("Could not read the audio track: {e}"))?;
+    let header = String::from_utf8_lossy(&header);
+    let codec = header.lines().find_map(|line| line.strip_prefix("#codec_id 0: ")).ok_or("ffmpeg did not report the audio codec")?;
+    let target = unique_path(dir, stem, audio_ext(codec.trim()));
+    let path = target.to_string_lossy();
+    if let Err(e) = ffmpeg(bin, &[&copy[..], &[path.as_ref()]].concat()) {
+        let _ = std::fs::remove_file(&target);
+        return Err(format!("Could not extract audio: {e}"));
+    }
+    Ok(target)
 }
 
 fn move_file(from: &Path, to: &Path) -> Result<(), String> {
@@ -48,6 +72,10 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
             args.push(&t);
             ffmpeg(bin, &args)?;
             Some(target)
+        }
+        (None, Some(a), None) => {
+            let bin = ffmpeg_bin.ok_or("Audio-only download needs ffmpeg to extract audio from the video; install ffmpeg and run without --no-ffmpeg")?;
+            Some(extract_audio(bin, &a.path, &dir, &out.stem)?)
         }
         (_, _, Some(m)) => {
             // Fragmented MP4 (concatenated HLS fMP4 segments) keeps the source clock, e.g. a
@@ -107,6 +135,13 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_copy_uses_a_container_for_the_actual_codec() {
+        assert_eq!(audio_ext("aac"), "m4a");
+        assert_eq!(audio_ext("opus"), "ogg");
+        assert_eq!(audio_ext("ac3"), "mka");
+    }
 
     #[test]
     fn long_unicode_title_with_duplicate_and_caption() {
