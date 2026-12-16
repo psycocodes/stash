@@ -7,11 +7,13 @@
 //! change the apparent location. DRM-flagged videos fail.
 //!
 //! Independent implementation; yt-dlp's `pbs.py` (Unlicense) was read for the player page flow, the
-//! redirect service and its error codes. Verified 2026-12-16 from India, logged out, on the
-//! non-restricted `pbs.org/video/2365245528` (FRONTLINE, 6851 s, HLS and 720p MP4 encodings).
+//! redirect service and its error codes. Verified 2026-12-16 from India, logged out: probes of
+//! `pbs.org/video/2365245528` and `/2365641075` (FRONTLINE, HLS plus MP4 encodings) and a full download of
+//! `/2365297690` at 360p (5050 s, h264 + aac, English WebVTT, ffmpeg decode clean). Other videos'
+//! player pages say "not available" from India.
 //! Not covered: station-domain pages (`thirteen.org`, `pbssocal.org`, …), `pbskids.org`, and the
-//! old `pbs.org/wgbh/…` article pages with tabbed or JS-built players. Region-restricted videos
-//! were not tested: no US exit was available.
+//! old `pbs.org/wgbh/…` article pages with tabbed or JS-built players. The 403 region answer of the
+//! redirect service was not seen live: the free VPN plan has no US exit choice (RO only).
 
 use super::{file_format, hls_format};
 use crate::http::Http;
