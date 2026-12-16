@@ -50,6 +50,7 @@ pub mod mastodon;
 pub mod medaltv;
 pub mod mediafire;
 pub mod mixcloud;
+pub mod mlb;
 pub mod mux;
 pub mod naver;
 pub mod nhk;
@@ -205,6 +206,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(patreon),
     site!(espn),
     site!(fifa),
+    site!(mlb),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -397,6 +399,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Patreon", "Public posts (patreon.com/posts/<title>-<id>, /<creator>/posts/<id>, /creation?hid=<id>): the post's video (HLS, with its auto-generated captions), audio or attached media files; an embedded YouTube/Vimeo player goes to that site, and a post with several media becomes a playlist. Patrons-only and image-only posts fail. Verified 2026-12-16: an 18 s video with captions (H.264 + AAC) and a 98-minute podcast MP3. Playlist, embed and in-text media paths are tested offline only."),
     ("ESPN", "Video clips (espn.com/video/clip/_/id/<id>, espn.com/video/clip?id=<id>, espn.com/video/iframe/twitter/?id=<id>, espn.com/<section>/video/<id>/<slug>, and espn.go.com / espn.in / espn.co.uk / espn.com.au / espn.com.br equivalents): the progressive MP4 and adaptive HLS playlist from the public clip API. Authenticated WatchESPN streams and non-clip pages fall back to generic discovery. Verified 2026-12-16: a 17 s clip downloaded in full (1080p H.264 + AAC, 17.9 s) and espn.in probed; iframe, section-video and generic-fallback paths are tested offline or unverified."),
     ("FIFA+", "Videos on fifa.com (fifa.com/<lang>/watch/<id>, fifa.com/fifaplus/<lang>/watch/<id>): the HLS master from the UpLynk preplay endpoint. DRM-flagged videos fail. Verified 2026-12-16: a 28 s highlight downloaded in full (1080p H.264 + AAC, 28.3 s) and the 2006 Final full match replay probed; DRM refusal and generic-fallback paths are tested offline only."),
+    ("MLB", "Video clips (mlb.com/video/<slug>, mlb.com/<team>/video/<slug>, legacy .../c-<id>, and m.mlb.com/shared/video/embed/embed.html?content_id=<id>): the progressive MP4 (up to 720p59 on modern clips), adaptive HLS playlist, and WebVTT captions when present. MLB.TV game streams (/tv/...) require an MLB account and fail; other MLB pages fall back to generic discovery. Verified 2026-12-16: a 28 s modern clip downloaded in full (720p H.264 + AAC, 27.8 s) with English VTT captions, a legacy c-<id> clip probed, and an MLB.TV link refused; embed and generic-fallback paths are tested offline or unverified."),
     ("Likee", "Videos (likee.video/@<user>/video/<id>, likee.video/v/<code>): the MP4 from the page, the watermark-free copy preferred. Unverified: every Likee page redirected to its not-found page from the test network on 2026-12-16, so this is built from a synthetic page only and needs a check from another network."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
