@@ -86,7 +86,12 @@ fn main() {
         if let Some(j) = engine.jobs().into_iter().find(|j| j.id == id) {
             match j.state {
                 State::Downloaded => match engine.finalize_local(id, &out, ffmpeg.as_deref()) {
-                    Ok(files) => files.iter().for_each(|f| println!("{f}")),
+                    Ok(result) => {
+                        if let Some(note) = result.note {
+                            eprintln!("#{id}: {note}");
+                        }
+                        result.files.iter().for_each(|f| println!("{f}"));
+                    }
                     Err(e) => {
                         failed.store(true, Ordering::Relaxed);
                         eprintln!("#{id}: finalise failed: {e}")

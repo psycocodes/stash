@@ -44,6 +44,13 @@ pub struct Part {
     pub lang: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExpectedMedia {
+    pub video: bool,
+    pub audio: bool,
+    pub duration_seconds: Option<u64>,
+}
+
 /// What the platform finaliser must produce.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Output {
@@ -55,6 +62,9 @@ pub struct Output {
     /// Sub-folder inside the user's output folder (playlist name), sanitised.
     pub folder: Option<String>,
     pub parts: Vec<Part>,
+    /// Absent for non-media files and jobs downloaded by older versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_media: Option<ExpectedMedia>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
