@@ -12,6 +12,7 @@ pub mod audioboom;
 pub mod audius;
 pub mod arte;
 pub mod bandcamp;
+pub mod bandlab;
 pub mod bbc;
 pub mod bilibili;
 pub mod bilibililive;
@@ -32,11 +33,14 @@ pub mod dw;
 pub mod facebook;
 pub mod flickr;
 pub mod foxnews;
+pub mod freesound;
 pub mod generic;
+pub mod genius;
 pub mod giphy;
 pub mod jamendo;
 pub mod googledrive;
 pub mod hearthis;
+pub mod iheart;
 pub mod imgur;
 pub mod instagram;
 pub mod jiosaavn;
@@ -50,6 +54,7 @@ pub mod mastodon;
 pub mod medaltv;
 pub mod mediafire;
 pub mod mixcloud;
+pub mod mixlr;
 pub mod mux;
 pub mod naver;
 pub mod nhk;
@@ -85,6 +90,7 @@ pub mod telegram;
 pub mod tenor;
 pub mod tiktok;
 pub mod tumblr;
+pub mod tunein;
 pub mod twitcasting;
 pub mod twitch;
 pub mod twitter;
@@ -123,6 +129,10 @@ const SITES_BY_HOST: &[Site] = &[
     site!(bluesky),
     site!(archiveorg),
     site!(bandcamp),
+    site!(bandlab),
+    site!(freesound),
+    site!(genius),
+    site!(mixlr),
     site!(audius),
     site!(jamendo),
     site!(imgur),
@@ -164,6 +174,8 @@ const SITES_BY_HOST: &[Site] = &[
     site!(art19),
     site!(omnyfm),
     site!(hearthis),
+    site!(tunein),
+    site!(iheart),
     site!(vocaroo),
     site!(bitchute),
     site!(okru),
@@ -330,6 +342,9 @@ pub const SITES: &[(&str, &str)] = &[
     ("Bluesky", "Public posts with video (own, next to a quote, or in the quoted post) via the public API: original upload, HLS fallback, captions."),
     ("Internet Archive", "Items at archive.org/details/...: single videos and recordings, and multi-file items as playlists. Restricted items fail."),
     ("Bandcamp", "Tracks and albums on *.bandcamp.com: the free 128 kbps MP3 stream only. Purchase-only tracks fail."),
+    ("BandLab", "Tracks, posts, revisions and embeds (bandlab.com/track/<id>, /post/<id>, /revision/<id>, /embed/?id=<id>): the public M4A/MP3 mixdown or MP4 video. Albums and collections are not supported; private posts fail. Verified 2026-12-16: a 55 s track downloaded as 128 kbps AAC (.m4a); post, revision, embed, video and private-post paths are tested offline only."),
+    ("Freesound", "Sounds (freesound.org/people/<user>/sounds/<id>/): the public full-length MP3 preview (128 kbps HQ preferred, 64 kbps LQ fallback; the original WAV/FLAC upload needs a Freesound login and is not downloaded). Verified 2026-12-16: a 130 s sound downloaded as its HQ MP3 preview (180 kbps VBR, decoded)."),
+    ("Genius", "Video pages (genius.com/videos/<slug>) and articles with a Brightcove video (genius.com/a/<slug>): Brightcove HLS up to 1080p. Lyrics pages and third-party embeds (YouTube/Spotify) are not supported. Verified 2026-12-16: a 388 s video downloaded at 1080p H.264 + AAC; article pages are tested offline only."),
     ("Audius", "Tracks, playlists and albums (audius.co/<artist>/<track>, /playlist/<slug>, /album/<slug>) and artist pages (their tracks as a playlist): the public MP3 stream. Stream-gated tracks fail with that reason. Verified live on 2026-12-15 for public tracks, playlists and artist pages; the gated-track error is unverified."),
     ("Jamendo", "Tracks and albums (jamendo.com/track/<id>, /album/<id>, licensing.jamendo.com): FLAC, with MP3 (VBR and 96k) as the other formats. Downloaded on 2026-12-15."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
@@ -345,6 +360,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("MediaFire", "Public files (/file/..., /?...) and folders (/folder/... as playlists): the original file. Password-protected, malware-flagged and taken-down files fail."),
     ("Telegram", "Public channel posts with a video (t.me/<channel>/<id>): the first video of the post. Private channels fail."),
     ("Mixcloud", "Shows (mixcloud.com/<user>/<show>/): the progressive M4A, HLS as fallback. Exclusive (Select) and region-restricted shows fail."),
+    ("Mixlr", "Public recordings (<channel>.mixlr.com/recordings/<id>) and live events (<channel>.mixlr.com/events/<id>): the signed MP3/M4A/AAC/OGG recording or progressive live stream (recorded until the event ends or Ctrl-C). Ended, unstarted and non-public events fail. Verified 2026-12-16: a 2 h public recording downloaded at 192 kbps MP3 (7188 s, decoded) and an ended event returned its ended-event error; active live events are tested offline only."),
     ("Apple Podcasts", "Episode links (?i=<id>): the published MP3/M4A enclosure. Show-only links are not expanded."),
     ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
     ("Spreaker", "Podcast episodes and shows (spreaker.com/episode/...--<id>, podcast/...--<id>): MP3 audio and show playlists."),
@@ -354,6 +370,8 @@ pub const SITES: &[(&str, &str)] = &[
     ("Art19", "Podcast episodes (art19.com/shows/<show>/episodes/<uuid>, rss.art19.com/episodes/<uuid>.mp3): the published MP3. Subscriber-only episodes fail; shows are not supported. Verified live on 2026-12-16: an 8.8-minute episode downloaded and decoded (MP3), and the show-episode URL probed; the subscriber-only error is unverified."),
     ("Omny.fm", "Podcast episodes (omny.fm/shows/<show>/<episode>[/embed]), playlists (omny.fm/shows/<show>/playlists/<slug>[/embed]) and shows (omny.fm/shows/<show>): the published MP3, with playlists and shows expanded to episode links. Verified live on 2026-12-16: a 31-minute episode downloaded and decoded (MP3), and an embed page, a show and a playlist were probed."),
     ("hearthis.at", "Tracks (hearthis.at/<artist>/<track>/, optional share secret /<secret>/, /embed/) and sets (/<artist>/set/<slug>/, /set/<id>/): original download (WAV/MP3) preferred when public, else the MP3 stream. Private and fan-exclusive tracks fail. Verified live on 2026-12-15 on public tracks (WAV download and MP3 stream), a private track error, and a 6-track set; fan-exclusive tracks and private sets are unverified."),
+    ("TuneIn", "Live radio stations (tunein.com/radio/<name>-s<id>/), podcast episodes (tunein.com/podcasts/.../?topicId=<id>) and embed players (tunein.com/embed/player/<id>): direct MP3/AAC/OGG streams or HLS (stations record until Ctrl-C or pause). Show pages are not expanded; subscription-only and geo-locked stations fail. Verified 2026-12-16: Jazz24 live recorded for 22 s (40 s buffered, 128 kbps MP3) and a 300 s BBC News episode downloaded at 128 kbps MP3; embed players and geo-locked/subscription errors are tested offline only."),
+    ("iHeartRadio", "Podcast episodes (iheart.com/podcast/<show>/episode/<title>-<id>) and podcast shows (iheart.com/podcast/<show>-<id>, iheartpodcastnetwork.com, expanded as a playlist): the published MP3/M4A enclosure. Live radio stations are not supported (US/CA/AU geo-locked and session-gated). Verified 2026-12-16: a 122 s episode downloaded at 128 kbps MP3 (decoded), and an embed episode URL and show playlist were probed."),
     ("Vocaroo", "Voice recordings (vocaroo.com/<id>, voca.ro/<id>, vocaroo.com/embed/<id>): the MP3 audio."),
     ("Substack", "Posts with a video or podcast audio (<pub>.substack.com/p/<slug>): the HLS video or the podcast audio, with cover and duration. Paid posts fail with a paid-subscriber error. Custom domains are not matched. Downloaded on 2026-12-15: a 69-minute podcast (MP3) and a 29-minute 1080p video (HLS). Paid-post marker unverified."),
     ("BitChute", "Videos (bitchute.com/video/<id>/): the MP4 or HLS stream. Channels and playlists are not supported."),
