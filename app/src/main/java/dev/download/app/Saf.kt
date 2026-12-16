@@ -7,6 +7,7 @@ import android.provider.DocumentsContract.Document
 import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.InputStream
+import java.util.UUID
 
 /** Writing into the user's folder through the Storage Access Framework. */
 object Saf {
@@ -50,17 +51,39 @@ object Saf {
         }
     }
 
-    /** Create `stem.ext` in `dir` (never overwriting) and fill it from `input`. */
+    /** Publish a completed copy by rename when the provider supports it. */
     fun write(cr: ContentResolver, tree: Uri, dir: Uri, stem: String, ext: String, mime: String, input: InputStream): Uri {
         val name = uniqueName(cr, tree, dir, stem, ext)
-        val doc = DocumentsContract.createDocument(cr, dir, mime, name) ?: throw CoreError("Cannot create \"$name\" in the output folder")
+        val temp = DocumentsContract.createDocument(cr, dir, mime, ".dlpart-${UUID.randomUUID()}")
+            ?: throw CoreError("Cannot create temporary document in the output folder")
+        var published = false
         try {
-            (cr.openOutputStream(doc, "w") ?: throw CoreError("Cannot write \"$name\"")).use { out -> input.copyTo(out, 256 * 1024) }
-        } catch (e: Exception) {
-            runCatching { DocumentsContract.deleteDocument(cr, doc) }
-            throw e
+            (cr.openOutputStream(temp, "w") ?: throw CoreError("Cannot write \"$name\"")).use { out -> input.copyTo(out, 256 * 1024) }
+            val renamed = try {
+                DocumentsContract.renameDocument(cr, temp, name)
+            } catch (_: Exception) {
+                null
+            }
+            if (renamed != null) {
+                published = true
+                return renamed
+            }
+
+            // Some providers cannot rename documents. Fall back to a direct final copy.
+            val doc = DocumentsContract.createDocument(cr, dir, mime, name)
+                ?: throw CoreError("Cannot create \"$name\" in the output folder")
+            try {
+                (cr.openInputStream(temp) ?: throw CoreError("Cannot read temporary document")).use { source ->
+                    (cr.openOutputStream(doc, "w") ?: throw CoreError("Cannot write \"$name\"")).use { out -> source.copyTo(out, 256 * 1024) }
+                }
+                return doc
+            } catch (e: Exception) {
+                runCatching { DocumentsContract.deleteDocument(cr, doc) }
+                throw e
+            }
+        } finally {
+            if (!published) runCatching { DocumentsContract.deleteDocument(cr, temp) }
         }
-        return doc
     }
 
     fun name(cr: ContentResolver, doc: Uri): String? =
