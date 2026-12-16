@@ -1,6 +1,6 @@
 //! Blocking HTTP client shared by extractors and downloaders.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ const TEXT_LIMIT: u64 = 16 * 1024 * 1024;
 /// How long `get_cached` reuses a page, and how many it keeps.
 const CACHE_TTL: Duration = Duration::from_secs(120);
 const CACHE_ENTRIES: usize = 32;
+const CACHE_BYTES: usize = 8 * 1024 * 1024;
+const CACHE_ENTRY_BYTES: usize = CACHE_BYTES / 4;
 
 /// How long `open` reuses where a media URL redirected to (archive.org's redirect alone costs ~0.8 s,
 /// paid on every ranged part otherwise), and how many such URLs it remembers.
@@ -29,7 +31,7 @@ const REDIRECT_ENTRIES: usize = 256;
 pub struct Http {
     agent: Agent,
     /// Pages fetched with `get_cached`, keyed by URL and headers.
-    cache: Arc<Mutex<HashMap<String, (Instant, Page)>>>,
+    cache: Arc<Mutex<PageCache>>,
     /// Media URL → the URL its redirects ended at, for `open`; `None` when that target turned out
     /// to be single-use (Dropbox answers 403 on a second request to it).
     redirects: Arc<Mutex<HashMap<String, (Instant, Option<String>)>>>,
@@ -43,6 +45,38 @@ pub struct Page {
     pub body: String,
     /// `name=value` pairs from the response's Set-Cookie headers, joined for a Cookie header.
     pub cookies: String,
+}
+
+#[derive(Default)]
+struct PageCache {
+    entries: VecDeque<CachedPage>,
+}
+
+struct CachedPage {
+    key: String,
+    stored: Instant,
+    page: Page,
+    bytes: usize,
+}
+
+impl PageCache {
+    fn get(&self, key: &str) -> Option<Page> {
+        self.entries.iter().find(|e| e.key == key && e.stored.elapsed() < CACHE_TTL).map(|e| e.page.clone())
+    }
+
+    fn insert(&mut self, key: String, page: &Page) {
+        // Cloning the page copies just the used bytes of its strings.
+        let bytes = key.capacity() + page.body.len() + page.final_url.len() + page.content_type.len() + page.cookies.len();
+        if bytes > CACHE_ENTRY_BYTES {
+            return;
+        }
+        self.entries.retain(|e| e.key != key && e.stored.elapsed() < CACHE_TTL);
+        let mut total: usize = self.entries.iter().map(|e| e.bytes).sum();
+        while total + bytes > CACHE_BYTES || self.entries.len() >= CACHE_ENTRIES {
+            total -= self.entries.pop_front().expect("cache has entries to evict").bytes;
+        }
+        self.entries.push_back(CachedPage { key, stored: Instant::now(), page: page.clone(), bytes });
+    }
 }
 
 /// An open response whose body has not been read yet.
@@ -144,20 +178,12 @@ impl Http {
     /// reads again (a multi-part video's page), and a preview followed by the download.
     pub fn get_cached(&self, url: &str, headers: Headers) -> Result<Page, String> {
         let key = format!("{url}\n{headers:?}");
-        if let Some((t, p)) = self.cache.lock().unwrap().get(&key) {
-            if t.elapsed() < CACHE_TTL {
-                return Ok(p.clone());
-            }
+        if let Some(page) = self.cache.lock().unwrap().get(&key) {
+            return Ok(page);
         }
         let page = self.get(url, headers)?;
         if page.status == 200 {
-            let mut c = self.cache.lock().unwrap();
-            c.retain(|_, (t, _)| t.elapsed() < CACHE_TTL);
-            if c.len() >= CACHE_ENTRIES {
-                let oldest = c.iter().min_by_key(|(_, (t, _))| *t).map(|(k, _)| k.clone());
-                oldest.map(|k| c.remove(&k));
-            }
-            c.insert(key, (Instant::now(), page.clone()));
+            self.cache.lock().unwrap().insert(key, &page);
         }
         Ok(page)
     }
@@ -291,6 +317,59 @@ pub fn host_of(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn cache_page(size: usize) -> super::Page {
+        super::Page {
+            status: 200,
+            final_url: "https://example.com/page".into(),
+            content_type: "text/html".into(),
+            body: "x".repeat(size),
+            cookies: String::new(),
+        }
+    }
+
+    #[test]
+    fn cache_evicts_oldest_pages_to_fit_byte_budget() {
+        use super::{CACHE_BYTES, CACHE_ENTRY_BYTES, PageCache};
+
+        let mut cache = PageCache::default();
+        let large = cache_page(CACHE_ENTRY_BYTES - 1024);
+        let small = cache_page(CACHE_ENTRY_BYTES / 2);
+        cache.insert("oldest".into(), &small);
+        cache.insert("second".into(), &small);
+        for i in 0..4 {
+            cache.insert(i.to_string(), &large);
+        }
+        assert!(cache.get("oldest").is_none());
+        assert!(cache.get("second").is_none());
+        assert!(cache.get("0").is_some());
+        assert_eq!(cache.entries.len(), 4);
+        assert!(cache.entries.iter().map(|e| e.bytes).sum::<usize>() <= CACHE_BYTES);
+
+        cache.insert("oversized".into(), &cache_page(CACHE_ENTRY_BYTES + 1));
+        assert!(cache.get("oversized").is_none());
+        assert_eq!(cache.entries.len(), 4);
+    }
+
+    #[test]
+    fn cache_expires_replaces_and_limits_small_entries() {
+        use super::{CACHE_ENTRIES, CACHE_TTL, PageCache};
+        use std::time::Instant;
+
+        let mut cache = PageCache::default();
+        let small = cache_page(2);
+        cache.insert("expired".into(), &small);
+        cache.entries[0].stored = Instant::now() - CACHE_TTL;
+        assert!(cache.get("expired").is_none());
+        for i in 0..=CACHE_ENTRIES {
+            cache.insert(i.to_string(), &small);
+        }
+        assert!(cache.get("0").is_none());
+        cache.insert("1".into(), &cache_page(5));
+        assert_eq!(cache.get("1").unwrap().body.len(), 5);
+        assert_eq!(cache.entries.len(), CACHE_ENTRIES);
+        assert!(cache.entries.iter().all(|e| e.key != "expired"));
+    }
+
     #[test]
     fn browser_header_order() {
         let h = super::browser_headers("https://a.example:8443/x", &[("referer", "r"), ("User-Agent", "ua"), ("Cookie", "c=1")]);
