@@ -12,6 +12,7 @@ pub mod bilibili;
 pub mod bilibililive;
 pub mod bitchute;
 pub mod bluesky;
+pub mod boxcom;
 pub mod brightcove;
 pub mod bunnycdn;
 pub mod cbsnews;
@@ -130,6 +131,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(instagram),
     site!(reddit),
     site!(dropbox),
+    site!(boxcom),
     site!(videopress),
     site!(bunnycdn),
     site!(mux),
@@ -310,6 +312,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("JioSaavn", "Songs (jiosaavn.com/song/<slug>/<id>, saavn.com/s/song/…): the 320 kbps M4A when the song offers it, else 128 kbps. Albums (/album/…) and playlists (/featured/…, /s/playlist/…) expand to their songs. Verified live on 2026-12-15: one song downloaded at 320 kbps, one album, and the first 50-song page of one playlist. Unverified: playlists longer than one page, and the error for JioSaavn Pro or region-locked songs, which is a generic message. Artist pages and shows are not supported."),
     ("PeerTube", "Videos on any PeerTube instance (/videos/watch/..., /w/...), with captions."),
     ("Dropbox", "Shared files (/s/..., /scl/fi/...): the original file. Shared folders and password-protected links fail."),
+    ("Box", "Shared files (<account>.app.box.com/s/<name>[/file/<id>], ent.box.com): the original file, with the file name as title. Shared folders, password-protected links and files with downloads turned off fail. Downloaded on 2026-12-16: one public 74 s 720p H.264+AAC video."),
     ("Google Drive", "Files shared with anyone who has the link: the original file. Folders and Google Docs fail; the large-file warning page is handled but unverified."),
     ("Pixeldrain", "Shared files (/u/<id>, /api/file/<id>) and lists (/l/<id>): the original file with its real name. Captcha-gated and rate-limited files fail; list expansion is based on the API spec and unverified on a populated list."),
     ("MediaFire", "Public files (/file/..., /?...) and folders (/folder/... as playlists): the original file. Password-protected, malware-flagged and taken-down files fail."),
