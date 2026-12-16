@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 use ureq::Agent;
 
 type Response = ureq::http::Response<ureq::Body>;
+type RedirectCache = HashMap<String, (Instant, Option<String>)>;
 
 const MAX_REDIRECTS: usize = 10;
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
@@ -15,8 +16,8 @@ const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 pub const BROWSER_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
 
-/// Largest text body (HTML/JSON) the engine will buffer.
-const TEXT_LIMIT: u64 = 16 * 1024 * 1024;
+/// Largest text body (HTML, JSON or manifest) the engine will buffer.
+pub(crate) const TEXT_LIMIT: u64 = 16 * 1024 * 1024;
 
 /// How long `get_cached` reuses a page, and how many it keeps.
 const CACHE_TTL: Duration = Duration::from_secs(120);
@@ -36,7 +37,7 @@ pub struct Http {
     cache: Arc<Mutex<PageCache>>,
     /// Media URL → the URL its redirects ended at, for `open`; `None` when that target turned out
     /// to be single-use (Dropbox answers 403 on a second request to it).
-    redirects: Arc<Mutex<HashMap<String, (Instant, Option<String>)>>>,
+    redirects: Arc<Mutex<RedirectCache>>,
 }
 
 #[derive(Clone)]
@@ -220,7 +221,18 @@ impl Http {
             .with_config()
             .limit(TEXT_LIMIT)
             .read_to_string()
-            .map_err(|e| format!("reading response failed: {e}"))?;
+            .map_err(|e| match e {
+                ureq::Error::BodyExceedsLimit(_) => format!("Response text exceeds the {TEXT_LIMIT}-byte limit"),
+                _ => format!("reading response failed: {e}"),
+            })?;
+        let is_hls = body.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}').starts_with("#EXTM3U")
+            || content_type.to_ascii_lowercase().contains("mpegurl")
+            || url::Url::parse(&final_url).is_ok_and(|u| {
+                u.path().rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("m3u8"))
+            });
+        if (200..300).contains(&status) && is_hls {
+            crate::hls::check_limits(&body)?;
+        }
         Ok(Page { status, retry_after, final_url, content_type, body, cookies })
     }
 
@@ -494,6 +506,24 @@ mod tests {
         });
         assert!(start.elapsed() < Duration::from_secs(2));
         assert!(wait_for_retry(Duration::ZERO, None));
+    }
+
+    #[test]
+    fn http_reports_hls_limits_before_returning_a_playlist() {
+        let (base, server) = serve_requests(2, |request| {
+            let body = if request.starts_with("GET /segments ") {
+                "#EXTM3U\n".to_string() + &"seg.ts\n".repeat(crate::hls::MAX_SEGMENTS + 1)
+            } else {
+                "x".repeat(super::TEXT_LIMIT as usize + 1)
+            };
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+        });
+        let http = super::Http::new();
+        let count_err = http.get(&format!("{base}/segments"), &[]).err().unwrap();
+        assert!(count_err.contains("200000-segment limit"), "{count_err}");
+        let size_err = http.get(&format!("{base}/size.m3u8"), &[]).err().unwrap();
+        assert!(size_err.contains("16777216-byte limit"), "{size_err}");
+        server.join().unwrap();
     }
 
     fn cache_page(size: usize) -> super::Page {
