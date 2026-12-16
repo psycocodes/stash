@@ -96,6 +96,7 @@ pub mod wsj;
 pub mod wistia;
 pub mod youtube;
 pub mod zdf;
+pub mod zoom;
 
 use crate::http::Http;
 use crate::model::{Extracted, Format, Options, Protocol};
@@ -207,6 +208,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(wikimedia),
     site!(ccc),
     site!(infoq),
+    site!(zoom),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -401,6 +403,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Wikimedia Commons", "Public media files (commons.wikimedia.org/wiki/File:<name>): the original file, transcoded derivatives, and timedtext WebVTT subtitles. Verified live on 2026-12-16: a 45 s 240p WebM (VP9+Opus, 1.5 MB) and its German VTT track downloaded and decoded; the 1080p stream (>4 MB, 4 parallel range workers) and additional concurrent subtitle requests hit HTTP 429 from Wikimedia's CDN under the current downloader."),
     ("media.ccc.de", "Conference talks (media.ccc.de/v/<slug>) and conference playlists (/c/<conf>): progressive MP4/WebM, audio-only MP3/Opus, and SRT subtitles. Verified live on 2026-12-16: a 113 s 1080p H.264+AAC talk downloaded and decoded; 30C3 talk formats and the 37-event DS2023 conference playlist were probed."),
     ("InfoQ", "Presentations (infoq.com/presentations/<slug>, /<lang>/presentations/<slug>): CloudFront-signed MP4 video and optional MP3 audio. Verified live on 2026-12-16: a 61-minute presentation MP4 (H.264+AAC, 135 MB) and a 61-minute audio MP3 (59 MB) downloaded and decoded."),
+    ("Zoom", "Public cloud recordings (<host>.zoom.us/rec/play|share/<id>) and Zoom Clips (zoom.us/clips/share/<id>): MP4 streams (with-share, camera, screen) with VTT captions, or HLS for Clips. Passcode-protected, email-gated and expired recordings fail. Verified live on 2026-12-16: a 1080p Zoom Clip downloaded and decoded, a 2 h Detroit share recording and its VTT captions were probed (200 OK), and an expired recording failed with Zoom's message; passcode-protected recordings are unverified."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
