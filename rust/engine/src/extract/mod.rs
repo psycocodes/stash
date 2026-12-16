@@ -23,6 +23,7 @@ pub mod boxcom;
 pub mod brightcove;
 pub mod bunnycdn;
 pub mod cbsnews;
+pub mod ccc;
 pub mod chzzk;
 pub mod cloudflarestream;
 pub mod cnbc;
@@ -45,6 +46,7 @@ pub mod googledrive;
 pub mod hearthis;
 pub mod iheart;
 pub mod imgur;
+pub mod infoq;
 pub mod instagram;
 pub mod jiosaavn;
 pub mod jwplayer;
@@ -70,6 +72,7 @@ pub mod okru;
 pub mod omnyfm;
 pub mod onedrive;
 pub mod patreon;
+pub mod pbs;
 pub mod peertube;
 pub mod picarto;
 pub mod radiogarden;
@@ -105,10 +108,12 @@ pub mod videopress;
 pub mod vidyard;
 pub mod vimeo;
 pub mod vocaroo;
+pub mod wikimedia;
 pub mod wsj;
 pub mod wistia;
 pub mod youtube;
 pub mod zdf;
+pub mod zoom;
 
 use crate::http::Http;
 use crate::model::{Extracted, Format, Options, Protocol};
@@ -233,6 +238,11 @@ const SITES_BY_HOST: &[Site] = &[
     site!(soop),
     site!(aparat),
     site!(tver),
+    site!(wikimedia),
+    site!(ccc),
+    site!(infoq),
+    site!(zoom),
+    site!(pbs),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -440,6 +450,11 @@ pub const SITES: &[(&str, &str)] = &[
     ("SOOP (AfreecaTV)", "Public VODs (vod.sooplive.com/player/<id>, /PLAYER/STATION/<id>): HLS (multi-part VODs expand as a playlist). Subscriber-only, private, removed and age-restricted VODs fail; live channels are not supported. Verified 2026-12-16: a 211 s VOD downloaded in full (576p H.264 + AAC, decoded), and subscriber-only, private, missing and age-restricted VODs returned their refusal errors. Multi-part playlists are tested offline only."),
     ("Aparat", "Videos (aparat.com/v/<id>, /video/video/embed/videohash/<id>/...): HLS and progressive MP4 renditions. Password-protected and removed videos fail. Verified 2026-12-16: a 231 s video downloaded in full (360p H.264 + AAC, decoded), and a missing id failed. Password-protected and multi-tier labelled MP4 paths are tested offline only."),
     ("TVer", "Catch-up episodes (tver.jp/episodes/<id>): HLS and WebVTT captions via TVer's STREAKS backend. Plays only in Japan; live simulcasts, DRM streams, Brightcove-only episodes and series pages fail. Unverified (needs VPN check): checked from outside Japan on 2026-12-16 up to STREAKS' GEO_RESTRICTED refusal; the playback and caption parser is tested offline only."),
+    ("Wikimedia Commons", "Public media files (commons.wikimedia.org/wiki/File:<name>): the original file, transcoded derivatives, and timedtext WebVTT subtitles. Verified live on 2026-12-16: a 45 s 240p WebM (VP9+Opus, 1.5 MB) and its German VTT track downloaded and decoded; the 1080p stream (>4 MB, 4 parallel range workers) and additional concurrent subtitle requests hit HTTP 429 from Wikimedia's CDN under the current downloader."),
+    ("media.ccc.de", "Conference talks (media.ccc.de/v/<slug>) and conference playlists (/c/<conf>): progressive MP4/WebM, audio-only MP3/Opus, and SRT subtitles. Verified live on 2026-12-16: a 113 s 1080p H.264+AAC talk downloaded and decoded; 30C3 talk formats and the 37-event DS2023 conference playlist were probed."),
+    ("InfoQ", "Presentations (infoq.com/presentations/<slug>, /<lang>/presentations/<slug>): CloudFront-signed MP4 video and optional MP3 audio. Verified live on 2026-12-16: a 61-minute presentation MP4 (H.264+AAC, 135 MB) and a 61-minute audio MP3 (59 MB) downloaded and decoded."),
+    ("Zoom", "Public cloud recordings (<host>.zoom.us/rec/play|share/<id>) and Zoom Clips (zoom.us/clips/share/<id>): MP4 streams (with-share, camera, screen) with VTT captions, or HLS for Clips. Passcode-protected, email-gated and expired recordings fail. Verified live on 2026-12-16: a 1080p Zoom Clip downloaded and decoded, a 2 h Detroit share recording and its VTT captions were probed (200 OK), and an expired recording failed with Zoom's message; passcode-protected recordings are unverified."),
+    ("PBS", "US-only public television videos (pbs.org, player.pbs.org, pbskids.org, member stations): HLS/MP4 streams and captions. Unverified (needs VPN check): built on 2026-12-16 from yt-dlp logic and offline fixtures only; player pages returned video-unavailable from the non-US test network."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
