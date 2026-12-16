@@ -8,6 +8,7 @@ use crate::http::Http;
 use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol};
 use regex::Regex;
 use std::io::Read;
+use std::sync::LazyLock;
 
 pub const NAME: &str = "generic";
 
@@ -253,16 +254,25 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
 
 /// Text of an XML element body: CDATA unwrapped, tags stripped, entities decoded.
 fn xml_text(s: &str) -> String {
-    let s = Regex::new(r"(?s)<!\[CDATA\[(.*?)\]\]>").unwrap().replace_all(s, "$1");
+    static CDATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<!\[CDATA\[(.*?)\]\]>").unwrap());
+    let s = CDATA.replace_all(s, "$1");
     ytdlp_utils::clean_html(&s)
 }
 
 /// Entries of an RSS/podcast, Atom or XSPF document: enclosure (else link) per item, or track location.
 fn feed(xml: &str, base: &str) -> Option<(Option<String>, Vec<PlaylistEntry>)> {
-    let first = |re: &str, s: &str| Regex::new(re).unwrap().captures(s).map(|c| c[1].to_string());
+    let title_re = Regex::new(r"(?s)<title[^>]*>(.*?)</title>").unwrap();
+    let title = |s: &str| title_re.captures(s).map(|c| xml_text(&c[1])).filter(|t| !t.is_empty());
     let abs = |u: String| url::Url::parse(base).and_then(|b| b.join(ytdlp_utils::unescape_html(u.trim()).as_str())).ok().map(|u| u.to_string());
     let (item_re, url_res): (&str, &[&str]) = if Regex::new(r"<rss[\s>]").unwrap().is_match(xml) {
-        (r"(?s)<item[\s>](.*?)</item>", &[r#"<enclosure[^>]+url=["']([^"']+)"#, r#"<media:content[^>]+url=["']([^"']+)"#, r"(?s)<link>(.*?)</link>"])
+        // Podcast feeds may list artwork before the audio rendition.
+        (r"(?s)<item[\s>](.*?)</item>", &[
+            r#"<enclosure[^>]+url=["']([^"']+)"#,
+            r#"<media:content[^>]+(?:type=["'](?:audio|video)/|medium=["'](?:audio|video)["'])[^>]+url=["']([^"']+)"#,
+            r#"<media:content[^>]+url=["']([^"']+)["'][^>]+(?:type=["'](?:audio|video)/|medium=["'](?:audio|video)["'])"#,
+            r#"<media:content[^>]+url=["']([^"']+)"#,
+            r"(?s)<link>(.*?)</link>",
+        ])
     } else if Regex::new(r"<feed[\s>]").unwrap().is_match(xml) {
         (r"(?s)<entry[\s>](.*?)</entry>", &[r#"<link[^>]+rel=["']enclosure["'][^>]+href=["']([^"']+)"#, r#"<link[^>]+href=["']([^"']+)"#])
     } else if Regex::new(r"<playlist[^>]+xspf").unwrap().is_match(xml) {
@@ -270,18 +280,19 @@ fn feed(xml: &str, base: &str) -> Option<(Option<String>, Vec<PlaylistEntry>)> {
     } else {
         return None;
     };
+    let urls: Vec<_> = url_res.iter().map(|re| Regex::new(re).unwrap()).collect();
     let entries: Vec<PlaylistEntry> = Regex::new(item_re)
         .unwrap()
         .captures_iter(xml)
         .filter_map(|c| {
             let item = &c[1];
-            let url = url_res.iter().find_map(|re| first(re, item).map(|u| xml_text(&u)).and_then(abs))?;
-            Some(PlaylistEntry { url, title: first(r"(?s)<title[^>]*>(.*?)</title>", item).map(|t| xml_text(&t)).filter(|t| !t.is_empty()) })
+            let url = urls.iter().find_map(|re| re.captures(item).map(|c| xml_text(&c[1])).and_then(abs))?;
+            Some(PlaylistEntry { url, title: title(item) })
         })
         .collect();
     // The feed's own title is the first <title> outside any item.
     let head = Regex::new(r"(?s)<(?:item|entry|track)[\s>]").unwrap().split(xml).next().unwrap_or("");
-    (!entries.is_empty()).then(|| (first(r"(?s)<title[^>]*>(.*?)</title>", head).map(|t| xml_text(&t)).filter(|t| !t.is_empty()), entries))
+    (!entries.is_empty()).then(|| (title(head), entries))
 }
 
 /// Extension for a URL whose server says it is audio, video or HLS; `None` for pages and errors.
@@ -336,6 +347,14 @@ mod tests {
         let html = r#"<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebPage"},
             {"@type":"VideoObject","name":"Talk","contentUrl":"https:\/\/cdn.example\/t.mp4","embedUrl":"https://www.youtube.com/embed/abc"}]}</script>"#;
         assert_eq!(discover(html, "https://site.example/"), vec!["https://cdn.example/t.mp4", "https://www.youtube.com/embed/abc"]);
+    }
+
+    #[test]
+    fn podcast_artwork_does_not_hide_audio() {
+        for audio in [r#"url="ep.mp3" type="audio/mpeg""#, r#"medium="audio" url="ep.mp3""#] {
+            let rss = format!(r#"<rss><item><media:content url="thumb.jpg" medium="image"/><media:content {audio}/></item></rss>"#);
+            assert_eq!(feed(&rss, "https://s/feed.xml").unwrap().1[0].url, "https://s/ep.mp3");
+        }
     }
 
     #[test]

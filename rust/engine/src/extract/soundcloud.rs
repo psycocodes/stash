@@ -9,9 +9,12 @@ use crate::http::Http;
 use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol};
 use regex::Regex;
 use serde_json::Value;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 pub const NAME: &str = "soundcloud";
+
+static CODEC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"codecs="([^"]+)""#).unwrap());
+static BITRATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+)k$").unwrap());
 
 const API: &str = "https://api-v2.soundcloud.com";
 
@@ -153,7 +156,7 @@ fn track(http: &Http, d: &Value, url: &str, secret: Option<&str>) -> Result<Extr
             continue;
         }
         let hls = protocol == "hls" || turl.contains("/hls");
-        let codec = Regex::new(r#"codecs="([^"]+)""#).unwrap().captures(mime).map(|c| c[1].to_string());
+        let codec = CODEC.captures(mime).map(|c| c[1].to_string());
         let aac = codec.as_deref().is_some_and(|c| c.starts_with("mp4a"));
         // "abr" presets are broken per yt-dlp; HLS other than AAC concatenates into odd containers.
         if preset.starts_with("abr") || hls && !aac {
@@ -170,7 +173,7 @@ fn track(http: &Http, d: &Value, url: &str, secret: Option<&str>) -> Result<Extr
         let snipped = t["snipped"].as_bool() == Some(true) || stream.contains("/preview/");
         previews += snipped as usize;
         let ext = if aac { "m4a".to_string() } else { ytdlp_utils::mimetype2ext(mime) };
-        let kbps = Regex::new(r"(\d+)k$").unwrap().captures(preset).and_then(|c| c[1].parse::<u64>().ok());
+        let kbps = BITRATE.captures(preset).and_then(|c| c[1].parse::<u64>().ok());
         formats.push(Format {
             id: format!("{}_{preset}", if hls { "hls" } else { "http" }),
             url: stream.to_string(),

@@ -8,8 +8,11 @@ use crate::http::Http;
 use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol};
 use regex::Regex;
 use serde_json::Value;
+use std::sync::LazyLock;
 
 pub const NAME: &str = "x";
+
+static DIMENSIONS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/(\d+)x(\d+)/").unwrap());
 
 pub fn matches(host: &str) -> bool {
     let h = host.trim_start_matches("www.").trim_start_matches("mobile.").trim_start_matches("m.");
@@ -79,7 +82,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
             for v in d.pointer("/video_info/variants").and_then(Value::as_array).into_iter().flatten() {
                 let (Some(u), Some(ct)) = (v["url"].as_str(), v["content_type"].as_str()) else { continue };
                 let hls = ct.contains("mpegURL") || u.contains(".m3u8");
-                let height = Regex::new(r"/(\d+)x(\d+)/").unwrap().captures(u).and_then(|c| c[2].parse().ok());
+                let height = DIMENSIONS.captures(u).and_then(|c| c[2].parse().ok());
                 formats.push(Format {
                     id: if hls { "hls".into() } else { format!("mp4-{}", v["bitrate"].as_u64().unwrap_or(0)) },
                     url: u.to_string(),

@@ -12,8 +12,11 @@ use crate::http::Http;
 use crate::model::{Extracted, Format, Media, Options};
 use regex::Regex;
 use serde_json::Value;
+use std::sync::LazyLock;
 
 pub const NAME: &str = "tiktok";
+
+static RESOLUTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"_(\d{3,4})p_").unwrap());
 
 pub fn matches(host: &str) -> bool {
     matches!(host, "tiktok.com" | "www.tiktok.com" | "m.tiktok.com" | "vm.tiktok.com" | "vt.tiktok.com" | "www.tiktokv.com")
@@ -99,7 +102,7 @@ fn formats(item: &Value, cookies: &str) -> Vec<Format> {
         let key = b.pointer("/PlayAddr/UrlKey").and_then(Value::as_str).unwrap_or("");
         // UrlKey looks like "<id>_h264_540p_..." or "..._bytevc1_1080p_..."; bytevc2 (VVC) is unplayable.
         let codec = if key.contains("bytevc2") { continue } else if key.contains("bytevc1") { "h265" } else { "h264" };
-        let res = Regex::new(r"_(\d{3,4})p_").unwrap().captures(key).and_then(|c| c[1].parse::<u64>().ok()).map(|r| if r == 540 { 576 } else { r });
+        let res = RESOLUTION.captures(key).and_then(|c| c[1].parse::<u64>().ok()).map(|r| if r == 540 { 576 } else { r });
         // The resolution names the short side.
         let height = res.map(|r| if w > 0 && h > w { r * h / w.max(1) } else { r } as u32);
         let size = b.pointer("/PlayAddr/DataSize").and_then(|x| x.as_u64().or_else(|| x.as_str()?.parse().ok()));
