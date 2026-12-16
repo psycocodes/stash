@@ -131,13 +131,13 @@ impl Http {
 
     /// GET (or POST with `body`), following redirects. Header lines go out in a browser's order
     /// and casing: Cloudflare-fronted CDNs (Dailymotion) refuse lowercase or reordered names.
-    /// Cookies set along a redirect chain go to later hops on the same host, as in a browser (a
+    /// Cookies set along a redirect chain go to later hops on the same origin (a
     /// SharePoint share link sets its guest cookie on the first 302), and are returned as `name=value`s.
     fn send(&self, url: &str, headers: Headers, mut body: Option<&str>) -> Result<(Response, String, Vec<String>), String> {
         let mut url = url.to_string();
         let mut headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let mut jar: Vec<String> = Vec::new();
-        for _ in 0..=MAX_REDIRECTS {
+        for hop in 0..=MAX_REDIRECTS {
             let refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
             let lines = browser_headers(&url, &refs);
             let resp = match body {
@@ -154,23 +154,33 @@ impl Http {
             if !matches!(status, 301 | 302 | 303 | 307 | 308) {
                 return Ok((resp, url, jar));
             }
-            let set = set_cookies(&resp);
-            let next = url::Url::parse(&url).and_then(|b| b.join(&location)).map_err(|_| format!("bad redirect from {}", host_of(&url)))?.to_string();
-            if host_of(&next) != host_of(&url) {
-                headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization"));
-                jar.clear(); // earlier hosts' cookies are not returned with this host's page
-            } else if !set.is_empty() {
-                let old = headers.iter().position(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|i| headers.remove(i).1);
-                let names: Vec<&str> = set.iter().filter_map(|c| c.split('=').next()).collect();
-                let kept = old.iter().flat_map(|o| o.split("; ")).filter(|c| !names.contains(&c.split('=').next().unwrap_or(""))).map(str::to_string);
-                headers.push(("Cookie".into(), kept.chain(set.iter().cloned()).collect::<Vec<_>>().join("; ")));
-                jar.extend(set);
+            if hop == MAX_REDIRECTS {
+                break;
+            }
+            let bad_redirect = |_| format!("bad redirect from {}", host_of(&url));
+            let current = url::Url::parse(&url).map_err(bad_redirect)?;
+            let next = current.join(&location).map_err(bad_redirect)?;
+            if !matches!(next.scheme(), "http" | "https") {
+                return Err(format!("unsupported redirect scheme {} from {}", next.scheme(), host_of(&url)));
+            }
+            if current.origin() != next.origin() {
+                headers.retain(|(k, _)| !credential_header(k));
+                jar.clear(); // earlier origins' cookies are not returned with this page
+            } else {
+                let set = set_cookies(&resp);
+                if !set.is_empty() {
+                    let old = headers.iter().position(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|i| headers.remove(i).1);
+                    let names: Vec<&str> = set.iter().filter_map(|c| c.split('=').next()).collect();
+                    let kept = old.iter().flat_map(|o| o.split("; ")).filter(|c| !names.contains(&c.split('=').next().unwrap_or(""))).map(str::to_string);
+                    headers.push(("Cookie".into(), kept.chain(set.iter().cloned()).collect::<Vec<_>>().join("; ")));
+                    jar.extend(set);
+                }
             }
             if !matches!(status, 307 | 308) {
                 body = None;
                 headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
             }
-            url = next;
+            url = next.into();
         }
         Err(format!("too many redirects from {}", host_of(&url)))
     }
@@ -234,15 +244,16 @@ impl Http {
 
     /// Open `url`, optionally for the byte range `start..=end`.
     /// Open a media stream. Where `url` redirected recently, go straight to the target (dropping
-    /// Cookie and Authorization if it is on another host, as a redirect would); a 4xx other than
+    /// Cookie and Authorization if it is on another origin, as a redirect would); a 4xx other than
     /// rate limiting can mean the target expired, so forget it and go through `url` again.
     pub fn open(&self, url: &str, headers: &[(String, String)], range: Option<(u64, Option<u64>)>) -> Result<Stream, String> {
         let known = self.redirects.lock().unwrap().get(url).filter(|(t, _)| t.elapsed() < REDIRECT_TTL).map(|(_, f)| f.clone());
         if let Some(Some(target)) = &known {
-            let cross = host_of(target) != host_of(url);
+            let same_origin = url::Url::parse(url).ok().zip(url::Url::parse(target).ok())
+                .is_some_and(|(from, to)| from.origin() == to.origin());
             let kept: Vec<(String, String)> = headers
                 .iter()
-                .filter(|(k, _)| !cross || !(k.eq_ignore_ascii_case("cookie") || k.eq_ignore_ascii_case("authorization")))
+                .filter(|(k, _)| same_origin || !credential_header(k))
                 .cloned()
                 .collect();
             match self.open_direct(target, &kept, range) {
@@ -287,6 +298,10 @@ impl Http {
         let reader = Box::new(resp.into_body().into_reader());
         Ok(Stream { status, retry_after, final_url, content_type, content_length, total, content_disposition, live, reader })
     }
+}
+
+fn credential_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("cookie") || name.eq_ignore_ascii_case("authorization")
 }
 
 fn retry_after(resp: &Response) -> Option<Duration> {
@@ -542,6 +557,64 @@ mod tests {
         assert_eq!(names, ["Host", "User-Agent", "Accept", "Accept-Encoding", "referer", "Cookie"]);
         assert_eq!(h[0].1, "a.example:8443");
         assert_eq!(h[1].1, "ua");
+    }
+
+    #[test]
+    fn redirects_reject_non_http_schemes() {
+        let (base, server) = serve_requests(1, |_| {
+            "HTTP/1.1 302 Found\r\nLocation: file:///some/path\r\nContent-Length: 0\r\n\r\n".into()
+        });
+        let err = super::Http::new().get(&base, &[]).err().unwrap();
+        assert!(err.contains("unsupported redirect scheme file"), "{err}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn redirects_stop_at_the_hop_limit() {
+        use super::{Http, MAX_REDIRECTS};
+
+        let mut hop = 0;
+        let (base, server) = serve_requests(2 * (MAX_REDIRECTS + 1), move |request| {
+            hop += 1;
+            let head = if hop == MAX_REDIRECTS + 1 && request.starts_with("GET /finite ") {
+                "200 OK"
+            } else if request.starts_with("GET /finite ") {
+                "302 Found\r\nLocation: /finite"
+            } else {
+                "302 Found\r\nLocation: /loop"
+            };
+            format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let http = Http::new();
+        assert_eq!(http.get(&format!("{base}/finite"), &[]).unwrap().status, 200);
+        let err = http.get(&format!("{base}/loop"), &[]).err().unwrap();
+        assert!(err.contains("too many redirects"), "{err}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn redirect_and_cached_target_strip_credentials_on_origin_change() {
+        // A different port is a different origin even on the same host.
+        let (target, target_server) = serve_requests(2, |request| {
+            assert!(request.starts_with("GET /file "));
+            assert!(!request.lines().filter_map(|l| l.split_once(':')).any(|(name, _)| super::credential_header(name)));
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
+        });
+        let (base, origin_server) = serve_requests(2, move |request| {
+            let names: Vec<_> = request.lines().filter_map(|l| l.split_once(':')).map(|(name, _)| name.to_ascii_lowercase()).collect();
+            assert!(names.iter().any(|name| name == "authorization"));
+            assert!(names.iter().any(|name| name == "cookie"));
+            let location = if request.starts_with("GET /origin ") { "/next".into() } else { format!("{target}/file") };
+            format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let url = format!("{base}/origin");
+        let headers = [("aUtHoRiZaTiOn".into(), "example".into()), ("cOoKiE".into(), "example=1".into())];
+        let http = super::Http::new();
+        for _ in 0..2 {
+            assert_eq!(http.open(&url, &headers, None).unwrap().status, 200);
+        }
+        origin_server.join().unwrap();
+        target_server.join().unwrap();
     }
 
     /// A local server: `/reuse` redirects to a reusable target, `/once` to a fresh single-use one.
