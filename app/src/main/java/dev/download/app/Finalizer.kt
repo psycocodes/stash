@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
+import kotlin.math.abs
 
 /**
  * Android finaliser: merges or re-containers downloaded streams with MediaMuxer (no re-encoding),
@@ -47,6 +48,22 @@ object Finalizer {
         val video = parts.firstOrNull { it.role == "video" }
         val audio = parts.firstOrNull { it.role == "audio" }
         val media = parts.firstOrNull { it.role == "media" }
+        val expected = out.optJSONObject("expected_media")
+        val legacyPair = video != null && audio != null
+        val needsVideo = expected?.getBoolean("video") ?: legacyPair
+        val needsAudio = expected?.getBoolean("audio") ?: legacyPair
+        val duration = expected?.optLong("duration_seconds", 0L) ?: 0L
+        fun publish(file: File, ext: String) {
+            if (needsVideo || needsAudio) {
+                try {
+                    validate(file, needsVideo, needsAudio, duration)
+                } catch (e: Exception) {
+                    if (file != media?.file) file.delete()
+                    throw CoreError("Media validation failed: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+            results += Saf.writeFile(cr, tree, dir, stem, ext, file)
+        }
         if (video != null && audio != null) {
             val merged = File(video.file.parentFile, "merged.$wanted")
             try {
@@ -55,7 +72,7 @@ object Finalizer {
                 merged.delete()
                 throw CoreError("Could not merge video and audio on this device (${e.message})")
             }
-            results += Saf.writeFile(cr, tree, dir, stem, wanted, merged)
+            publish(merged, wanted)
         } else if (audio != null && media == null) {
             val ext = audioContainer(audio.file)
             val target = File(audio.file.parentFile, "extracted.$ext")
@@ -65,7 +82,7 @@ object Finalizer {
                 target.delete()
                 throw CoreError("Could not extract audio on this device (${e.message})")
             }
-            results += Saf.writeFile(cr, tree, dir, stem, ext, target)
+            publish(target, ext)
         } else if (media != null) {
             var file = media.file
             var ext = media.ext
@@ -80,7 +97,7 @@ object Finalizer {
                     target.delete()
                 }
             }
-            results += Saf.writeFile(cr, tree, dir, stem, ext, file)
+            publish(file, ext)
         }
         // Subtitles follow the media file's final name ("x (1).webm" → "x (1).en.vtt") so players pair them.
         results.firstOrNull()?.let { Saf.name(cr, it) }?.let { stem = it.substringBeforeLast('.') }
@@ -97,24 +114,56 @@ object Finalizer {
         else -> MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
     }
 
-    private fun audioContainer(file: File): String {
+    private inline fun <T> withExtractor(file: File, read: (MediaExtractor) -> T): T {
         val ex = MediaExtractor()
         try {
             ex.setDataSource(file.path)
-            for (i in 0 until ex.trackCount) {
-                val mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
-                if (!mime.startsWith("audio/")) continue
-                return when (mime) {
-                    MediaFormat.MIMETYPE_AUDIO_AAC -> "m4a"
-                    MediaFormat.MIMETYPE_AUDIO_OPUS -> "ogg"
-                    MediaFormat.MIMETYPE_AUDIO_VORBIS -> "webm"
-                    else -> throw CoreError("This device cannot extract $mime into a supported audio container")
-                }
-            }
-            throw CoreError("No audio track in ${file.name}")
+            return read(ex)
         } finally {
             ex.release()
         }
+    }
+
+    private fun validate(file: File, needsVideo: Boolean, needsAudio: Boolean, duration: Long) = withExtractor(file) { ex ->
+        var video = false
+        var audio = false
+        var durationUs = 0L
+        for (i in 0 until ex.trackCount) {
+            val format = ex.getTrackFormat(i)
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: continue
+            when {
+                mime.startsWith("video/") -> video = true
+                mime.startsWith("audio/") -> audio = true
+                else -> continue
+            }
+            if (format.containsKey(MediaFormat.KEY_DURATION)) durationUs = maxOf(durationUs, format.getLong(MediaFormat.KEY_DURATION))
+        }
+        if (needsVideo && !video) throw CoreError("missing video track")
+        if (needsAudio && !audio) throw CoreError("missing audio track")
+        if (needsAudio && !needsVideo && video) throw CoreError("audio-only file contains a video track")
+        if (duration > 0) {
+            if (durationUs <= 0) throw CoreError("could not determine the file duration")
+            val actual = durationUs / 1_000_000.0
+            // Same tolerance as the desktop finaliser.
+            val tolerance = (duration * 0.02).coerceIn(2.0, 10.0)
+            if (abs(actual - duration) > tolerance) {
+                throw CoreError("expected about $duration s but found ${"%.2f".format(actual)} s (tolerance ${"%.2f".format(tolerance)} s)")
+            }
+        }
+    }
+
+    private fun audioContainer(file: File): String = withExtractor(file) { ex ->
+        for (i in 0 until ex.trackCount) {
+            val mime = ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+            if (!mime.startsWith("audio/")) continue
+            return when (mime) {
+                MediaFormat.MIMETYPE_AUDIO_AAC -> "m4a"
+                MediaFormat.MIMETYPE_AUDIO_OPUS -> "ogg"
+                MediaFormat.MIMETYPE_AUDIO_VORBIS -> "webm"
+                else -> throw CoreError("This device cannot extract $mime into a supported audio container")
+            }
+        }
+        throw CoreError("No audio track in ${file.name}")
     }
 
     private class Src(val ex: MediaExtractor, val tracks: MutableMap<Int, Int> = mutableMapOf())

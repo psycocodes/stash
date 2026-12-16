@@ -96,10 +96,10 @@ fn akey(f: &Format) -> (bool, u8, u64) {
 fn pick_subtitles(subs: &[Subtitle]) -> Vec<Subtitle> {
     // All author-provided tracks; site auto-captions only when no English author track exists.
     let mut out: Vec<Subtitle> = subs.iter().filter(|s| !s.auto).cloned().collect();
-    if !out.iter().any(|s| s.lang.starts_with("en")) {
-        if let Some(a) = subs.iter().find(|s| s.auto && s.lang.starts_with("en")) {
-            out.push(a.clone());
-        }
+    if !out.iter().any(|s| s.lang.starts_with("en"))
+        && let Some(a) = subs.iter().find(|s| s.auto && s.lang.starts_with("en"))
+    {
+        out.push(a.clone());
     }
     out
 }

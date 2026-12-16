@@ -4,8 +4,8 @@ use crate::command::{self, Command};
 use crate::download::{self, Error as DlError};
 use crate::extract;
 use crate::http::Http;
-use crate::jobs::{Job, Kind, Output, Part, Role, State, Store, now, sanitize};
-use crate::model::{Extracted, Options};
+use crate::jobs::{ExpectedMedia, Job, Kind, Output, Part, Role, State, Store, now, sanitize};
+use crate::model::{Extracted, Mode, Options};
 use crate::select::{self, Caps};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -47,7 +47,15 @@ fn transient(e: &str) -> bool {
 impl Engine {
     pub fn open(dir: &Path, caps: Caps) -> Result<Engine, String> {
         std::fs::create_dir_all(dir.join("work")).map_err(|e| format!("cannot create data folder: {e}"))?;
-        let store = Store::load(dir)?;
+        let mut store = Store::load(dir)?;
+        for job in &mut store.jobs {
+            // Re-plan pending audio jobs created before the finaliser could strip video.
+            if job.state == State::Downloaded && job.options.mode == Mode::Audio
+                && job.output.as_ref().is_some_and(|out| out.expected_media.is_none())
+            {
+                job.state = State::Queued;
+            }
+        }
         crate::persist::init(dir);
         let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), draining: AtomicBool::new(false), saved: Mutex::new(Instant::now()) };
         e.save();
@@ -160,10 +168,8 @@ impl Engine {
             _ => return Err(format!("Cannot {action} a job that is {:?}", j.state).to_lowercase()),
         }
         drop(st);
-        if let Some(f) = flag {
-            if matches!(action, "pause" | "cancel") {
-                f.store(true, Ordering::Relaxed);
-            }
+        if let Some(f) = flag && matches!(action, "pause" | "cancel") {
+            f.store(true, Ordering::Relaxed);
         }
         if wipe {
             let _ = std::fs::remove_dir_all(self.work_dir(id));
@@ -430,8 +436,11 @@ impl Engine {
             (None, None) => format!("{} [{}]", media.title, media.id),
         };
         let ext = plan.ext.clone();
+        let video = options.mode == Mode::Video && (plan.video.is_some() || plan.single.as_ref().is_some_and(|f| f.has_video()));
+        let audio = plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.has_audio()) || parts.iter().any(|p| p.role == Role::Audio);
+        let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds: media.duration.filter(|&d| d > 0) });
         self.update(id, |j| {
-            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts });
+            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media });
             j.state = if j.state == State::Running { State::Downloaded } else { j.state };
             j.progress = Some(1.0);
         });
@@ -481,12 +490,12 @@ impl Engine {
     }
 
     /// Desktop finaliser: merge/remux with ffmpeg when available and move results into `out_dir`.
-    pub fn finalize_local(&self, id: u64, out_dir: &Path, ffmpeg: Option<&Path>) -> Result<Vec<String>, String> {
+    pub fn finalize_local(&self, id: u64, out_dir: &Path, ffmpeg: Option<&Path>) -> Result<crate::finalize::LocalResult, String> {
         let job = self.jobs().into_iter().find(|j| j.id == id).ok_or("No such job")?;
         let out = job.output.ok_or("Job has no downloaded output")?;
         let res = crate::finalize::local(&out, out_dir, ffmpeg);
         match &res {
-            Ok(r) => self.finalized(id, r.clone(), None),
+            Ok(r) => self.finalized(id, r.files.clone(), None),
             Err(e) => self.finalized(id, vec![], Some(e.clone())),
         }
         res
