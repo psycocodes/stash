@@ -6,7 +6,8 @@ use crate::extract;
 use crate::http::Http;
 use crate::jobs::{ExpectedMedia, Job, Kind, Output, Part, Role, State, Store, now, sanitize};
 use crate::model::{Extracted, Mode, Options};
-use crate::select::{self, Caps};
+use crate::select::{self, Caps, Plan};
+use crate::storage;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +26,14 @@ pub struct Engine {
     draining: AtomicBool,
     /// When progress was last written to disk; progress ticks save at most every `PROGRESS_SAVE`.
     saved: Mutex<Instant>,
+}
+
+/// Bytes the work folder still has to gain: what is missing from the streams, plus a second copy of
+/// them while ffmpeg or MediaMuxer joins separate video and audio or changes the container.
+fn space_needed(total: Option<u64>, plan: &Plan, on_disk: u64) -> u64 {
+    let Some(total) = total else { return 0 };
+    let second_copy = plan.video.is_some() && plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.ext != plan.ext);
+    total.saturating_sub(on_disk) + if second_copy { total } else { 0 }
 }
 
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
@@ -323,6 +332,8 @@ impl Engine {
             .filter_map(|f| f.as_ref())
             .map(|f| f.filesize)
             .sum::<Option<u64>>();
+        // An unknown size proceeds; a resume only needs the bytes still missing.
+        storage::preflight(&self.dir, space_needed(total, &plan, crate::storage::dir_size(&work))).map_err(DlError::Failed)?;
         let mut parts: Vec<Part> = Vec::new();
         // Subtitle renditions found in HLS masters, used when the extractor listed none.
         let mut hls_subs: Vec<crate::model::Subtitle> = Vec::new();
@@ -504,6 +515,27 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::{Format, Protocol};
+    use crate::select::Plan;
+
+    fn fmt(ext: &str, size: Option<u64>) -> Format {
+        Format { id: ext.into(), url: String::new(), protocol: Protocol::Https, ext: ext.into(), vcodec: None, acodec: None, height: None, fps: None, bitrate: None, filesize: size, language: None, preferred: true, headers: vec![] }
+    }
+
+    #[test]
+    fn space_needed_counts_second_copy_and_resume() {
+        let plan = |single, video, audio, ext: &str| Plan { single, video, audio, subtitles: vec![], ext: ext.into() };
+        let same = plan(Some(fmt("mp4", Some(100))), None, None, "mp4");
+        assert_eq!(super::space_needed(Some(100), &same, 0), 100);
+        assert_eq!(super::space_needed(Some(100), &same, 40), 60, "a resume needs only the missing bytes");
+        assert_eq!(super::space_needed(Some(100), &same, 500), 0);
+        let remux = plan(Some(fmt("ts", Some(100))), None, None, "mp4");
+        assert_eq!(super::space_needed(Some(100), &remux, 0), 200);
+        let mux = plan(None, Some(fmt("mp4", Some(70))), Some(fmt("m4a", Some(30))), "mp4");
+        assert_eq!(super::space_needed(Some(100), &mux, 0), 200);
+        assert_eq!(super::space_needed(None, &mux, 0), 0, "unknown size proceeds");
+    }
+
     #[test]
     fn only_transient_failures_retry() {
         for e in ["request to vocaroo.com failed: timed out", "download from cdn failed: io", "HTTP 503 from api.x", "HTTP 429 for HLS segment",
