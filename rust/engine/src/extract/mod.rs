@@ -1,5 +1,6 @@
 //! Extractor registry: maps a link to the site extractor that owns it.
 
+pub mod abcnews;
 pub mod acfun;
 pub mod amp;
 pub mod applepodcasts;
@@ -179,6 +180,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(cnbc),
     site!(cnn),
     site!(foxnews),
+    site!(abcnews),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -358,6 +360,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("CNBC", "Video pages (cnbc.com/video/<yyyy>/<mm>/<dd>/<slug>.html): the adaptive HLS stream, up to 1080p. Other CNBC pages go to generic discovery. Verified 2026-12-16: a 65 s video downloaded at 1080p H.264 + AAC; premium or restricted videos are unverified."),
     ("CNN", "Video pages and articles with videos on cnn.com, edition.cnn.com, money.cnn.com and cnnespanol.cnn.com: the MP4 rendition (1080p when offered), HLS as the other format, and WebVTT captions. An article with several videos expands to a playlist. Verified 2026-12-16: a 6-minute video downloaded at 1080p H.264 + AAC with English captions. Multi-video articles and audio pages are unverified."),
     ("Fox News", "Videos (video.foxnews.com/v/<id>, foxnews.com/video/<id>, video.foxbusiness.com/v/<id>): the adaptive HLS stream (up to 720p on the tested video) and WebVTT captions. Articles are not parsed for embedded videos. Verified 2026-12-16: a 6-minute video downloaded at 720p H.264 + AAC with its captions."),
+    ("ABC News", "Videos (abcnews.go.com/.../video/<slug>-<id>, abcnews.com/video/<id>, video/embed?id=): the adaptive HLS stream. Captions (an unverified transcript format) and story pages are not handled. Verified 2026-12-16 on one video (720p H.264 + AAC); the feed reported 180 s but the file ran 18 minutes."),
 
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
