@@ -90,7 +90,12 @@ fn write_at(f: &File, mut buf: &[u8], mut off: u64) -> std::io::Result<()> {
 /// Download `f` (HTTPS) to `dest`: in parallel ranged parts when the size is known and the
 /// server honours ranges, else as one resumable stream.
 pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
-    let parts_file = dest.with_extension(format!("{}.parts", dest.extension().and_then(|e| e.to_str()).unwrap_or("part")));
+    let parts_file = beside(dest, "parts");
+    let wipe = || {
+        let _ = std::fs::remove_file(&parts_file);
+        let _ = std::fs::remove_file(dest);
+        let _ = std::fs::remove_file(beside(dest, "origin"));
+    };
     // A partial file without a parts record came from the sequential path: keep resuming it that way.
     let sequential_partial = dest.metadata().is_ok_and(|m| m.len() > 0) && !parts_file.exists();
     if !sequential_partial {
@@ -106,12 +111,17 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
         // Any known size goes the ranged way, even one part: some CDNs (Bilibili's Akamai) refuse
         // requests without a closed byte range.
         if let Some(t) = total.filter(|&t| t > 0) {
-            match parallel(client, f, t, first, dest, &parts_file, cancel, progress) {
-                Err(Error::Failed(e)) if e == NO_RANGES => {
-                    let _ = std::fs::remove_file(&parts_file);
-                    let _ = std::fs::remove_file(dest);
+            let mut first = first;
+            // A file that changed since the partial download started is downloaded again, once.
+            for again in [false, true] {
+                match parallel(client, f, t, first.take(), dest, &parts_file, cancel, progress) {
+                    Err(Error::Failed(e)) if e == CHANGED && !again => wipe(),
+                    Err(Error::Failed(e)) if e == NO_RANGES => {
+                        wipe();
+                        break;
+                    }
+                    r => return r,
                 }
-                r => return r,
             }
         }
     }
@@ -119,6 +129,45 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
 }
 
 const NO_RANGES: &str = "server ignores byte ranges";
+const CHANGED: &str = "the file changed on the server during the download";
+
+/// `<dest>.<ext>.<what>`: a record kept next to a partial download.
+fn beside(dest: &Path, what: &str) -> std::path::PathBuf {
+    dest.with_extension(format!("{}.{what}", dest.extension().and_then(|e| e.to_str()).unwrap_or("part")))
+}
+
+/// Which version of the remote file a partial download holds: its size and `Stream::validator`, kept
+/// in `<dest>.<ext>.origin`. A resume asks only for the rest of that version (`If-Range`) and starts
+/// over when the size differs or the server answers with the whole changed file.
+#[derive(Clone, Default, Debug, PartialEq)]
+struct Origin {
+    total: Option<u64>,
+    validator: Option<String>,
+}
+
+impl Origin {
+    fn load(dest: &Path) -> Origin {
+        let text = std::fs::read_to_string(beside(dest, "origin")).unwrap_or_default();
+        let mut lines = text.lines();
+        let total = lines.next().and_then(|t| t.parse().ok());
+        Origin { total, validator: lines.next().filter(|v| !v.is_empty()).map(str::to_string) }
+    }
+
+    fn save(&self, dest: &Path) -> std::io::Result<()> {
+        let total = self.total.map(|t| t.to_string()).unwrap_or_default();
+        std::fs::write(beside(dest, "origin"), format!("{total}\n{}\n", self.validator.as_deref().unwrap_or("")))
+    }
+
+    /// The request headers for the rest of this version.
+    fn headers(&self, base: &[(String, String)]) -> Vec<(String, String)> {
+        base.iter().cloned().chain(self.validator.clone().map(|v| ("If-Range".to_string(), v))).collect()
+    }
+
+    /// Whether a response with `validator` comes from another version of the file.
+    fn differs(&self, validator: &Option<String>) -> bool {
+        matches!((&self.validator, validator), (Some(a), Some(b)) if a != b)
+    }
+}
 
 /// `WORKERS` connections each take the next missing `PART` and stream it straight to its offset.
 /// Finished part indices are appended to `parts_file`, so a resume skips them. `first` is an already
@@ -127,7 +176,17 @@ const NO_RANGES: &str = "server ignores byte ranges";
 fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::Stream>, dest: &Path, parts_file: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
     let first = Mutex::new(first);
     let count = total.div_ceil(PART) as usize;
-    let finished: Vec<usize> = std::fs::read_to_string(parts_file).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).filter(|&i| i < count).collect();
+    let mut origin = Origin::load(dest);
+    let mut finished: Vec<usize> = std::fs::read_to_string(parts_file).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).filter(|&i| i < count).collect();
+    if origin.total != Some(total) {
+        // Parts of a file of another size (or of unknown origin) cannot be kept.
+        finished.clear();
+        std::fs::write(parts_file, "")?;
+        origin = Origin { total: Some(total), validator: None };
+        origin.save(dest)?;
+    }
+    let (headers, if_range) = (origin.headers(&f.headers), origin.validator.is_some());
+    let origin = Mutex::new(origin);
     let todo: Vec<usize> = (0..count).filter(|i| !finished.contains(i)).collect();
     let span = |i: usize| (i as u64 * PART, ((i as u64 + 1) * PART).min(total) - 1);
     let out = OpenOptions::new().create(true).write(true).truncate(false).open(dest)?;
@@ -141,10 +200,21 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
         let opened = if i == 0 { first.lock().unwrap().take() } else { None };
         let mut s = match opened {
             Some(s) => s,
-            None => client.open(&f.url, &f.headers, Some((start, Some(end))))?,
+            None => client.open(&f.url, &headers, Some((start, Some(end))))?,
         };
         match s.status {
-            206 => {}
+            206 => {
+                let mut o = origin.lock().unwrap();
+                if o.differs(&s.validator) {
+                    return Err(Error::Failed(CHANGED.into()));
+                }
+                if o.validator.is_none() && s.validator.is_some() {
+                    o.validator = s.validator.clone();
+                    o.save(dest)?;
+                }
+            }
+            // With If-Range, a whole file instead of the range means it changed.
+            200 if if_range => return Err(Error::Failed(CHANGED.into())),
             200 => return Err(Error::Failed(NO_RANGES.into())),
             403 | 410 => return Err(Error::Failed(format!("HTTP {}: the stream link expired or was refused", s.status))),
             code => {
@@ -181,7 +251,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
             .map(|_| {
                 sc.spawn(|| {
                     while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let r = retry(cancel, |e| e != NO_RANGES && !e.starts_with("HTTP 4"), |after| fetch(i, after));
+                        let r = retry(cancel, |e| e != NO_RANGES && e != CHANGED && !e.starts_with("HTTP 4"), |after| fetch(i, after));
                         if let Err(e) = r {
                             stop.store(true, Ordering::Relaxed);
                             failure.lock().unwrap().get_or_insert(e);
@@ -204,6 +274,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
     }
     out.sync_data()?;
     let _ = std::fs::remove_file(parts_file);
+    let _ = std::fs::remove_file(beside(dest, "origin"));
     progress(total, Some(total));
     Ok(total)
 }
@@ -211,9 +282,27 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
 /// One resumable stream (in `CHUNK` ranges when the size is known), appending to `dest`. A live
 /// radio stream (`Stream::live`) is recorded until it is stopped.
 fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
+    let r = sequential_from(client, f, dest, cancel, progress);
+    if r.is_ok() {
+        let _ = std::fs::remove_file(beside(dest, "origin"));
+    }
+    r
+}
+
+fn sequential_from(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
     let mut out = OpenOptions::new().create(true).append(true).open(dest)?;
     let mut done = out.metadata()?.len();
     let mut total = f.filesize;
+    let mut origin = Origin::load(dest);
+    let restart = |out: &mut File, done: &mut u64| -> Result<(), Error> {
+        out.set_len(0)?;
+        out.seek(SeekFrom::Start(0))?;
+        *done = 0;
+        Ok(())
+    };
+    if done > 0 && total.is_some() && origin.total.is_some_and(|t| Some(t) != total) {
+        restart(&mut out, &mut done)?; // a file of another size now
+    }
     if total.is_some_and(|t| done >= t) {
         return Ok(done);
     }
@@ -221,8 +310,15 @@ fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progr
     loop {
         let end = if chunked { Some((done + CHUNK - 1).min(total.unwrap() - 1)) } else { None };
         let range = if done > 0 || chunked { Some((done, end)) } else { None };
-        let mut s = client.open(&f.url, &f.headers, range)?;
+        let headers = if done > 0 { origin.headers(&f.headers) } else { f.headers.clone() };
+        let mut s = client.open(&f.url, &headers, range)?;
         match s.status {
+            206 if done > 0 && origin.differs(&s.validator) => {
+                // Not the version the file so far came from, though the server ignored If-Range.
+                restart(&mut out, &mut done)?;
+                origin = Origin::default();
+                continue;
+            }
             206 => {}
             200 if done == 0 => {
                 total = s.content_length.or(total);
@@ -231,11 +327,10 @@ fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progr
             // same file, and the time it was stopped is a gap.
             200 if s.live => {}
             200 => {
-                // Server ignored the range: start over rather than corrupt the file.
-                out.set_len(0)?;
-                out.seek(SeekFrom::Start(0))?;
-                done = 0;
+                // The file changed (If-Range) or the server ignores ranges: start over rather than corrupt it.
+                restart(&mut out, &mut done)?;
                 total = s.content_length.or(total);
+                origin = Origin::default();
             }
             403 | 410 => return Err(Error::Failed(format!("HTTP {}: the stream link expired or was refused", s.status))),
             416 if total.is_none_or(|t| done >= t) => return Ok(done),
@@ -243,6 +338,10 @@ fn sequential(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progr
         }
         if total.is_none() {
             total = s.total;
+        }
+        if done == 0 && !s.live {
+            origin = Origin { total, validator: s.validator.clone() };
+            origin.save(dest)?;
         }
         let before = done;
         match copy(&mut s.reader, &mut out, cancel, &mut done, total, progress) {
@@ -823,7 +922,7 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
     if pl.segments.is_empty() {
         return Err(Error::Failed("HLS playlist has no segments".into()));
     }
-    let state = dest.with_extension(format!("{}.state", dest.extension().and_then(|e| e.to_str()).unwrap_or("part")));
+    let state = beside(dest, "state");
     let (first, len) = std::fs::read_to_string(&state)
         .ok()
         .and_then(|s| s.split_once(' ').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.trim().parse::<u64>().ok()?))))
@@ -1244,6 +1343,117 @@ mod tests {
         let got = std::fs::read(&dest).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         (got, hits.load(Ordering::SeqCst))
+    }
+
+    /// The file a `versioned` server holds: its body and ETag, which a test may swap.
+    type Version = Arc<std::sync::Mutex<(Vec<u8>, String)>>;
+
+    /// Serves `/f` with ETag, byte ranges and If-Range: a range of another version gets the whole file
+    /// (200), as RFC 9110 says. Counts requests.
+    fn versioned(body: Vec<u8>, etag: &str) -> (String, Version, Arc<AtomicUsize>) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/f", l.local_addr().unwrap());
+        let file: Version = Arc::new(std::sync::Mutex::new((body, etag.to_string())));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let (f, n) = (file.clone(), hits.clone());
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let (f, n) = (f.clone(), n.clone());
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(c.try_clone().unwrap());
+                    let (mut range, mut if_range, mut line) = (None, None, String::new());
+                    while r.read_line(&mut line).unwrap() > 2 {
+                        let l = line.to_ascii_lowercase();
+                        if let Some(v) = l.strip_prefix("range: bytes=") {
+                            let (a, b) = v.trim().split_once('-').unwrap();
+                            range = Some((a.parse::<usize>().unwrap(), b.parse::<usize>().ok()));
+                        }
+                        if l.starts_with("if-range:") {
+                            if_range = Some(line[9..].trim().to_string());
+                        }
+                        line.clear();
+                    }
+                    n.fetch_add(1, Ordering::SeqCst);
+                    let (body, etag) = f.lock().unwrap().clone();
+                    let range = range.filter(|_| if_range.as_ref().is_none_or(|v| *v == etag));
+                    let (a, b, head) = match range {
+                        Some((a, b)) => {
+                            let b = b.unwrap_or(body.len() - 1).min(body.len() - 1);
+                            (a, b, format!("206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}", body.len()))
+                        }
+                        None => (0, body.len() - 1, "200 OK".to_string()),
+                    };
+                    let _ = write!(&c, "HTTP/1.1 {head}\r\nETag: {etag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b + 1 - a);
+                    let _ = (&c).write_all(&body[a..=b]);
+                });
+            }
+        });
+        (url, file, hits)
+    }
+
+    fn bytes(n: usize, seed: usize) -> Vec<u8> {
+        (0..n).map(|i| ((i * 7 + seed) % 251) as u8).collect()
+    }
+
+    /// A ranged download stopped after its first part: the part on disk and its records.
+    fn stopped_after_part_0(dest: &std::path::Path, body: &[u8], etag: &str) {
+        let mut partial = body[..super::PART as usize].to_vec();
+        partial.resize(body.len(), 0);
+        std::fs::write(dest, partial).unwrap();
+        std::fs::write(super::beside(dest, "parts"), "0 ").unwrap();
+        super::Origin { total: Some(body.len() as u64), validator: Some(etag.into()) }.save(dest).unwrap();
+    }
+
+    #[test]
+    fn ranged_resume_continues_the_same_file_and_restarts_a_changed_one() {
+        let size = 2 * super::PART as usize + 100;
+        let (old, new) = (bytes(size, 1), bytes(size, 2));
+        for changed in [false, true] {
+            let (url, file, hits) = versioned(old.clone(), "\"v1\"");
+            let dir = std::env::temp_dir().join(format!("dl-ifrange-{}-{changed}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let dest = dir.join("media.mp4");
+            stopped_after_part_0(&dest, &old, "\"v1\"");
+            if changed {
+                *file.lock().unwrap() = (new.clone(), "\"v2\"".into()); // same size, new content
+            }
+            let mut f = crate::extract::file_format("x", &url, "mp4");
+            f.filesize = Some(size as u64);
+            super::http(&crate::http::Http::new(), &f, &dest, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+            let got = std::fs::read(&dest).unwrap();
+            let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+            let _ = std::fs::remove_dir_all(&dir);
+            if changed {
+                assert!(got == new, "a changed file is downloaded again");
+            } else {
+                assert!(got == old, "content differs");
+                assert_eq!(hits.load(Ordering::SeqCst), 2, "only parts 1 and 2 are fetched");
+            }
+            assert_eq!(names, ["media.mp4"], "records are removed when done");
+        }
+    }
+
+    #[test]
+    fn streamed_resume_starts_over_when_the_file_changed() {
+        let (old, new) = (bytes(300_000, 1), bytes(300_000, 2));
+        for changed in [false, true] {
+            let (url, file, _) = versioned(old.clone(), "\"v1\"");
+            let dest = std::env::temp_dir().join(format!("dl-ifrange-seq-{}-{changed}.mp4", std::process::id()));
+            // A partial file without a parts record resumes as one stream.
+            std::fs::write(&dest, &old[..1000]).unwrap();
+            super::Origin { total: None, validator: Some("\"v1\"".into()) }.save(&dest).unwrap();
+            if changed {
+                *file.lock().unwrap() = (new.clone(), "\"v2\"".into());
+            }
+            let f = crate::extract::file_format("x", &url, "mp4");
+            super::http(&crate::http::Http::new(), &f, &dest, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+            let got = std::fs::read(&dest).unwrap();
+            let left = super::beside(&dest, "origin").exists();
+            let _ = std::fs::remove_file(&dest);
+            assert!(got == if changed { new.clone() } else { old.clone() }, "changed: {changed}");
+            assert!(!left, "origin record removed");
+        }
     }
 
     #[test]
