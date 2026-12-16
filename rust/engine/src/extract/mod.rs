@@ -38,6 +38,7 @@ pub mod giphy;
 pub mod jamendo;
 pub mod googledrive;
 pub mod hearthis;
+pub mod iheart;
 pub mod imgur;
 pub mod instagram;
 pub mod jiosaavn;
@@ -166,6 +167,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(audioboom),
     site!(hearthis),
     site!(tunein),
+    site!(iheart),
     site!(vocaroo),
     site!(bitchute),
     site!(okru),
@@ -357,6 +359,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Audioboom", "Episodes (audioboom.com/posts/<id>, /boos/<id>) and channels (/channels/<id>, /channel/<slug>, .rss as playlists): the public MP3 stream. Private and subscriber-only episodes fail. Verified live on 2026-12-15 on public episodes and channels; the locked-episode error is unverified."),
     ("hearthis.at", "Tracks (hearthis.at/<artist>/<track>/, optional share secret /<secret>/, /embed/) and sets (/<artist>/set/<slug>/, /set/<id>/): original download (WAV/MP3) preferred when public, else the MP3 stream. Private and fan-exclusive tracks fail. Verified live on 2026-12-15 on public tracks (WAV download and MP3 stream), a private track error, and a 6-track set; fan-exclusive tracks and private sets are unverified."),
     ("TuneIn", "Live radio stations (tunein.com/radio/<name>-s<id>/), podcast episodes (tunein.com/podcasts/.../?topicId=<id>) and embed players (tunein.com/embed/player/<id>): direct MP3/AAC/OGG streams or HLS (stations record until Ctrl-C or pause). Show pages are not expanded; subscription-only and geo-locked stations fail. Verified 2026-12-16: Jazz24 live recorded for 22 s (40 s buffered, 128 kbps MP3) and a 300 s BBC News episode downloaded at 128 kbps MP3; embed players and geo-locked/subscription errors are tested offline only."),
+    ("iHeartRadio", "Podcast episodes (iheart.com/podcast/<show>/episode/<title>-<id>) and podcast shows (iheart.com/podcast/<show>-<id>, iheartpodcastnetwork.com, expanded as a playlist): the published MP3/M4A enclosure. Live radio stations are not supported (US/CA/AU geo-locked and session-gated). Verified 2026-12-16: a 122 s episode downloaded at 128 kbps MP3 (decoded), and an embed episode URL and show playlist were probed."),
     ("Vocaroo", "Voice recordings (vocaroo.com/<id>, voca.ro/<id>, vocaroo.com/embed/<id>): the MP3 audio."),
     ("Substack", "Posts with a video or podcast audio (<pub>.substack.com/p/<slug>): the HLS video or the podcast audio, with cover and duration. Paid posts fail with a paid-subscriber error. Custom domains are not matched. Downloaded on 2026-12-15: a 69-minute podcast (MP3) and a 29-minute 1080p video (HLS). Paid-post marker unverified."),
     ("BitChute", "Videos (bitchute.com/video/<id>/): the MP4 or HLS stream. Channels and playlists are not supported."),
