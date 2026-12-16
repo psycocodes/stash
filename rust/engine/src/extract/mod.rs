@@ -75,6 +75,7 @@ pub mod twitcasting;
 pub mod twitch;
 pub mod twitter;
 pub mod vidio;
+pub mod videopress;
 pub mod vidyard;
 pub mod vimeo;
 pub mod vocaroo;
@@ -129,6 +130,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(instagram),
     site!(reddit),
     site!(dropbox),
+    site!(videopress),
     site!(bunnycdn),
     site!(mux),
     site!(cloudflarestream),
@@ -326,6 +328,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Rumble", "Videos (rumble.com/v<id>-<slug>.html and /embed/v<id>/): MP4 renditions when offered, otherwise the HLS master, which also carries live streams. Unverified: not yet built or downloaded on a device."),
     ("Mastodon", "Public posts with video on any instance (https://<instance>/@user/<id>): the original file."),
     ("Wistia / JW Player / Vidyard", "Hosted-player links, and the same players embedded in other sites' pages (found by the generic extractor)."),
+    ("WordPress VideoPress", "Videos (videopress.com/embed/<id>, /v/<id>, video.wordpress.com/embed/<id>) via the public WordPress.com API: the MP4 tiers (224p, 360p, 720p on a 16:9 source) and the original upload when public. Videos rated above general audiences fail. iframes in other sites' pages are found by the generic extractor. Downloaded on 2026-12-16: the demo video's 224p and 360p tiers (640x360 H.264+AAC, 10 min); a third-party page's embed was probed."),
     ("Bunny Stream", "Videos (iframe.mediadelivery.net/embed|play/<library>/<video>, player.mediadelivery.net, video.bunnycdn.com): the HLS playlist, plus the original upload when the library offers it; the embed page is read with a generic Referer. MediaCage-protected and hotlink-restricted videos fail. Downloaded on 2026-12-16: one 106 s 1080p H.264+AAC video. iframes in other sites' pages are found by the generic extractor (tested on a fixture only; no live page was found)."),
     ("Mux", "Videos (stream.new/v/<id>, player.mux.com/<id>): the public HLS stream, with the playback id as title; a signed playback token in the link is passed on (unverified). iframes and <mux-player>/<mux-video> elements in other sites' pages are found by the generic extractor. Downloaded on 2026-12-16: one 20 s 1080p H.264+AAC video from stream.new; a third-party <mux-player> page was probed, not downloaded."),
     ("Cloudflare Stream", "Videos (watch|iframe|customer-*.cloudflarestream.com/<id>, the embed player script URL with ?video=<id>, videodelivery.net): the public HLS manifest, with the video id as title. Private and signed-URL-only videos fail. Embeds in other sites' pages are found by the generic extractor. Downloaded on 2026-12-16: one 11 s 1080p H.264 video (it has no audio track), and the same player found in a third-party page (probe only)."),
