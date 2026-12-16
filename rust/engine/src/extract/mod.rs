@@ -33,6 +33,7 @@ pub mod flickr;
 pub mod foxnews;
 pub mod freesound;
 pub mod generic;
+pub mod genius;
 pub mod giphy;
 pub mod jamendo;
 pub mod googledrive;
@@ -123,6 +124,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(bandcamp),
     site!(bandlab),
     site!(freesound),
+    site!(genius),
     site!(audius),
     site!(jamendo),
     site!(imgur),
@@ -328,6 +330,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Bandcamp", "Tracks and albums on *.bandcamp.com: the free 128 kbps MP3 stream only. Purchase-only tracks fail."),
     ("BandLab", "Tracks, posts, revisions and embeds (bandlab.com/track/<id>, /post/<id>, /revision/<id>, /embed/?id=<id>): the public M4A/MP3 mixdown or MP4 video. Albums and collections are not supported; private posts fail. Verified 2026-12-16: a 55 s track downloaded as 128 kbps AAC (.m4a); post, revision, embed, video and private-post paths are tested offline only."),
     ("Freesound", "Sounds (freesound.org/people/<user>/sounds/<id>/): the public full-length MP3 preview (128 kbps HQ preferred, 64 kbps LQ fallback; the original WAV/FLAC upload needs a Freesound login and is not downloaded). Verified 2026-12-16: a 130 s sound downloaded as its HQ MP3 preview (180 kbps VBR, decoded)."),
+    ("Genius", "Video pages (genius.com/videos/<slug>) and articles with a Brightcove video (genius.com/a/<slug>): Brightcove HLS up to 1080p. Lyrics pages and third-party embeds (YouTube/Spotify) are not supported. Verified 2026-12-16: a 388 s video downloaded at 1080p H.264 + AAC; article pages are tested offline only."),
     ("Audius", "Tracks, playlists and albums (audius.co/<artist>/<track>, /playlist/<slug>, /album/<slug>) and artist pages (their tracks as a playlist): the public MP3 stream. Stream-gated tracks fail with that reason. Verified live on 2026-12-15 for public tracks, playlists and artist pages; the gated-track error is unverified."),
     ("Jamendo", "Tracks and albums (jamendo.com/track/<id>, /album/<id>, licensing.jamendo.com): FLAC, with MP3 (VBR and 96k) as the other formats. Downloaded on 2026-12-15."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
