@@ -5,6 +5,9 @@ use crate::jobs::{ExpectedMedia, Output, Role};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 /// `dir/stem.ext`, or `dir/stem (n).ext` when that name is taken.
 pub fn unique_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
@@ -29,24 +32,77 @@ fn audio_ext(codec: &str) -> &str {
     }
 }
 
-fn extract_audio(bin: &Path, source: &str, dir: &Path, stem: &str) -> Result<PathBuf, String> {
+/// Copy the first audio track of `source` into a temp file in `dir`; returns it and its extension.
+fn extract_audio(bin: &Path, source: &str, dir: &Path) -> Result<(PathBuf, String), String> {
     let copy = ["-i", source, "-map", "0:a:0", "-c", "copy"];
     // The framecrc header identifies the copied stream even on installs without ffprobe.
     let header = ffmpeg(bin, &[&copy[..], &["-frames:a", "0", "-f", "framecrc", "pipe:1"]].concat())
         .map_err(|e| format!("Could not read the audio track: {e}"))?;
     let header = String::from_utf8_lossy(&header);
     let codec = header.lines().find_map(|line| line.strip_prefix("#codec_id 0: ")).ok_or("ffmpeg did not report the audio codec")?;
-    let target = unique_path(dir, stem, audio_ext(codec.trim()));
-    let path = target.to_string_lossy();
+    let ext = audio_ext(codec.trim());
+    let tmp = partial_path(dir, ext);
+    let path = tmp.to_string_lossy();
     if let Err(e) = ffmpeg(bin, &[&copy[..], &[path.as_ref()]].concat()) {
-        let _ = std::fs::remove_file(&target);
+        let _ = std::fs::remove_file(&tmp);
         return Err(format!("Could not extract audio: {e}"));
+    }
+    Ok((tmp, ext.to_string()))
+}
+
+fn size(path: &str) -> u64 {
+    std::fs::metadata(path).map_or(0, |m| m.len())
+}
+
+/// Temp files carry this prefix, so a sweep can tell them from the user's own files.
+const PARTIAL: &str = ".dlpart-";
+
+/// A fresh temp name beside the final files (same folder, so the rename is atomic); the extension
+/// is kept because ffmpeg picks the container from it.
+fn partial_path(dir: &Path, ext: &str) -> PathBuf {
+    static N: AtomicU32 = AtomicU32::new(0);
+    dir.join(format!("{PARTIAL}{}-{}.{ext}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)))
+}
+
+/// Give the finished temp file `tmp` its final name `dir/stem.ext` (or `stem (n).ext`). The final
+/// file only ever appears complete, and two jobs finishing together never pick the same name.
+fn publish(tmp: &Path, dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, String> {
+    static NAMING: Mutex<()> = Mutex::new(());
+    let _g = NAMING.lock().unwrap_or_else(|e| e.into_inner());
+    let target = unique_path(dir, stem, ext);
+    std::fs::rename(tmp, &target).map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+    Ok(target)
+}
+
+/// Move a downloaded file to `dir/stem.ext`: a rename on the same filesystem, otherwise a copy to a
+/// temp name. Either way the file reaches its final name complete.
+fn move_file(from: &Path, dir: &Path, stem: &str, ext: &str) -> Result<PathBuf, String> {
+    let tmp = partial_path(dir, ext);
+    let copied = std::fs::rename(from, &tmp).is_err();
+    if copied {
+        std::fs::copy(from, &tmp).and_then(|_| std::fs::File::open(&tmp)?.sync_all()).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            format!("cannot write {}: {e}", dir.display())
+        })?;
+    }
+    let target = publish(&tmp, dir, stem, ext)?;
+    if copied {
+        let _ = std::fs::remove_file(from);
     }
     Ok(target)
 }
 
-fn move_file(from: &Path, to: &Path) -> Result<(), String> {
-    std::fs::rename(from, to).or_else(|_| std::fs::copy(from, to).map(|_| ()).and_then(|_| std::fs::remove_file(from))).map_err(|e| format!("cannot write {}: {e}", to.display()))
+/// Remove temp files that an interrupted run left in `dir` (older than an hour, so one being written
+/// by a run in progress stays). Only names with our own prefix are touched.
+fn sweep_partials(dir: &Path) {
+    let old = |m: &std::fs::Metadata| m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(3600));
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(PARTIAL)) {
+            if e.metadata().is_ok_and(|m| m.is_file() && old(&m)) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
 }
 
 pub struct LocalResult {
@@ -60,6 +116,7 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
         None => out_dir.to_path_buf(),
     };
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    sweep_partials(&dir);
     let part = |r: Role| out.parts.iter().find(|p| p.role == r);
     let legacy_pair = part(Role::Video).zip(part(Role::Audio)).map(|_| ExpectedMedia { video: true, audio: true, duration_seconds: None });
     let expected = out.expected_media.as_ref().or(legacy_pair.as_ref());
@@ -79,8 +136,9 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
     let main = match (part(Role::Video), part(Role::Audio), part(Role::Media)) {
         (Some(v), Some(a), _) => {
             let bin = ffmpeg_bin.ok_or("ffmpeg is needed to merge separate video and audio streams")?;
-            let target = unique_path(&dir, &out.stem, &out.ext);
-            let t = target.to_string_lossy();
+            crate::storage::preflight(&dir, size(&v.path) + size(&a.path))?;
+            let tmp = partial_path(&dir, &out.ext);
+            let t = tmp.to_string_lossy();
             let mut args = vec!["-i", &v.path, "-i", &a.path, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy"];
             if a.ext == "ts" || a.ext == "aac" {
                 args.extend(["-bsf:a", "aac_adtstoasc"]);
@@ -90,12 +148,16 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
                 args.extend(["-avoid_negative_ts", "make_zero"]);
             }
             args.push(&t);
-            ffmpeg(bin, &args)?;
-            Some(check_generated(target)?)
+            ffmpeg(bin, &args).inspect_err(|_| {
+                let _ = std::fs::remove_file(&tmp);
+            })?;
+            Some(publish(&check_generated(tmp)?, &dir, &out.stem, &out.ext)?)
         }
         (None, Some(a), None) => {
             let bin = ffmpeg_bin.ok_or("Audio-only download needs ffmpeg to extract audio from the video; install ffmpeg and run without --no-ffmpeg")?;
-            Some(check_generated(extract_audio(bin, &a.path, &dir, &out.stem)?)?)
+            crate::storage::preflight(&dir, size(&a.path))?;
+            let (tmp, ext) = extract_audio(bin, &a.path, &dir)?;
+            Some(publish(&check_generated(tmp)?, &dir, &out.stem, &ext)?)
         }
         (_, _, Some(m)) => {
             // Fragmented MP4 (concatenated HLS fMP4 segments) keeps the source clock, e.g. a
@@ -103,8 +165,9 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
             let wanted = out.ext != m.ext || fragmented(&m.path);
             match ffmpeg_bin {
                 Some(bin) if wanted => {
-                    let target = unique_path(&dir, &out.stem, &out.ext);
-                    let t = target.to_string_lossy();
+                    crate::storage::preflight(&dir, size(&m.path))?;
+                    let tmp = partial_path(&dir, &out.ext);
+                    let t = tmp.to_string_lossy();
                     // Video and audio only: copying a data track (Kick's timed ID3) into MP4 makes
                     // ffmpeg exit 0 with a file that has no moov box.
                     let mut args = vec!["-i", &m.path, "-map", "0:v?", "-map", "0:a?", "-c", "copy"];
@@ -115,16 +178,16 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
                         args.extend(["-vn"]);
                     }
                     args.push(&t);
-                    ffmpeg(bin, &args)?;
-                    Some(check_generated(target)?)
+                    ffmpeg(bin, &args).inspect_err(|_| {
+                        let _ = std::fs::remove_file(&tmp);
+                    })?;
+                    Some(publish(&check_generated(tmp)?, &dir, &out.stem, &out.ext)?)
                 }
                 _ => {
                     // No container change possible or needed: keep the bytes as served.
-                    let target = unique_path(&dir, &out.stem, &m.ext);
                     let source = Path::new(&m.path);
                     check(source)?;
-                    move_file(source, &target)?;
-                    Some(target)
+                    Some(move_file(source, &dir, &out.stem, &m.ext)?)
                 }
             }
         }
@@ -138,8 +201,7 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
         results.push(m.to_string_lossy().into_owned());
     }
     for s in out.parts.iter().filter(|p| p.role == Role::Subtitle) {
-        let target = unique_path(&dir, &format!("{stem}.{}", s.lang.as_deref().unwrap_or("und")), &s.ext);
-        move_file(Path::new(&s.path), &target)?;
+        let target = move_file(Path::new(&s.path), &dir, &format!("{stem}.{}", s.lang.as_deref().unwrap_or("und")), &s.ext)?;
         results.push(target.to_string_lossy().into_owned());
     }
     if results.is_empty() {
@@ -269,6 +331,84 @@ mod tests {
         assert_eq!(std::fs::read_to_string(base.with_extension("mp4")).unwrap(), "mp4");
         assert_eq!(std::fs::read_to_string(base.with_extension("hi.vtt")).unwrap(), "vtt");
         assert_eq!(files.files.len(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn tmp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("dl-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[cfg(unix)]
+    fn fake_ffmpeg(dir: &Path, ok: bool) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = dir.join(if ok { "ffmpeg-ok" } else { "ffmpeg-bad" });
+        // Writes some output to its last argument, then succeeds or fails like ffmpeg does.
+        std::fs::write(&bin, format!("#!/bin/sh\nfor a; do last=$a; done\necho muxed > \"$last\"\nexit {}\n", if ok { 0 } else { 1 })).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin
+    }
+
+    /// The final name only ever holds a complete file: a failed remux leaves nothing behind, and a
+    /// successful one leaves no temp file and never replaces an existing file.
+    #[cfg(unix)]
+    #[test]
+    fn remux_publishes_atomically_and_cleans_up() {
+        use crate::jobs::Part;
+        let (work, out_dir) = (tmp_dir("remux-work"), tmp_dir("remux-out"));
+        let path = work.join("in.ts");
+        std::fs::write(&path, "ts").unwrap();
+        let part = Part { role: Role::Media, path: path.to_string_lossy().into_owned(), ext: "ts".into(), lang: None };
+        let out = Output { stem: "clip".into(), ext: "mp4".into(), folder: None, parts: vec![part], expected_media: None };
+        assert!(local(&out, &out_dir, Some(&fake_ffmpeg(&work, false))).is_err());
+        assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0, "no partial or final file after a failed remux");
+        std::fs::write(out_dir.join("clip.mp4"), "mine").unwrap();
+        let files = local(&out, &out_dir, Some(&fake_ffmpeg(&work, true))).unwrap().files;
+        assert_eq!(files, vec![out_dir.join("clip (1).mp4").to_string_lossy()]);
+        assert_eq!(std::fs::read_to_string(out_dir.join("clip (1).mp4")).unwrap(), "muxed\n");
+        assert_eq!(std::fs::read_to_string(out_dir.join("clip.mp4")).unwrap(), "mine", "an existing file is never replaced");
+        assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 2, "no temp file left");
+        std::fs::remove_dir_all(work).unwrap();
+        std::fs::remove_dir_all(out_dir).unwrap();
+    }
+
+    #[test]
+    fn simultaneous_publishes_get_different_names() {
+        let dir = tmp_dir("race");
+        let names: Vec<PathBuf> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..8)
+                .map(|i| {
+                    let dir = &dir;
+                    s.spawn(move || {
+                        let src = dir.join(format!("src{i}.bin"));
+                        std::fs::write(&src, i.to_string()).unwrap();
+                        move_file(&src, dir, "same", "mp4").unwrap()
+                    })
+                })
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let mut contents: Vec<String> = names.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
+        contents.sort();
+        assert_eq!(contents, (0..8).map(|i| i.to_string()).collect::<Vec<_>>(), "every file survived under its own name");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sweep_removes_only_old_partials() {
+        let dir = tmp_dir("sweep-partials");
+        let old = partial_path(&dir, "mp4");
+        let young = partial_path(&dir, "mp4");
+        let mine = dir.join("notes.dlpart.mp4");
+        for p in [&old, &young, &mine] {
+            std::fs::write(p, "x").unwrap();
+        }
+        let two_hours_ago = std::time::SystemTime::now() - Duration::from_secs(7200);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(two_hours_ago).unwrap();
+        sweep_partials(&dir);
+        assert!(!old.exists() && young.exists() && mine.exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
