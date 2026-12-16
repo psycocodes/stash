@@ -69,6 +69,7 @@ pub mod rumble;
 pub mod rutube;
 pub mod sharechat;
 pub mod shemaroome;
+pub mod simplecast;
 pub mod snapchat;
 pub mod soundcloud;
 pub mod spreaker;
@@ -155,6 +156,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(podbean),
     site!(spreaker),
     site!(audioboom),
+    site!(simplecast),
     site!(hearthis),
     site!(vocaroo),
     site!(bitchute),
@@ -341,6 +343,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Podbean", "Episode pages (<show>.podbean.com/e/<slug>/): the published MP3."),
     ("Spreaker", "Podcast episodes and shows (spreaker.com/episode/...--<id>, podcast/...--<id>): MP3 audio and show playlists."),
     ("Audioboom", "Episodes (audioboom.com/posts/<id>, /boos/<id>) and channels (/channels/<id>, /channel/<slug>, .rss as playlists): the public MP3 stream. Private and subscriber-only episodes fail. Verified live on 2026-12-15 on public episodes and channels; the locked-episode error is unverified."),
+    ("Simplecast", "Podcast episodes (api.simplecast.com/episodes/<uuid>, player.simplecast.com/<uuid>, <show>.simplecast.com/episodes/<slug>) and shows (<show>.simplecast.com, /episodes, first 100 episodes as a playlist): the published MP3. Verified live on 2026-12-16: an 89-minute episode downloaded and decoded (MP3), and the player, subdomain episode and show endpoints probed."),
     ("hearthis.at", "Tracks (hearthis.at/<artist>/<track>/, optional share secret /<secret>/, /embed/) and sets (/<artist>/set/<slug>/, /set/<id>/): original download (WAV/MP3) preferred when public, else the MP3 stream. Private and fan-exclusive tracks fail. Verified live on 2026-12-15 on public tracks (WAV download and MP3 stream), a private track error, and a 6-track set; fan-exclusive tracks and private sets are unverified."),
     ("Vocaroo", "Voice recordings (vocaroo.com/<id>, voca.ro/<id>, vocaroo.com/embed/<id>): the MP3 audio."),
     ("Substack", "Posts with a video or podcast audio (<pub>.substack.com/p/<slug>): the HLS video or the podcast audio, with cover and duration. Paid posts fail with a paid-subscriber error. Custom domains are not matched. Downloaded on 2026-12-15: a 69-minute podcast (MP3) and a 29-minute 1080p video (HLS). Paid-post marker unverified."),
