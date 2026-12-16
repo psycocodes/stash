@@ -4,9 +4,10 @@
 //! bitrate, size and duration.
 //!
 //! Independent implementation; yt-dlp's `streamable.py` (Unlicense) and Streamable's public video
-//! API documentation were read for the status codes and JSON fields. UNVERIFIED: `streamable.com`,
-//! `api.streamable.com` and `ajax.streamable.com` were unreachable (DNS sinkholed on IPv6 and
-//! timed out on IPv4) from the test network on 2026-12-15.
+//! API documentation were read for the status codes and JSON fields. `streamable.com` and
+//! `api.streamable.com` are unreachable from India (connect timeout; a network block, not a
+//! geo-lock). Verified 2026-12-16 from a Romanian VPN exit: `/dnd1` probe and download (h264
+//! 1280x720 + aac, 61 s, ffmpeg decode clean), `/moo` and `/e/dnd1` probes.
 
 use super::file_format;
 use crate::http::Http;
