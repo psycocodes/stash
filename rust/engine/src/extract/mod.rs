@@ -56,6 +56,7 @@ pub mod reddit;
 pub mod rumble;
 pub mod rutube;
 pub mod sharechat;
+pub mod shemaroome;
 pub mod snapchat;
 pub mod soundcloud;
 pub mod spreaker;
@@ -171,6 +172,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(onedrive),
     site!(jiosaavn),
     site!(sharechat),
+    site!(shemaroome),
     site!(cbsnews),
 ];
 
@@ -348,6 +350,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Steam", "Store game trailers (store.steampowered.com/app/<appid>): HLS and progressive MP4/WebM when offered. Multi-trailer apps expand as playlists; apps returning success=false (including gated apps) fail."),
     ("CBS News", "Videos (cbsnews.com/video/<slug>/), articles with an embedded main video (cbsnews.com/news/<slug>/), and public live streams (cbsnews.com/live/): HLS and WebVTT captions when present. TV-provider, Paramount+ and DRM streams fail; geo-restricted streams fail with CBS's message. Verified 2026-12-16: a 275 s video (1080p, English captions) and 52 s of the CBS News 24/7 live stream (1080p). Articles and the geo-restricted, DRM and TV-provider errors are unverified."),
 
+    ("ShemarooMe", "Free (ad-supported) movies and show episodes (shemaroome.com/movies/<title>, /shows/<show>/<episode>): HLS up to 1080p with the English subtitles as SRT. Premium titles fail with a sign-in and subscription message. Verified 2026-12-16: a 2 h 56 min movie downloaded in full (1080p H.264 + AAC, decoded) and the premium-title error on another. Show episodes are unverified."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
