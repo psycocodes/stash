@@ -11,5 +11,9 @@ serde_json.workspace = true
 regex.workspace = true
 url.workspace = true
 ureq.workspace = true
+httpdate = "1"
 # Already linked through rustls; used directly for HLS AES-128 segment decryption.
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

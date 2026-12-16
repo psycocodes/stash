@@ -1,24 +1,29 @@
 //! Blocking HTTP client shared by extractors and downloaders.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use ureq::Agent;
 
 type Response = ureq::http::Response<ureq::Body>;
+type RedirectCache = HashMap<String, (Instant, Option<String>)>;
 
 const MAX_REDIRECTS: usize = 10;
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 
 pub const BROWSER_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
 
-/// Largest text body (HTML/JSON) the engine will buffer.
-const TEXT_LIMIT: u64 = 16 * 1024 * 1024;
+/// Largest text body (HTML, JSON or manifest) the engine will buffer.
+pub(crate) const TEXT_LIMIT: u64 = 16 * 1024 * 1024;
 
 /// How long `get_cached` reuses a page, and how many it keeps.
 const CACHE_TTL: Duration = Duration::from_secs(120);
 const CACHE_ENTRIES: usize = 32;
+const CACHE_BYTES: usize = 8 * 1024 * 1024;
+const CACHE_ENTRY_BYTES: usize = CACHE_BYTES / 4;
 
 /// How long `open` reuses where a media URL redirected to (archive.org's redirect alone costs ~0.8 s,
 /// paid on every ranged part otherwise), and how many such URLs it remembers.
@@ -29,15 +34,17 @@ const REDIRECT_ENTRIES: usize = 256;
 pub struct Http {
     agent: Agent,
     /// Pages fetched with `get_cached`, keyed by URL and headers.
-    cache: Arc<Mutex<HashMap<String, (Instant, Page)>>>,
+    cache: Arc<Mutex<PageCache>>,
     /// Media URL → the URL its redirects ended at, for `open`; `None` when that target turned out
     /// to be single-use (Dropbox answers 403 on a second request to it).
-    redirects: Arc<Mutex<HashMap<String, (Instant, Option<String>)>>>,
+    redirects: Arc<Mutex<RedirectCache>>,
 }
 
 #[derive(Clone)]
 pub struct Page {
     pub status: u16,
+    /// Capped server-requested delay on HTTP 429 or 503.
+    pub retry_after: Option<Duration>,
     pub final_url: String,
     pub content_type: String,
     pub body: String,
@@ -45,9 +52,43 @@ pub struct Page {
     pub cookies: String,
 }
 
+#[derive(Default)]
+struct PageCache {
+    entries: VecDeque<CachedPage>,
+}
+
+struct CachedPage {
+    key: String,
+    stored: Instant,
+    page: Page,
+    bytes: usize,
+}
+
+impl PageCache {
+    fn get(&self, key: &str) -> Option<Page> {
+        self.entries.iter().find(|e| e.key == key && e.stored.elapsed() < CACHE_TTL).map(|e| e.page.clone())
+    }
+
+    fn insert(&mut self, key: String, page: &Page) {
+        // Cloning the page copies just the used bytes of its strings.
+        let bytes = key.capacity() + page.body.len() + page.final_url.len() + page.content_type.len() + page.cookies.len();
+        if bytes > CACHE_ENTRY_BYTES {
+            return;
+        }
+        self.entries.retain(|e| e.key != key && e.stored.elapsed() < CACHE_TTL);
+        let mut total: usize = self.entries.iter().map(|e| e.bytes).sum();
+        while total + bytes > CACHE_BYTES || self.entries.len() >= CACHE_ENTRIES {
+            total -= self.entries.pop_front().expect("cache has entries to evict").bytes;
+        }
+        self.entries.push_back(CachedPage { key, stored: Instant::now(), page: page.clone(), bytes });
+    }
+}
+
 /// An open response whose body has not been read yet.
 pub struct Stream {
     pub status: u16,
+    /// Capped server-requested delay on HTTP 429 or 503.
+    pub retry_after: Option<Duration>,
     pub final_url: String,
     pub content_type: String,
     pub content_length: Option<u64>,
@@ -91,13 +132,13 @@ impl Http {
 
     /// GET (or POST with `body`), following redirects. Header lines go out in a browser's order
     /// and casing: Cloudflare-fronted CDNs (Dailymotion) refuse lowercase or reordered names.
-    /// Cookies set along a redirect chain go to later hops on the same host, as in a browser (a
+    /// Cookies set along a redirect chain go to later hops on the same origin (a
     /// SharePoint share link sets its guest cookie on the first 302), and are returned as `name=value`s.
     fn send(&self, url: &str, headers: Headers, mut body: Option<&str>) -> Result<(Response, String, Vec<String>), String> {
         let mut url = url.to_string();
         let mut headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let mut jar: Vec<String> = Vec::new();
-        for _ in 0..=MAX_REDIRECTS {
+        for hop in 0..=MAX_REDIRECTS {
             let refs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
             let lines = browser_headers(&url, &refs);
             let resp = match body {
@@ -114,23 +155,33 @@ impl Http {
             if !matches!(status, 301 | 302 | 303 | 307 | 308) {
                 return Ok((resp, url, jar));
             }
-            let set = set_cookies(&resp);
-            let next = url::Url::parse(&url).and_then(|b| b.join(&location)).map_err(|_| format!("bad redirect from {}", host_of(&url)))?.to_string();
-            if host_of(&next) != host_of(&url) {
-                headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("authorization"));
-                jar.clear(); // earlier hosts' cookies are not returned with this host's page
-            } else if !set.is_empty() {
-                let old = headers.iter().position(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|i| headers.remove(i).1);
-                let names: Vec<&str> = set.iter().filter_map(|c| c.split('=').next()).collect();
-                let kept = old.iter().flat_map(|o| o.split("; ")).filter(|c| !names.contains(&c.split('=').next().unwrap_or(""))).map(str::to_string);
-                headers.push(("Cookie".into(), kept.chain(set.iter().cloned()).collect::<Vec<_>>().join("; ")));
-                jar.extend(set);
+            if hop == MAX_REDIRECTS {
+                break;
+            }
+            let bad_redirect = |_| format!("bad redirect from {}", host_of(&url));
+            let current = url::Url::parse(&url).map_err(bad_redirect)?;
+            let next = current.join(&location).map_err(bad_redirect)?;
+            if !matches!(next.scheme(), "http" | "https") {
+                return Err(format!("unsupported redirect scheme {} from {}", next.scheme(), host_of(&url)));
+            }
+            if current.origin() != next.origin() {
+                headers.retain(|(k, _)| !credential_header(k));
+                jar.clear(); // earlier origins' cookies are not returned with this page
+            } else {
+                let set = set_cookies(&resp);
+                if !set.is_empty() {
+                    let old = headers.iter().position(|(k, _)| k.eq_ignore_ascii_case("cookie")).map(|i| headers.remove(i).1);
+                    let names: Vec<&str> = set.iter().filter_map(|c| c.split('=').next()).collect();
+                    let kept = old.iter().flat_map(|o| o.split("; ")).filter(|c| !names.contains(&c.split('=').next().unwrap_or(""))).map(str::to_string);
+                    headers.push(("Cookie".into(), kept.chain(set.iter().cloned()).collect::<Vec<_>>().join("; ")));
+                    jar.extend(set);
+                }
             }
             if !matches!(status, 307 | 308) {
                 body = None;
                 headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
             }
-            url = next;
+            url = next.into();
         }
         Err(format!("too many redirects from {}", host_of(&url)))
     }
@@ -144,20 +195,12 @@ impl Http {
     /// reads again (a multi-part video's page), and a preview followed by the download.
     pub fn get_cached(&self, url: &str, headers: Headers) -> Result<Page, String> {
         let key = format!("{url}\n{headers:?}");
-        if let Some((t, p)) = self.cache.lock().unwrap().get(&key) {
-            if t.elapsed() < CACHE_TTL {
-                return Ok(p.clone());
-            }
+        if let Some(page) = self.cache.lock().unwrap().get(&key) {
+            return Ok(page);
         }
         let page = self.get(url, headers)?;
         if page.status == 200 {
-            let mut c = self.cache.lock().unwrap();
-            c.retain(|_, (t, _)| t.elapsed() < CACHE_TTL);
-            if c.len() >= CACHE_ENTRIES {
-                let oldest = c.iter().min_by_key(|(_, (t, _))| *t).map(|(k, _)| k.clone());
-                oldest.map(|k| c.remove(&k));
-            }
-            c.insert(key, (Instant::now(), page.clone()));
+            self.cache.lock().unwrap().insert(key, &page);
         }
         Ok(page)
     }
@@ -169,6 +212,7 @@ impl Http {
 
     fn page(resp: &mut Response, final_url: String, mut jar: Vec<String>) -> Result<Page, String> {
         let status = resp.status().as_u16();
+        let retry_after = retry_after(resp);
         let content_type = Self::header(resp, "content-type").unwrap_or_default();
         jar.extend(set_cookies(resp));
         let cookies = jar.join("; ");
@@ -177,8 +221,19 @@ impl Http {
             .with_config()
             .limit(TEXT_LIMIT)
             .read_to_string()
-            .map_err(|e| format!("reading response failed: {e}"))?;
-        Ok(Page { status, final_url, content_type, body, cookies })
+            .map_err(|e| match e {
+                ureq::Error::BodyExceedsLimit(_) => format!("Response text exceeds the {TEXT_LIMIT}-byte limit"),
+                _ => format!("reading response failed: {e}"),
+            })?;
+        let is_hls = body.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}').starts_with("#EXTM3U")
+            || content_type.to_ascii_lowercase().contains("mpegurl")
+            || url::Url::parse(&final_url).is_ok_and(|u| {
+                u.path().rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("m3u8"))
+            });
+        if (200..300).contains(&status) && is_hls {
+            crate::hls::check_limits(&body)?;
+        }
+        Ok(Page { status, retry_after, final_url, content_type, body, cookies })
     }
 
     pub fn post_json(&self, url: &str, headers: Headers, body: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -201,19 +256,20 @@ impl Http {
 
     /// Open `url`, optionally for the byte range `start..=end`.
     /// Open a media stream. Where `url` redirected recently, go straight to the target (dropping
-    /// Cookie and Authorization if it is on another host, as a redirect would); a 4xx there means the
-    /// target expired, so forget it and go through `url` again.
+    /// Cookie and Authorization if it is on another origin, as a redirect would); a 4xx other than
+    /// rate limiting can mean the target expired, so forget it and go through `url` again.
     pub fn open(&self, url: &str, headers: &[(String, String)], range: Option<(u64, Option<u64>)>) -> Result<Stream, String> {
         let known = self.redirects.lock().unwrap().get(url).filter(|(t, _)| t.elapsed() < REDIRECT_TTL).map(|(_, f)| f.clone());
         if let Some(Some(target)) = &known {
-            let cross = host_of(target) != host_of(url);
+            let same_origin = url::Url::parse(url).ok().zip(url::Url::parse(target).ok())
+                .is_some_and(|(from, to)| from.origin() == to.origin());
             let kept: Vec<(String, String)> = headers
                 .iter()
-                .filter(|(k, _)| !cross || !(k.eq_ignore_ascii_case("cookie") || k.eq_ignore_ascii_case("authorization")))
+                .filter(|(k, _)| same_origin || !credential_header(k))
                 .cloned()
                 .collect();
             match self.open_direct(target, &kept, range) {
-                Ok(s) if !(400..500).contains(&s.status) => return Ok(s),
+                Ok(s) if !(400..500).contains(&s.status) || s.status == 429 => return Ok(s),
                 // Expired or single-use: stop going straight there for this URL.
                 _ => {
                     self.redirects.lock().unwrap().insert(url.to_string(), (Instant::now(), None));
@@ -245,13 +301,64 @@ impl Http {
         }
         let (resp, final_url, _) = self.send(url, &h, None).map_err(|e| e.replacen("request to", "download from", 1))?;
         let status = resp.status().as_u16();
+        let retry_after = retry_after(&resp);
         let content_type = Self::header(&resp, "content-type").unwrap_or_default();
         let content_length = Self::header(&resp, "content-length").and_then(|v| v.parse().ok());
         let total = Self::header(&resp, "content-range").and_then(|v| v.rsplit('/').next().and_then(|t| t.parse().ok()));
         let content_disposition = Self::header(&resp, "content-disposition");
         let live = status == 200 && content_length.is_none() && total.is_none() && resp.headers().keys().any(|k| k.as_str().starts_with("icy-"));
         let reader = Box::new(resp.into_body().into_reader());
-        Ok(Stream { status, final_url, content_type, content_length, total, content_disposition, live, reader })
+        Ok(Stream { status, retry_after, final_url, content_type, content_length, total, content_disposition, live, reader })
+    }
+}
+
+fn credential_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("cookie") || name.eq_ignore_ascii_case("authorization")
+}
+
+fn retry_after(resp: &Response) -> Option<Duration> {
+    if !matches!(resp.status().as_u16(), 429 | 503) {
+        return None;
+    }
+    let value = resp.headers().get("retry-after")?.to_str().ok()?.trim();
+    let delay = if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        Duration::from_secs(value.parse().unwrap_or(u64::MAX))
+    } else {
+        httpdate::parse_http_date(value).ok()?.duration_since(SystemTime::now()).unwrap_or_default()
+    };
+    Some(delay.min(MAX_RETRY_DELAY))
+}
+
+/// The wait before a transient retry. The first retry has `attempt == 0`.
+pub fn retry_delay(attempt: u32, retry_after: Option<Duration>) -> Duration {
+    if let Some(delay) = retry_after {
+        return delay.min(MAX_RETRY_DELAY);
+    }
+    let ceiling = (1u64 << attempt.min(5)).min(MAX_RETRY_DELAY.as_secs()) * 1000;
+    let mut random = [0; 8];
+    if aws_lc_rs::rand::fill(&mut random).is_err() {
+        return Duration::from_millis(ceiling);
+    }
+    Duration::from_millis(u64::from_ne_bytes(random) % (ceiling + 1))
+}
+
+/// Wait before retrying, checking an available cancel flag at most every 100 ms.
+/// Returns false when the caller should skip the retry.
+pub fn wait_for_retry(delay: Duration, cancel: Option<&AtomicBool>) -> bool {
+    let Some(cancel) = cancel else {
+        std::thread::sleep(delay);
+        return true;
+    };
+    let start = Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        let remaining = delay.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return true;
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(100)));
     }
 }
 
@@ -291,6 +398,188 @@ pub fn host_of(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::thread::{self, JoinHandle};
+
+    fn serve_requests(
+        count: usize,
+        mut reply: impl FnMut(&str) -> String + Send + 'static,
+    ) -> (String, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            for _ in 0..count {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    let end = reader.read_line(&mut line).unwrap() <= 2;
+                    request.push_str(&line);
+                    if end {
+                        break;
+                    }
+                }
+                let response = reply(&request);
+                socket.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        (base, server)
+    }
+
+    #[test]
+    fn retry_after_is_exposed_for_rate_limiting_and_unavailability() {
+        use super::{Http, MAX_RETRY_DELAY};
+        use std::time::{Duration, SystemTime};
+
+        let future = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(120));
+        let (base, server) = serve_requests(6, move |request| {
+            let (status, header) = match request.split_whitespace().nth(1).unwrap() {
+                "/seconds" => ("429 Too Many Requests", "3"),
+                "/date" => ("503 Service Unavailable", future.as_str()),
+                "/past" => ("503 Service Unavailable", "Sun, 06 Nov 1994 08:49:37 GMT"),
+                "/overflow" => ("429 Too Many Requests", "9999999999999999999999999"),
+                "/invalid" => ("503 Service Unavailable", "soon"),
+                "/forbidden" => ("403 Forbidden", "12"),
+                _ => unreachable!(),
+            };
+            format!("HTTP/1.1 {status}\r\nRetry-After: {header}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let http = Http::new();
+        for (path, expected) in [
+            ("seconds", Some(Duration::from_secs(3))),
+            ("past", Some(Duration::ZERO)),
+            ("overflow", Some(MAX_RETRY_DELAY)),
+            ("invalid", None),
+            ("forbidden", None),
+        ] {
+            assert_eq!(http.get(&format!("{base}/{path}"), &[]).unwrap().retry_after, expected);
+        }
+        assert_eq!(http.open(&format!("{base}/date"), &[], None).unwrap().retry_after, Some(MAX_RETRY_DELAY));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cached_redirect_returns_rate_limit_without_retrying_the_original_url() {
+        use super::Http;
+        use std::time::Duration;
+
+        let mut calls = ["/origin", "/target", "/target"].into_iter();
+        let (base, server) = serve_requests(3, move |request| {
+            let path = request.split_whitespace().nth(1).unwrap();
+            assert_eq!(Some(path), calls.next());
+            let head = match path {
+                "/origin" => "302 Found\r\nLocation: /target",
+                _ if calls.len() == 1 => "200 OK",
+                _ => "429 Too Many Requests\r\nRetry-After: 8",
+            };
+            format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let http = Http::new();
+        let url = format!("{base}/origin");
+        assert_eq!(http.open(&url, &[], None).unwrap().status, 200);
+        let limited = http.open(&url, &[], None).unwrap();
+        assert_eq!((limited.status, limited.retry_after), (429, Some(Duration::from_secs(8))));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn retry_backoff_is_bounded_and_can_be_canceled() {
+        use super::{MAX_RETRY_DELAY, retry_delay, wait_for_retry};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+
+        assert_eq!(retry_delay(10, Some(Duration::from_secs(3))), Duration::from_secs(3));
+        assert_eq!(retry_delay(0, Some(Duration::from_secs(100))), MAX_RETRY_DELAY);
+        for (attempt, ceiling) in [(0, 1), (1, 2), (2, 4), (u32::MAX, 30)] {
+            assert!(retry_delay(attempt, None) <= Duration::from_secs(ceiling));
+        }
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(20));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            assert!(!wait_for_retry(Duration::from_secs(2), Some(&cancel)));
+        });
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(wait_for_retry(Duration::ZERO, None));
+    }
+
+    #[test]
+    fn http_reports_hls_limits_before_returning_a_playlist() {
+        let (base, server) = serve_requests(2, |request| {
+            let body = if request.starts_with("GET /segments ") {
+                "#EXTM3U\n".to_string() + &"seg.ts\n".repeat(crate::hls::MAX_SEGMENTS + 1)
+            } else {
+                "x".repeat(super::TEXT_LIMIT as usize + 1)
+            };
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+        });
+        let http = super::Http::new();
+        let count_err = http.get(&format!("{base}/segments"), &[]).err().unwrap();
+        assert!(count_err.contains("200000-segment limit"), "{count_err}");
+        let size_err = http.get(&format!("{base}/size.m3u8"), &[]).err().unwrap();
+        assert!(size_err.contains("16777216-byte limit"), "{size_err}");
+        server.join().unwrap();
+    }
+
+    fn cache_page(size: usize) -> super::Page {
+        super::Page {
+            status: 200,
+            retry_after: None,
+            final_url: "https://example.com/page".into(),
+            content_type: "text/html".into(),
+            body: "x".repeat(size),
+            cookies: String::new(),
+        }
+    }
+
+    #[test]
+    fn cache_evicts_oldest_pages_to_fit_byte_budget() {
+        use super::{CACHE_BYTES, CACHE_ENTRY_BYTES, PageCache};
+
+        let mut cache = PageCache::default();
+        let large = cache_page(CACHE_ENTRY_BYTES - 1024);
+        let small = cache_page(CACHE_ENTRY_BYTES / 2);
+        cache.insert("oldest".into(), &small);
+        cache.insert("second".into(), &small);
+        for i in 0..4 {
+            cache.insert(i.to_string(), &large);
+        }
+        assert!(cache.get("oldest").is_none());
+        assert!(cache.get("second").is_none());
+        assert!(cache.get("0").is_some());
+        assert_eq!(cache.entries.len(), 4);
+        assert!(cache.entries.iter().map(|e| e.bytes).sum::<usize>() <= CACHE_BYTES);
+
+        cache.insert("oversized".into(), &cache_page(CACHE_ENTRY_BYTES + 1));
+        assert!(cache.get("oversized").is_none());
+        assert_eq!(cache.entries.len(), 4);
+    }
+
+    #[test]
+    fn cache_expires_replaces_and_limits_small_entries() {
+        use super::{CACHE_ENTRIES, CACHE_TTL, PageCache};
+        use std::time::Instant;
+
+        let mut cache = PageCache::default();
+        let small = cache_page(2);
+        cache.insert("expired".into(), &small);
+        cache.entries[0].stored = Instant::now() - CACHE_TTL;
+        assert!(cache.get("expired").is_none());
+        for i in 0..=CACHE_ENTRIES {
+            cache.insert(i.to_string(), &small);
+        }
+        assert!(cache.get("0").is_none());
+        cache.insert("1".into(), &cache_page(5));
+        assert_eq!(cache.get("1").unwrap().body.len(), 5);
+        assert_eq!(cache.entries.len(), CACHE_ENTRIES);
+        assert!(cache.entries.iter().all(|e| e.key != "expired"));
+    }
+
     #[test]
     fn browser_header_order() {
         let h = super::browser_headers("https://a.example:8443/x", &[("referer", "r"), ("User-Agent", "ua"), ("Cookie", "c=1")]);
@@ -298,6 +587,64 @@ mod tests {
         assert_eq!(names, ["Host", "User-Agent", "Accept", "Accept-Encoding", "referer", "Cookie"]);
         assert_eq!(h[0].1, "a.example:8443");
         assert_eq!(h[1].1, "ua");
+    }
+
+    #[test]
+    fn redirects_reject_non_http_schemes() {
+        let (base, server) = serve_requests(1, |_| {
+            "HTTP/1.1 302 Found\r\nLocation: file:///some/path\r\nContent-Length: 0\r\n\r\n".into()
+        });
+        let err = super::Http::new().get(&base, &[]).err().unwrap();
+        assert!(err.contains("unsupported redirect scheme file"), "{err}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn redirects_stop_at_the_hop_limit() {
+        use super::{Http, MAX_REDIRECTS};
+
+        let mut hop = 0;
+        let (base, server) = serve_requests(2 * (MAX_REDIRECTS + 1), move |request| {
+            hop += 1;
+            let head = if hop == MAX_REDIRECTS + 1 && request.starts_with("GET /finite ") {
+                "200 OK"
+            } else if request.starts_with("GET /finite ") {
+                "302 Found\r\nLocation: /finite"
+            } else {
+                "302 Found\r\nLocation: /loop"
+            };
+            format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let http = Http::new();
+        assert_eq!(http.get(&format!("{base}/finite"), &[]).unwrap().status, 200);
+        let err = http.get(&format!("{base}/loop"), &[]).err().unwrap();
+        assert!(err.contains("too many redirects"), "{err}");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn redirect_and_cached_target_strip_credentials_on_origin_change() {
+        // A different port is a different origin even on the same host.
+        let (target, target_server) = serve_requests(2, |request| {
+            assert!(request.starts_with("GET /file "));
+            assert!(!request.lines().filter_map(|l| l.split_once(':')).any(|(name, _)| super::credential_header(name)));
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
+        });
+        let (base, origin_server) = serve_requests(2, move |request| {
+            let names: Vec<_> = request.lines().filter_map(|l| l.split_once(':')).map(|(name, _)| name.to_ascii_lowercase()).collect();
+            assert!(names.iter().any(|name| name == "authorization"));
+            assert!(names.iter().any(|name| name == "cookie"));
+            let location = if request.starts_with("GET /origin ") { "/next".into() } else { format!("{target}/file") };
+            format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let url = format!("{base}/origin");
+        let headers = [("aUtHoRiZaTiOn".into(), "example".into()), ("cOoKiE".into(), "example=1".into())];
+        let http = super::Http::new();
+        for _ in 0..2 {
+            assert_eq!(http.open(&url, &headers, None).unwrap().status, 200);
+        }
+        origin_server.join().unwrap();
+        target_server.join().unwrap();
     }
 
     /// A local server: `/reuse` redirects to a reusable target, `/once` to a fresh single-use one.

@@ -68,10 +68,17 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         // Background starts can be refused (Android 12+); the work still runs, just without the notification.
         runCatching { setForegroundAsync(info("Preparing", null)).get() }
         val ticker = Thread {
+            // At most one update a second, and only when the text or percentage changed: every
+            // notification update wakes the system UI.
+            var shown: Pair<String, Int?>? = null
             try {
                 while (true) {
                     Thread.sleep(1000)
-                    status()?.let { (t, p) -> runCatching { setForegroundAsync(info(t, p)) } }
+                    val now = runCatching { status() }.getOrNull() // an exception on this bare thread would kill the app
+                    if (now != null && now != shown) {
+                        runCatching { setForegroundAsync(info(now.first, now.second)) }
+                        shown = now
+                    }
                 }
             } catch (_: InterruptedException) {
             }

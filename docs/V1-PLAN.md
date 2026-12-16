@@ -10,17 +10,17 @@ Status: proposal, started 2026-12-16. Nothing below counts as done until a merge
 
 ## Benchmark targets
 
-The targets come from Astra's pre-launch review. Baselines are measured on `00de3e8` (binary `~/.cache/download-dev/bin/download-00de3e8`).
+The targets come from Astra's pre-launch review. Baselines were measured on `00de3e8` (binary `~/.cache/download-dev/bin/download-00de3e8`) by H1 on 2026-12-16 while other agents were compiling; see `~/.cache/download-dev/reports/round-7/H1-baseline.md`.
 
 | Item | Target | Method | Baseline | After |
 |---|---|---|---|---|
-| DW 8-min 1080p HLS, peak RSS | ≤ 40 MB | `timeit.py`, same URL | 73.5 MB (round 6) | |
-| 3 downloads at once (`--jobs 3`), peak RSS | ≤ 64 MB | `timeit.py` | | |
+| DW 8-min 1080p HLS, peak RSS | ≤ 40 MB | `timeit.py`, same URL | 71.9 MB median (66.2–73.9), 3.3 s CPU | |
+| 3 downloads at once (`--jobs 3`), peak RSS | ≤ 64 MB | `timeit.py` | 100.5 MB median (DW + NHK + CBS HLS) | |
 | HTTP page cache, worst case | bounded in bytes | code and test | 32 × 16 MiB in theory | |
-| Extraction CPU and RSS | no regression | 10 URLs, `timeit.py` | 9–12 MB | |
-| Regex compile cost | profile before changing | `perf` on extraction | | |
+| Extraction CPU and RSS | no regression | 10 URLs, `timeit.py` | 0.07–0.10 s CPU, 12.0 MB | |
+| Regex compile cost | profile before changing | `perf` on extraction | not measured: perf isn't installed | |
 | Job store save, 1k and 10k jobs | measure, then decide | synthetic test | | |
-| Throughput at 100 Mbps, 1 Gbps, lossy | ≥ baseline | `netlab.py` local server | | |
+| Throughput at 100 Mbps, 1 Gbps, lossy | ≥ baseline | `netlab.py` local server | progressive 22.5 s at 100 Mbps, 74.6 s lossy; HLS 14.8 s / 50 MB RSS at 100 Mbps, 77.7 s / 64 MB lossy (180 MB file) | |
 | Resume after the file changed or the link expired | correct | tests | | |
 | Android polling, battery, thermal | device-only | Nothing Phone 4a | not measured | |
 

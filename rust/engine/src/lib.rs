@@ -15,6 +15,7 @@ pub mod links;
 pub mod model;
 pub mod persist;
 pub mod select;
+pub mod storage;
 
 pub use engine::Engine;
 pub use jobs::{Job, Kind, State};

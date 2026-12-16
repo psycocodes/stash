@@ -1,5 +1,19 @@
 //! Minimal HLS (m3u8) parsing: master variants and media segment lists.
 
+use crate::http::TEXT_LIMIT;
+
+pub(crate) const MAX_SEGMENTS: usize = 200_000;
+const MAX_MASTER_ENTRIES: usize = 4_096;
+const MAX_EXPANDED_URL_BYTES: usize = 32 * 1024 * 1024;
+
+pub(crate) fn charge_url_bytes(total: &mut usize, added: usize, manifest: &str) -> Result<(), String> {
+    *total += added;
+    if *total > MAX_EXPANDED_URL_BYTES {
+        return Err(format!("{manifest} exceeds the {MAX_EXPANDED_URL_BYTES}-byte expanded URL limit"));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Variant {
     pub url: String,
@@ -52,12 +66,16 @@ fn iv(v: &str) -> Option<[u8; 16]> {
 }
 
 /// `"length[@offset]"`; without an offset the range continues where the previous one of the same URL ended.
-fn byterange(v: &str, prev_end: u64) -> Option<(u64, u64)> {
+fn byterange(v: &str, prev_end: u64) -> Result<(u64, u64), String> {
+    let invalid = |_| "Invalid HLS byte range";
     let (len, off) = match v.trim().split_once('@') {
-        Some((l, o)) => (l.parse().ok()?, o.parse().ok()?),
-        None => (v.trim().parse().ok()?, prev_end),
+        Some((l, o)) => (l.parse::<u64>().map_err(invalid)?, o.parse().map_err(invalid)?),
+        None => (v.trim().parse::<u64>().map_err(invalid)?, prev_end),
     };
-    Some((off, len))
+    if len == 0 || off.checked_add(len).is_none() {
+        return Err("HLS byte range exceeds supported offsets".into());
+    }
+    Ok((off, len))
 }
 
 fn attr(line: &str, key: &str) -> Option<String> {
@@ -92,10 +110,10 @@ pub fn resolve(base: &str, rel: &str) -> String {
     // Signed playlists (CloudFront for Loom, Akamai tokens for Chzzk) need the parent's query on
     // every child URL, which a relative reference drops.
     const TOKENS: [&str; 4] = ["Key-Pair-Id=", "__gda__=", "hdnts=", "hdnea="];
-    if u.query().is_none() {
-        if let Some(q) = url::Url::parse(base).ok().and_then(|b| b.query().filter(|q| TOKENS.iter().any(|t| q.contains(t))).map(str::to_string)) {
-            u.set_query(Some(&q));
-        }
+    if u.query().is_none()
+        && let Some(q) = url::Url::parse(base).ok().and_then(|b| b.query().filter(|q| TOKENS.iter().any(|t| q.contains(t))).map(str::to_string))
+    {
+        u.set_query(Some(&q));
     }
     u.to_string()
 }
@@ -110,16 +128,50 @@ pub fn is_master(text: &str) -> bool {
     text.contains("#EXT-X-STREAM-INF") || (!text.contains("#EXTINF") && text.lines().map(str::trim).any(playlist_line))
 }
 
+/// Validate input size before resolving URLs or allocating playlist entries.
+pub(crate) fn check_limits(text: &str) -> Result<(), String> {
+    if text.len() as u64 > TEXT_LIMIT {
+        return Err(format!("HLS playlist exceeds the {TEXT_LIMIT}-byte manifest limit"));
+    }
+    let (mut uris, mut renditions) = (0, 0);
+    for line in text.lines().map(str::trim) {
+        if !line.is_empty() && !line.starts_with('#') {
+            uris += 1;
+            if uris > MAX_SEGMENTS {
+                return Err(format!("HLS playlist exceeds the {MAX_SEGMENTS}-segment limit"));
+            }
+        } else if line.starts_with("#EXT-X-MEDIA:") {
+            renditions += 1;
+            if renditions > MAX_MASTER_ENTRIES {
+                return Err(format!("HLS playlist exceeds the {MAX_MASTER_ENTRIES}-rendition limit"));
+            }
+        }
+    }
+    if uris > MAX_MASTER_ENTRIES && is_master(text) {
+        return Err(format!("HLS master playlist exceeds the {MAX_MASTER_ENTRIES}-variant limit"));
+    }
+    Ok(())
+}
+
+/// Compatibility entry point. Use `try_parse_master` to report limit errors.
 pub fn parse_master(text: &str, base: &str) -> Vec<Variant> {
+    try_parse_master(text, base).unwrap_or_default()
+}
+
+pub fn try_parse_master(text: &str, base: &str) -> Result<Vec<Variant>, String> {
+    check_limits(text)?;
     let mut audio: Vec<(String, String)> = Vec::new(); // (group, uri)
+    let mut url_bytes = 0;
     for l in text.lines() {
-        if l.starts_with("#EXT-X-MEDIA:") && attr(l, "TYPE").as_deref() == Some("AUDIO") {
-            if let (Some(g), Some(u)) = (attr(l, "GROUP-ID"), attr(l, "URI")) {
-                let default = attr(l, "DEFAULT").as_deref() == Some("YES");
-                if default || !audio.iter().any(|(x, _)| *x == g) {
-                    audio.retain(|(x, _)| *x != g);
-                    audio.push((g, resolve(base, &u)));
-                }
+        if l.starts_with("#EXT-X-MEDIA:") && attr(l, "TYPE").as_deref() == Some("AUDIO")
+            && let (Some(g), Some(u)) = (attr(l, "GROUP-ID"), attr(l, "URI"))
+        {
+            let default = attr(l, "DEFAULT").as_deref() == Some("YES");
+            if default || !audio.iter().any(|(x, _)| *x == g) {
+                audio.retain(|(x, _)| *x != g);
+                let url = resolve(base, &u);
+                charge_url_bytes(&mut url_bytes, url.len(), "HLS master playlist")?;
+                audio.push((g, url));
             }
         }
     }
@@ -133,32 +185,52 @@ pub fn parse_master(text: &str, base: &str) -> Vec<Variant> {
                 pending = Some(String::new()); // bare pointer: a variant without attributes
             }
             if let Some(inf) = pending.take() {
+                if out.len() == MAX_MASTER_ENTRIES {
+                    return Err(format!("HLS master playlist exceeds the {MAX_MASTER_ENTRIES}-variant limit"));
+                }
                 let height = attr(&inf, "RESOLUTION").and_then(|r| r.split_once('x').and_then(|(_, h)| h.parse().ok()));
-                let audio_url = attr(&inf, "AUDIO").and_then(|g| audio.iter().find(|(x, _)| *x == g).map(|(_, u)| u.clone()));
+                let url = resolve(base, l);
+                let audio_url = attr(&inf, "AUDIO").and_then(|g| audio.iter().find(|(x, _)| *x == g).map(|(_, u)| u));
+                charge_url_bytes(&mut url_bytes, url.len() + audio_url.map_or(0, String::len), "HLS master playlist")?;
                 out.push(Variant {
-                    url: resolve(base, l),
+                    url,
                     bandwidth: attr(&inf, "BANDWIDTH").and_then(|b| b.parse().ok()).unwrap_or(0),
                     height,
                     codecs: attr(&inf, "CODECS"),
-                    audio_url,
+                    audio_url: audio_url.cloned(),
                 });
             }
         }
     }
-    out
+    Ok(out)
 }
 
+/// Compatibility entry point. Use `try_parse_media` to report limit errors.
 pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
+    try_parse_media(text, base).unwrap_or_default()
+}
+
+pub fn try_parse_media(text: &str, base: &str) -> Result<MediaPlaylist, String> {
+    check_limits(text)?;
     let mut p = MediaPlaylist::default();
+    let mut url_bytes = 0;
     let (mut pending, mut prev_end): (Option<String>, u64) = (None, 0);
     // Active AES-128 key (URL, explicit IV); without an IV the segment's media sequence number is used.
-    let (mut key, mut seq): (Option<(String, Option<[u8; 16]>)>, u128) = (None, 0);
-    let seg_key = |key: &Option<(String, Option<[u8; 16]>)>, seq: u128| key.as_ref().map(|(u, iv)| (u.clone(), iv.unwrap_or(seq.to_be_bytes())));
+    type MediaKey = (String, Option<[u8; 16]>);
+    let mut key: Option<MediaKey> = None;
+    let mut seq = 0u64;
+    let seg_key = |key: &Option<MediaKey>, seq| key.as_ref().map(|(u, iv)| (u.clone(), iv.unwrap_or(u128::from(seq).to_be_bytes())));
     let (mut ended, mut vod, mut twitch, mut ad) = (false, false, false, false);
     for l in text.lines().map(str::trim) {
         if l.starts_with("#EXT-X-MAP:") {
-            let k = seg_key(&key, seq);
-            p.init = attr(l, "URI").map(|u| Segment { url: resolve(base, &u), range: attr(l, "BYTERANGE").and_then(|r| byterange(&r, 0)), key: k, seq: 0 });
+            if let Some(u) = attr(l, "URI") {
+                let url = resolve(base, &u);
+                charge_url_bytes(&mut url_bytes, url.len() + key.as_ref().map_or(0, |(u, _)| u.len()), "HLS media playlist")?;
+                let range = attr(l, "BYTERANGE").map(|r| byterange(&r, 0)).transpose()?;
+                p.init = Some(Segment { url, range, key: seg_key(&key, seq), seq: 0 });
+            } else {
+                p.init = None;
+            }
         } else if l == "#EXT-X-ENDLIST" {
             ended = true;
         } else if let Some(t) = l.strip_prefix("#EXT-X-PLAYLIST-TYPE:") {
@@ -171,7 +243,7 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
             // Twitch titles its own live segments "live"; stitched-in ads carry other titles.
             ad = twitch && inf.split_once(',').is_some_and(|(_, t)| !t.trim().is_empty() && t.trim() != "live");
         } else if let Some(n) = l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
-            seq = n.trim().parse().unwrap_or(0);
+            seq = n.trim().parse().map_err(|_| "Invalid HLS media sequence")?;
         } else if l.starts_with("#EXT-X-KEY:") {
             match attr(l, "METHOD").as_deref() {
                 Some("NONE") | None => key = None,
@@ -186,22 +258,26 @@ pub fn parse_media(text: &str, base: &str) -> MediaPlaylist {
         } else if !l.is_empty() && !l.starts_with('#') {
             let url = resolve(base, l);
             let same = p.segments.last().is_some_and(|s| s.url == url);
-            let range = pending.take().and_then(|r| byterange(&r, if same { prev_end } else { 0 }));
-            prev_end = range.map_or(0, |(o, n)| o + n);
+            let range = pending.take().map(|r| byterange(&r, if same { prev_end } else { 0 })).transpose()?;
+            prev_end = range.map_or(0, |(offset, length)| offset + length);
             if !std::mem::take(&mut ad) {
-                p.segments.push(Segment { url, range, key: seg_key(&key, seq), seq: seq as u64 });
+                charge_url_bytes(&mut url_bytes, url.len() + key.as_ref().map_or(0, |(u, _)| u.len()), "HLS media playlist")?;
+                p.segments.push(Segment { url, range, key: seg_key(&key, seq), seq });
             }
-            seq += 1;
+            seq = seq.checked_add(1).ok_or("HLS media sequence exceeds supported values")?;
         }
     }
     p.live = !ended && !vod;
-    p
+    Ok(p)
 }
 
 /// Subtitle renditions of a master playlist: `(language, name, absolute playlist URL)`. Forced ones
 /// (only the foreign-language lines) come after full ones, so a pick of one per language gets the full track.
 pub fn subtitle_renditions(text: &str, base: &str) -> Vec<(String, String, String)> {
-    let mut subs: Vec<(bool, (String, String, String))> = text
+    if check_limits(text).is_err() {
+        return Vec::new();
+    }
+    let renditions = text
         .lines()
         .map(str::trim)
         .filter(|l| l.starts_with("#EXT-X-MEDIA:") && attr(l, "TYPE").as_deref() == Some("SUBTITLES"))
@@ -210,31 +286,106 @@ pub fn subtitle_renditions(text: &str, base: &str) -> Vec<(String, String, Strin
             let uri = attr(l, "URI")?;
             let name = attr(l, "NAME").unwrap_or_else(|| lang.clone());
             Some((attr(l, "FORCED").as_deref() == Some("YES"), (lang, name, resolve(base, &uri))))
-        })
-        .collect();
+        });
+    let mut subs = Vec::new();
+    let mut url_bytes = 0;
+    for (forced, (lang, name, url)) in renditions {
+        if charge_url_bytes(&mut url_bytes, url.len(), "HLS subtitle renditions").is_err() {
+            return Vec::new();
+        }
+        subs.push((forced, (lang, name, url)));
+    }
     subs.sort_by_key(|(forced, _)| *forced);
     subs.into_iter().map(|(_, s)| s).collect()
 }
 
+/// `X-TIMESTAMP-MAP=MPEGTS:<90 kHz ticks>,LOCAL:<cue time>` of a segment header: `(mpegts, local in ms)`.
+fn timestamp_map(header: &[&str]) -> Option<(i64, i64)> {
+    let rest = header.iter().find_map(|l| l.trim().strip_prefix("X-TIMESTAMP-MAP="))?;
+    let (mut mpegts, mut local) = (None, None);
+    for part in rest.split(',') {
+        match part.trim().split_once(':') {
+            Some(("MPEGTS", v)) => mpegts = v.trim().parse::<i64>().ok(),
+            Some(("LOCAL", v)) => local = vtt_time(v),
+            _ => {}
+        }
+    }
+    Some((mpegts?, local?))
+}
+
+/// `[HH:]MM:SS.mmm` in milliseconds.
+fn vtt_time(s: &str) -> Option<i64> {
+    let parts: Vec<&str> = s.trim().split(':').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    let (sec, frac) = parts[parts.len() - 1].split_once('.').unwrap_or((parts[parts.len() - 1], "0"));
+    let mut whole = 0i64;
+    for p in &parts[..parts.len() - 1] {
+        whole = whole * 60 + p.parse::<i64>().ok()?;
+    }
+    let frac = format!("{frac:0<3}");
+    Some((whole * 60 + sec.parse::<i64>().ok()?) * 1000 + frac.get(..3)?.parse::<i64>().ok()?)
+}
+
+/// The cue timing line `start --> end [settings]` moved by `delta` ms; times before zero become zero.
+fn shift_cue_timing(line: &str, delta: i64) -> String {
+    let fmt = |ms: i64| {
+        let ms = ms.max(0);
+        format!("{:02}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+    };
+    let Some((a, rest)) = line.split_once("-->") else { return line.to_string() };
+    let rest = rest.trim_start();
+    let (b, settings) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    match (vtt_time(a), vtt_time(b)) {
+        (Some(a), Some(b)) => format!("{} --> {} {}", fmt(a + delta), fmt(b + delta), settings.trim()).trim_end().to_string(),
+        _ => line.to_string(),
+    }
+}
+
 /// One WebVTT document from the bodies of a segmented playlist. Each segment is a standalone file:
-/// its header and `X-TIMESTAMP-MAP` lines drop out with the other non-cue blocks, and a cue repeated
-/// across a segment boundary is kept once. Cues with no text (TED's placeholder segment) are dropped.
-/// shortcut: an `X-TIMESTAMP-MAP` offset is ignored. TED's cue times are absolute and ARTE sends one whole file; a site whose
-/// segmented WebVTT has relative times would get wrong timings. Apply the offset when one turns up.
+/// its header lines drop out with the other non-cue blocks, and a cue repeated across a segment
+/// boundary is kept once. Cues with no text (TED's placeholder segment) are dropped.
+/// A segment with `X-TIMESTAMP-MAP` has cue times relative to its own mapping. As yt-dlp does, the first
+/// mapped segment sets the zero point (the video starts there) and later ones move by the difference of
+/// their MPEGTS (90 kHz, 33-bit, so wrap is handled) and LOCAL values. Segments without a map keep their times.
+/// shortcut: the zero point is the first subtitle segment's MPEGTS, not the video's first PTS. They agree
+/// when both playlists are cut alike (HLS does this); upgrade if a site offsets its subtitle playlist.
 pub fn merge_webvtt<S: AsRef<str>>(bodies: &[S]) -> String {
+    const WRAP: i64 = 1 << 33;
     let mut seen = std::collections::HashSet::new();
     let mut out = String::from("WEBVTT\n");
+    let (mut first, mut wraps, mut last) = (None::<(i64, i64)>, 0i64, 0i64);
     for body in bodies {
-        let mut block: Vec<&str> = Vec::new();
+        let (mut block, mut delta, mut header) = (Vec::<&str>::new(), 0i64, true);
         // A trailing "" flushes the last block; whitespace-only lines separate blocks too.
         for line in body.as_ref().lines().chain(std::iter::once("")) {
             if !line.trim().is_empty() {
                 block.push(line.trim_end());
             } else if !block.is_empty() {
-                let text = block.join("\n");
-                let is_cue = block.iter().position(|l| l.contains("-->")).is_some_and(|t| block[t + 1..].iter().any(|l| !l.trim().is_empty()));
-                if is_cue && seen.insert(text.clone()) {
-                    out.push_str(&format!("\n{text}\n"));
+                let timing = block.iter().position(|l| l.contains("-->"));
+                if std::mem::take(&mut header) {
+                    if let Some((mpegts, local)) = timestamp_map(&block[..timing.unwrap_or(block.len())]) {
+                        // A raw value far below the last one is the counter wrapping, not a step back.
+                        let mut abs = mpegts + wraps * WRAP;
+                        if last - abs > WRAP / 2 {
+                            wraps += 1;
+                            abs += WRAP;
+                        }
+                        last = abs;
+                        let (m0, l0) = *first.get_or_insert((abs, local));
+                        delta = (abs - m0) / 90 - (local - l0);
+                    }
+                }
+                if let Some(t) = timing.filter(|&t| block[t + 1..].iter().any(|l| !l.trim().is_empty())) {
+                    let mut lines: Vec<String> = block.iter().map(|l| l.to_string()).collect();
+                    if delta != 0 {
+                        lines[t] = shift_cue_timing(block[t], delta);
+                    }
+                    let text = lines.join("\n");
+                    if seen.insert(text.clone()) {
+                        out.push_str(&format!("\n{text}\n"));
+                    }
                 }
                 block.clear();
             }
@@ -246,6 +397,47 @@ pub fn merge_webvtt<S: AsRef<str>>(bodies: &[S]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_oversized_hls_text_and_entry_counts() {
+        let base = "https://h.example/v/m.m3u8";
+        let oversized = " ".repeat(TEXT_LIMIT as usize + 1);
+        assert!(try_parse_media(&oversized, base).unwrap_err().contains("byte manifest limit"));
+        assert!(try_parse_master(&oversized, base).unwrap_err().contains("byte manifest limit"));
+
+        let media = "segment.ts\n".repeat(MAX_SEGMENTS);
+        check_limits(&media).unwrap();
+        let media = media + "segment.ts\n";
+        assert!(try_parse_media(&media, base).unwrap_err().contains("200000-segment limit"));
+        assert!(parse_media(&media, base).segments.is_empty());
+
+        let master = "child.m3u8\n".repeat(MAX_MASTER_ENTRIES + 1);
+        assert!(try_parse_master(&master, base).unwrap_err().contains("variant limit"));
+        let renditions = "#EXT-X-MEDIA:TYPE=AUDIO\n".repeat(MAX_MASTER_ENTRIES + 1);
+        assert!(try_parse_master(&renditions, base).unwrap_err().contains("rendition limit"));
+    }
+
+    #[test]
+    fn refuses_hls_key_url_amplification() {
+        let key = "k".repeat(64 * 1024);
+        let segments = "segment.ts\n".repeat(512);
+        let playlist = format!("#EXT-X-KEY:METHOD=AES-128,URI=\"{key}\"\n{segments}");
+        let err = try_parse_media(&playlist, "https://h.example/m.m3u8").unwrap_err();
+        assert!(err.contains("expanded URL limit"), "{err}");
+    }
+
+    #[test]
+    fn refuses_hls_ranges_and_sequences_that_cannot_be_incremented() {
+        let base = "https://h.example/m.m3u8";
+        for tag in [
+            "#EXT-X-MAP:URI=\"init\",BYTERANGE=\"2@18446744073709551615\"",
+            "#EXT-X-BYTERANGE:0",
+            "#EXT-X-MEDIA-SEQUENCE:18446744073709551615",
+        ] {
+            let err = try_parse_media(&format!("{tag}\nsegment.ts\n"), base).unwrap_err();
+            assert!(err.contains("exceeds supported"), "{err}");
+        }
+    }
 
     #[test]
     fn forced_subtitles_come_after_full_ones() {
@@ -264,6 +456,51 @@ mod tests {
                 ("es".to_string(), "es".to_string(), "https://hls.example/project_masters/7506/subtitles/es.m3u8".to_string()),
             ]
         );
+    }
+
+    fn seg(map: &str, cues: &[(&str, &str)]) -> String {
+        let mut s = format!("WEBVTT\n{map}\n");
+        for (t, text) in cues {
+            s.push_str(&format!("\n{t}\n{text}\n"));
+        }
+        s
+    }
+
+    #[test]
+    fn mapped_segments_are_placed_against_the_first() {
+        // Each segment's cues are relative to its own mapping; segment two starts 10 s (900000 ticks) later.
+        let a = seg("X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000", &[("00:00:01.000 --> 00:00:02.000", "A")]);
+        let b = seg("X-TIMESTAMP-MAP=MPEGTS:1800000,LOCAL:00:00:00.000", &[("00:00:01.000 --> 00:00:02.500 align:start", "B")]);
+        assert_eq!(
+            merge_webvtt(&[a, b]),
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA\n\n00:00:11.000 --> 00:00:12.500 align:start\nB\n"
+        );
+    }
+
+    #[test]
+    fn mapped_segment_with_absolute_local_keeps_its_times() {
+        // LOCAL already carries the offset (cue times are absolute): nothing to move.
+        let a = seg("X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000", &[("00:00:01.000 --> 00:00:02.000", "A")]);
+        let b = seg("X-TIMESTAMP-MAP=MPEGTS:1800000,LOCAL:00:00:10.000", &[("00:00:11.000 --> 00:00:12.000", "B")]);
+        assert_eq!(merge_webvtt(&[a, b]), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA\n\n00:00:11.000 --> 00:00:12.000\nB\n");
+    }
+
+    #[test]
+    fn mpegts_wrap_still_moves_forward() {
+        // 2^33 - 90000 ticks, then the counter wraps to 810000: still 10 s later.
+        let a = seg("X-TIMESTAMP-MAP=MPEGTS:8589844592,LOCAL:00:00:00.000", &[("00:00:08.000 --> 00:00:09.000", "Before")]);
+        let b = seg("X-TIMESTAMP-MAP=MPEGTS:810000,LOCAL:00:00:00.000", &[("00:00:03.000 --> 00:00:04.000", "After")]);
+        let c = seg("X-TIMESTAMP-MAP=MPEGTS:1710000,LOCAL:00:00:00.000", &[("00:00:03.000 --> 00:00:04.000", "Later")]);
+        let m = merge_webvtt(&[a, b, c]);
+        assert!(m.contains("00:00:13.000 --> 00:00:14.000\nAfter") && m.contains("00:00:23.000 --> 00:00:24.000\nLater"), "{m}");
+    }
+
+    #[test]
+    fn short_timestamps_and_ms_precision() {
+        assert_eq!(vtt_time("01:02.5"), Some(62_500));
+        assert_eq!(vtt_time("1:02:03.004"), Some(3_723_004));
+        assert_eq!(shift_cue_timing("00:01.000 --> 00:02.000", 1500), "00:00:02.500 --> 00:00:03.500");
+        assert_eq!(shift_cue_timing("00:00:01.000 --> 00:00:02.000", -5000), "00:00:00.000 --> 00:00:00.000");
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub struct Plan {
     /// One stream that already holds everything needed (muxed video, audio-only, or a file).
     pub single: Option<Format>,
     pub video: Option<Format>,
+    /// Paired with video for merging, or alone when the finaliser must extract audio.
     pub audio: Option<Format>,
     pub subtitles: Vec<Subtitle>,
     /// Extension of the final media file.
@@ -36,7 +37,7 @@ fn family(codec: &str) -> &'static str {
         "vp9"
     } else if c.starts_with("av01") {
         "av1"
-    } else if c.starts_with("mp4a") {
+    } else if c.starts_with("mp4a") || c == "aac" {
         "aac"
     } else if c.starts_with("opus") {
         "opus"
@@ -95,10 +96,10 @@ fn akey(f: &Format) -> (bool, u8, u64) {
 fn pick_subtitles(subs: &[Subtitle]) -> Vec<Subtitle> {
     // All author-provided tracks; site auto-captions only when no English author track exists.
     let mut out: Vec<Subtitle> = subs.iter().filter(|s| !s.auto).cloned().collect();
-    if !out.iter().any(|s| s.lang.starts_with("en")) {
-        if let Some(a) = subs.iter().find(|s| s.auto && s.lang.starts_with("en")) {
-            out.push(a.clone());
-        }
+    if !out.iter().any(|s| s.lang.starts_with("en"))
+        && let Some(a) = subs.iter().find(|s| s.auto && s.lang.starts_with("en"))
+    {
+        out.push(a.clone());
     }
     out
 }
@@ -120,6 +121,9 @@ pub fn choose(media: &Media, o: &Options, caps: &Caps) -> Result<Plan, String> {
     // Not audio/video at all (a PDF, an image): keep the file.
     if fs.iter().all(|f| !f.has_video() && !f.has_audio()) {
         let f = fs.first().ok_or("The page offered no downloadable files")?;
+        if o.mode == Mode::Audio {
+            return Err("No audio stream found".into());
+        }
         return Ok(Plan { single: Some(f.clone()), video: None, audio: None, subtitles, ext: f.ext.clone() });
     }
     let audio_only: Vec<&Format> = fs.iter().filter(|f| f.has_audio() && !f.has_video()).collect();
@@ -135,12 +139,24 @@ pub fn choose(media: &Media, o: &Options, caps: &Caps) -> Result<Plan, String> {
             };
             return Ok(Plan { single: Some((*a).clone()), video: None, audio: None, subtitles, ext });
         }
-        if o.compat && !audio_only.is_empty() {
-            return Err("No AAC audio stream for the compatibility preset; try without it".into());
+        let muxed_audio = muxed.iter().filter(|f| audio_ok(f, o)).min_by_key(|f| f.height.unwrap_or(0));
+        let Some(m) = muxed_audio else {
+            return Err(if o.compat && (!audio_only.is_empty() || !muxed.is_empty()) {
+                "No AAC audio stream for the compatibility preset; try without it".into()
+            } else {
+                "No audio stream found".into()
+            });
+        };
+        if !caps.ffmpeg && !caps.media_muxer {
+            return Err("Audio-only download needs ffmpeg to extract audio from the video; install ffmpeg and run without --no-ffmpeg".into());
         }
-        // Audio only exists inside muxed files: keep the smallest muxed file rather than transcode.
-        let m = muxed.iter().min_by_key(|f| f.height.unwrap_or(0)).ok_or("No audio stream found")?;
-        return Ok(Plan { single: Some((*m).clone()), video: None, audio: None, subtitles, ext: m.ext.clone() });
+        // The finaliser checks the actual codec, which may be unknown until download (HLS, for example).
+        let ext = match m.acodec.as_deref().map(family) {
+            Some("aac") => "m4a",
+            Some("opus") => "ogg",
+            _ => "mka",
+        };
+        return Ok(Plan { single: None, video: None, audio: Some((*m).clone()), subtitles, ext: ext.into() });
     }
 
     let best_muxed = muxed.iter().filter(|f| video_ok(f, o) && audio_ok(f, o)).max_by_key(|f| vkey(f));
@@ -283,5 +299,24 @@ mod tests {
         assert_eq!((p.single.unwrap().id, p.ext.as_str()), ("251".into(), "opus"));
         let o = Options { mode: Mode::Audio, compat: true, ..Options::default() };
         assert_eq!(choose(&yt(), &o, &Caps::default()).unwrap().ext, "m4a");
+    }
+
+    #[test]
+    fn audio_mode_extracts_from_the_smallest_eligible_muxed_file() {
+        let mut m = yt();
+        m.formats = vec![
+            f("high", "mp4", Some("avc1"), Some("aac"), Some(720), 100_000),
+            f("low", "webm", Some("vp9"), Some("opus"), Some(360), 50_000),
+        ];
+        let mut o = Options { mode: Mode::Audio, ..Options::default() };
+        assert!(choose(&m, &o, &Caps::default()).unwrap_err().contains("needs ffmpeg"));
+        let caps = Caps { ffmpeg: true, ..Caps::default() };
+        let p = choose(&m, &o, &caps).unwrap();
+        assert!(p.single.is_none() && p.video.is_none() && p.subtitles.is_empty());
+        assert_eq!((p.audio.unwrap().id.as_str(), p.ext.as_str()), ("low", "ogg"));
+
+        o.compat = true;
+        let p = choose(&m, &o, &Caps { media_muxer: true, ..Caps::default() }).unwrap();
+        assert_eq!((p.audio.unwrap().id.as_str(), p.ext.as_str()), ("high", "m4a"));
     }
 }

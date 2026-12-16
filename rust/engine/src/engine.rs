@@ -4,9 +4,10 @@ use crate::command::{self, Command};
 use crate::download::{self, Error as DlError};
 use crate::extract;
 use crate::http::Http;
-use crate::jobs::{Job, Kind, Output, Part, Role, State, Store, now, sanitize};
-use crate::model::{Extracted, Options};
-use crate::select::{self, Caps};
+use crate::jobs::{ExpectedMedia, Job, Kind, Output, Part, Role, State, Store, now, sanitize};
+use crate::model::{Extracted, Mode, Options};
+use crate::select::{self, Caps, Plan};
+use crate::storage;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +26,16 @@ pub struct Engine {
     draining: AtomicBool,
     /// When progress was last written to disk; progress ticks save at most every `PROGRESS_SAVE`.
     saved: Mutex<Instant>,
+}
+
+/// Bytes the work folder still has to gain: what is missing from the streams, plus a second copy of
+/// them while ffmpeg or MediaMuxer joins separate video and audio or changes the container, and one more
+/// when the finished file is copied out of app storage.
+fn space_needed(total: Option<u64>, plan: &Plan, on_disk: u64, copy_out: bool) -> u64 {
+    let Some(total) = total else { return 0 };
+    let second_copy = plan.video.is_some() && plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.ext != plan.ext);
+    // shortcut: media_muxer stands for Android, which always copies out through the Storage Access Framework to storage that usually shares this free space; a folder on an SD card makes this too strict.
+    total.saturating_sub(on_disk) + if second_copy { total } else { 0 } + if copy_out { total } else { 0 }
 }
 
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
@@ -47,7 +58,18 @@ fn transient(e: &str) -> bool {
 impl Engine {
     pub fn open(dir: &Path, caps: Caps) -> Result<Engine, String> {
         std::fs::create_dir_all(dir.join("work")).map_err(|e| format!("cannot create data folder: {e}"))?;
-        let store = Store::load(dir)?;
+        let mut store = Store::load(dir)?;
+        for job in &mut store.jobs {
+            // Re-plan pending audio jobs created before the finaliser could strip video.
+            if job.state == State::Downloaded && job.options.mode == Mode::Audio
+                && job.output.as_ref().is_some_and(|out| out.expected_media.is_none())
+            {
+                job.state = State::Queued;
+            }
+        }
+        // Work folders of removed, finished or cancelled jobs are leftovers from a crash or a kill.
+        crate::storage::sweep_work(&dir.join("work"), |id| store.jobs.iter().any(|j| j.id == id && !matches!(j.state, State::Done | State::Canceled)));
+        let _ = std::fs::remove_file(dir.join("jobs.json.tmp")); // a save that died before its rename
         crate::persist::init(dir);
         let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), draining: AtomicBool::new(false), saved: Mutex::new(Instant::now()) };
         e.save();
@@ -56,7 +78,7 @@ impl Engine {
 
     fn save(&self) {
         *self.saved.lock().unwrap() = Instant::now();
-        let st = self.store.lock().unwrap();
+        let mut st = self.store.lock().unwrap();
         if let Err(e) = st.save(&self.dir) {
             eprintln!("download-engine: {e}");
         }
@@ -117,6 +139,11 @@ impl Engine {
         self.store.lock().unwrap().jobs.clone()
     }
 
+    /// Jobs changed and removed after store revision `since`; see [`crate::jobs::Changes`].
+    pub fn changes_since(&self, since: u64) -> crate::jobs::Changes {
+        self.store.lock().unwrap().changes_since(since)
+    }
+
     pub fn has_work(&self) -> bool {
         self.store.lock().unwrap().jobs.iter().any(|j| matches!(j.state, State::Queued | State::Running))
     }
@@ -160,10 +187,8 @@ impl Engine {
             _ => return Err(format!("Cannot {action} a job that is {:?}", j.state).to_lowercase()),
         }
         drop(st);
-        if let Some(f) = flag {
-            if matches!(action, "pause" | "cancel") {
-                f.store(true, Ordering::Relaxed);
-            }
+        if let Some(f) = flag && matches!(action, "pause" | "cancel") {
+            f.store(true, Ordering::Relaxed);
         }
         if wipe {
             let _ = std::fs::remove_dir_all(self.work_dir(id));
@@ -317,11 +342,14 @@ impl Engine {
             .filter_map(|f| f.as_ref())
             .map(|f| f.filesize)
             .sum::<Option<u64>>();
+        // An unknown size proceeds; a resume only needs the bytes still missing.
+        storage::preflight(&self.dir, space_needed(total, &plan, crate::storage::dir_size(&work), self.caps.media_muxer)).map_err(DlError::Failed)?;
         let mut parts: Vec<Part> = Vec::new();
         // Subtitle renditions found in HLS masters, used when the extractor listed none.
         let mut hls_subs: Vec<crate::model::Subtitle> = Vec::new();
         let mut base = 0u64;
         let mut last = Instant::now();
+        let extract_audio = plan.video.is_none() && plan.audio.is_some();
         // A separate audio stream downloads alongside the video: HTTPS with HTTPS (its bytes count in
         // progress) and DASH with DASH (progress follows the video's segments).
         let dash = crate::model::Protocol::Dash;
@@ -348,7 +376,7 @@ impl Engine {
         for (role, f) in streams {
             let name = match role {
                 Role::Video => "video",
-                Role::Audio => "audio",
+                Role::Audio if !extract_audio => "audio",
                 _ => "media",
             };
             let dest = work.join(format!("{name}.{}", f.ext));
@@ -396,6 +424,9 @@ impl Engine {
                 if fixed != dest {
                     std::fs::rename(&dest, &fixed)?;
                 }
+                if extract_audio && parts.iter().any(|p| p.role == Role::Audio) {
+                    continue; // The HLS variant supplied a separate audio rendition.
+                }
                 let role = if parts.iter().any(|p| p.role == Role::Audio) { Role::Video } else { role };
                 parts.push(Part { role, path: fixed.to_string_lossy().into(), ext, lang: None });
             } else {
@@ -426,8 +457,11 @@ impl Engine {
             (None, None) => format!("{} [{}]", media.title, media.id),
         };
         let ext = plan.ext.clone();
+        let video = options.mode == Mode::Video && (plan.video.is_some() || plan.single.as_ref().is_some_and(|f| f.has_video()));
+        let audio = plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.has_audio()) || parts.iter().any(|p| p.role == Role::Audio);
+        let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds: media.duration.filter(|&d| d > 0) });
         self.update(id, |j| {
-            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts });
+            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media });
             j.state = if j.state == State::Running { State::Downloaded } else { j.state };
             j.progress = Some(1.0);
         });
@@ -477,12 +511,12 @@ impl Engine {
     }
 
     /// Desktop finaliser: merge/remux with ffmpeg when available and move results into `out_dir`.
-    pub fn finalize_local(&self, id: u64, out_dir: &Path, ffmpeg: Option<&Path>) -> Result<Vec<String>, String> {
+    pub fn finalize_local(&self, id: u64, out_dir: &Path, ffmpeg: Option<&Path>) -> Result<crate::finalize::LocalResult, String> {
         let job = self.jobs().into_iter().find(|j| j.id == id).ok_or("No such job")?;
         let out = job.output.ok_or("Job has no downloaded output")?;
         let res = crate::finalize::local(&out, out_dir, ffmpeg);
         match &res {
-            Ok(r) => self.finalized(id, r.clone(), None),
+            Ok(r) => self.finalized(id, r.files.clone(), None),
             Err(e) => self.finalized(id, vec![], Some(e.clone())),
         }
         res
@@ -491,6 +525,54 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
+    use crate::model::{Format, Protocol};
+    use crate::select::Plan;
+
+    fn fmt(ext: &str, size: Option<u64>) -> Format {
+        Format { id: ext.into(), url: String::new(), protocol: Protocol::Https, ext: ext.into(), vcodec: None, acodec: None, height: None, fps: None, bitrate: None, filesize: size, language: None, preferred: true, headers: vec![] }
+    }
+
+    #[test]
+    fn space_needed_counts_second_copy_and_resume() {
+        let plan = |single, video, audio, ext: &str| Plan { single, video, audio, subtitles: vec![], ext: ext.into() };
+        let same = plan(Some(fmt("mp4", Some(100))), None, None, "mp4");
+        assert_eq!(super::space_needed(Some(100), &same, 0, false), 100);
+        assert_eq!(super::space_needed(Some(100), &same, 40, false), 60, "a resume needs only the missing bytes");
+        assert_eq!(super::space_needed(Some(100), &same, 500, false), 0);
+        let remux = plan(Some(fmt("ts", Some(100))), None, None, "mp4");
+        assert_eq!(super::space_needed(Some(100), &remux, 0, false), 200);
+        let mux = plan(None, Some(fmt("mp4", Some(70))), Some(fmt("m4a", Some(30))), "mp4");
+        assert_eq!(super::space_needed(Some(100), &mux, 0, false), 200);
+        assert_eq!(super::space_needed(Some(100), &mux, 0, true), 300, "Android: parts + merged file + copy in the output folder");
+        assert_eq!(super::space_needed(Some(100), &same, 0, true), 200);
+        assert_eq!(super::space_needed(None, &mux, 0, false), 0, "unknown size proceeds");
+    }
+
+    #[test]
+    fn open_sweeps_orphaned_work_folders_only() {
+        let dir = std::env::temp_dir().join(format!("dl-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let work = dir.join("work");
+        let keep = |id: u64| {
+            std::fs::create_dir_all(work.join(id.to_string())).unwrap();
+            std::fs::write(work.join(id.to_string()).join("video.mp4"), b"x").unwrap();
+        };
+        {
+            let e = super::Engine::open(&dir, Default::default()).unwrap();
+            e.submit("https://example.com/a", &Default::default()).unwrap(); // job 1, queued
+            e.submit("https://example.com/b", &Default::default()).unwrap(); // job 2
+            e.control(2, "cancel").unwrap();
+        }
+        (1..=3).for_each(keep); // 1: live job, 2: cancelled, 3: no such job
+        std::fs::write(work.join("notes.txt"), b"user").unwrap();
+        std::fs::write(dir.join("jobs.json.tmp"), b"{").unwrap();
+        super::Engine::open(&dir, Default::default()).unwrap();
+        assert!(work.join("1/video.mp4").exists(), "queued job keeps its partial files");
+        assert!(!work.join("2").exists() && !work.join("3").exists());
+        assert!(work.join("notes.txt").exists() && !dir.join("jobs.json.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn only_transient_failures_retry() {
         for e in ["request to vocaroo.com failed: timed out", "download from cdn failed: io", "HTTP 503 from api.x", "HTTP 429 for HLS segment",

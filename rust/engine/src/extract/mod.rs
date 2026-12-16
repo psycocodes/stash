@@ -1,6 +1,8 @@
 //! Extractor registry: maps a link to the site extractor that owns it.
 
+pub mod abcnews;
 pub mod acfun;
+pub mod amp;
 pub mod applepodcasts;
 pub mod archiveorg;
 pub mod ard;
@@ -8,6 +10,7 @@ pub mod audioboom;
 pub mod audius;
 pub mod arte;
 pub mod bandcamp;
+pub mod bbc;
 pub mod bilibili;
 pub mod bilibililive;
 pub mod bitchute;
@@ -18,12 +21,15 @@ pub mod bunnycdn;
 pub mod cbsnews;
 pub mod chzzk;
 pub mod cloudflarestream;
+pub mod cnbc;
+pub mod cnn;
 pub mod coub;
 pub mod dailymotion;
 pub mod dropbox;
 pub mod dw;
 pub mod facebook;
 pub mod flickr;
+pub mod foxnews;
 pub mod generic;
 pub mod giphy;
 pub mod jamendo;
@@ -35,6 +41,7 @@ pub mod jiosaavn;
 pub mod jwplayer;
 pub mod kaltura;
 pub mod kick;
+pub mod likee;
 pub mod linkedin;
 pub mod loom;
 pub mod mastodon;
@@ -50,6 +57,7 @@ pub mod nrk;
 pub mod odysee;
 pub mod okru;
 pub mod onedrive;
+pub mod patreon;
 pub mod peertube;
 pub mod picarto;
 pub mod radiogarden;
@@ -60,6 +68,7 @@ pub mod reddit;
 pub mod rumble;
 pub mod rutube;
 pub mod sharechat;
+pub mod shemaroome;
 pub mod snapchat;
 pub mod soundcloud;
 pub mod spreaker;
@@ -80,6 +89,7 @@ pub mod videopress;
 pub mod vidyard;
 pub mod vimeo;
 pub mod vocaroo;
+pub mod wsj;
 pub mod wistia;
 pub mod youtube;
 pub mod zdf;
@@ -156,6 +166,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(vidyard),
     site!(snapchat),
     site!(linkedin),
+    site!(likee),
     site!(tumblr),
     site!(medaltv),
     site!(ninegag),
@@ -181,7 +192,15 @@ const SITES_BY_HOST: &[Site] = &[
     site!(onedrive),
     site!(jiosaavn),
     site!(sharechat),
+    site!(shemaroome),
     site!(cbsnews),
+    site!(cnbc),
+    site!(cnn),
+    site!(foxnews),
+    site!(abcnews),
+    site!(bbc),
+    site!(wsj),
+    site!(patreon),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -363,6 +382,16 @@ pub const SITES: &[(&str, &str)] = &[
     ("Steam", "Store game trailers (store.steampowered.com/app/<appid>): HLS and progressive MP4/WebM when offered. Multi-trailer apps expand as playlists; apps returning success=false (including gated apps) fail."),
     ("CBS News", "Videos (cbsnews.com/video/<slug>/), articles with an embedded main video (cbsnews.com/news/<slug>/), and public live streams (cbsnews.com/live/): HLS and WebVTT captions when present. TV-provider, Paramount+ and DRM streams fail; geo-restricted streams fail with CBS's message. Verified 2026-12-16: a 275 s video (1080p, English captions) and 52 s of the CBS News 24/7 live stream (1080p). Articles and the geo-restricted, DRM and TV-provider errors are unverified."),
 
+    ("CNBC", "Video pages (cnbc.com/video/<yyyy>/<mm>/<dd>/<slug>.html): the adaptive HLS stream, up to 1080p. Other CNBC pages go to generic discovery. Verified 2026-12-16: a 65 s video downloaded at 1080p H.264 + AAC; premium or restricted videos are unverified."),
+    ("CNN", "Video pages and articles with videos on cnn.com, edition.cnn.com, money.cnn.com and cnnespanol.cnn.com: the MP4 rendition (1080p when offered), HLS as the other format, and WebVTT captions. An article with several videos expands to a playlist. Verified 2026-12-16: a 6-minute video downloaded at 1080p H.264 + AAC with English captions. Multi-video articles and audio pages are unverified."),
+    ("Fox News", "Videos (video.foxnews.com/v/<id>, foxnews.com/video/<id>, video.foxbusiness.com/v/<id>): the adaptive HLS stream (up to 720p on the tested video) and WebVTT captions. Articles are not parsed for embedded videos. Verified 2026-12-16: a 6-minute video downloaded at 720p H.264 + AAC with its captions."),
+    ("ABC News", "Videos (abcnews.go.com/.../video/<slug>-<id>, abcnews.com/video/<id>, video/embed?id=): the adaptive HLS stream. Captions (an unverified transcript format) and story pages are not handled. Verified 2026-12-16 on one video (720p H.264 + AAC); the feed reported 180 s but the file ran 18 minutes."),
+    ("BBC News and Sounds", "BBC News videos and articles with clips (bbc.com/news/videos/<id>, /news/articles/<id>), and programme, music and Sounds clips (bbc.co.uk/programmes/<pid>, /sounds/play/<pid>, /music/clips/<pid>): HLS video (720p50 on the tested clip) or AAC audio, with TTML captions saved as a sidecar. BBC iPlayer is not supported, and UK-only items fail with BBC's message. Verified 2026-12-16: a News clip (720p H.264 + AAC, captions) and a 59-minute Sounds episode (AAC). The UK-only error and articles with several clips are unverified."),
+    ("Wall Street Journal", "Videos with a GUID in the link (wsj.com/video/<slug>/<GUID>.html, barrons.com/video/..., video-api.wsj.com/api-video/player/iframe.html?guid=<GUID>): the HLS master or an MP4 rendition. Article pages are not parsed for videos. Verified 2026-12-16: a 90 s video downloaded at 720p H.264 + AAC; videos on wsj.com pages themselves are unverified (the site answers HTTP 401 to non-browser page requests)."),
+
+    ("ShemarooMe", "Free (ad-supported) movies and show episodes (shemaroome.com/movies/<title>, /shows/<show>/<episode>): HLS up to 1080p with the English subtitles as SRT. Premium titles fail with a sign-in and subscription message. Verified 2026-12-16: a 2 h 56 min movie downloaded in full (1080p H.264 + AAC, decoded) and the premium-title error on another. Show episodes are unverified."),
+    ("Patreon", "Public posts (patreon.com/posts/<title>-<id>, /<creator>/posts/<id>, /creation?hid=<id>): the post's video (HLS, with its auto-generated captions), audio or attached media files; an embedded YouTube/Vimeo player goes to that site, and a post with several media becomes a playlist. Patrons-only and image-only posts fail. Verified 2026-12-16: an 18 s video with captions (H.264 + AAC) and a 98-minute podcast MP3. Playlist, embed and in-text media paths are tested offline only."),
+    ("Likee", "Videos (likee.video/@<user>/video/<id>, likee.video/v/<code>): the MP4 from the page, the watermark-free copy preferred. Unverified: every Likee page redirected to its not-found page from the test network on 2026-12-16, so this is built from a synthetic page only and needs a check from another network."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
