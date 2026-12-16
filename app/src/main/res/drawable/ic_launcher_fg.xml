@@ -1,7 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#F2F2F0" android:fillType="evenOdd"
-        android:pathData="M27,66V42Q27,34 35,34H43C50,34 50,42 58,42H73Q81,42 81,50V66Q81,74 73,74H35Q27,74 27,66ZM51.8,47H56.2V57.7L61.2,52.7L64.3,55.8L54,66.1L43.7,55.8L46.8,52.7L51.8,57.7Z" />
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Folder-tab card body echoing the card's cubic S-curve flap, strictly inside the 66dp safe zone. -->
+    <path
+        android:fillColor="#202023"
+        android:pathData="M29,68V44Q29,38 35,38H44C50,38 50,44 56,44H73Q79,44 79,50V68Q79,74 73,74H35Q29,74 29,68Z" />
+    <!-- Crisp rim with a clean opening at the top where the mark drops in. -->
+    <path
+        android:strokeColor="#545459"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M48.5,40C47.2,38.5 45.8,38 44,38H35Q29,38 29,44V68Q29,74 35,74H73Q79,74 79,68V50Q79,44 73,44H59.5" />
+    <!-- Stash mark dropping into the folder-tab shape. -->
+    <path
+        android:strokeColor="#F2F2F0"
+        android:strokeWidth="3.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M54,30V61M46.5,53.5L54,61.5L61.5,53.5" />
 </vector>
