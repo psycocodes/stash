@@ -209,7 +209,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
         .filter(|t| !t.is_empty());
     // A hosted player embedded in the page (Wistia, JW Player, Vidyard, Brightcove, Kaltura, a Mastodon post).
     if depth < 2 {
-        let embed = [super::wistia::find_embeds, super::jwplayer::find_embeds, super::vidyard::find_embeds, super::brightcove::find_embeds, super::kaltura::find_embeds, super::mastodon::find_embeds, super::cloudflarestream::find_embeds, super::mux::find_embeds]
+        let embed = [super::wistia::find_embeds, super::jwplayer::find_embeds, super::vidyard::find_embeds, super::brightcove::find_embeds, super::kaltura::find_embeds, super::mastodon::find_embeds, super::cloudflarestream::find_embeds, super::bunnycdn::find_embeds, super::mux::find_embeds]
             .iter()
             .find_map(|find| find(&html).into_iter().next());
         if let Some(e) = embed {
