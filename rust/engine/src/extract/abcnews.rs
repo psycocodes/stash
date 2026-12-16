@@ -9,8 +9,9 @@
 //! Independent implementation; yt-dlp's `abcnews.py` (Unlicense) was read for the feed endpoint.
 
 use super::amp;
+use crate::hls;
 use crate::http::Http;
-use crate::model::{Extracted, Options};
+use crate::model::{Extracted, Options, Protocol};
 
 pub const NAME: &str = "abcnews";
 
@@ -41,6 +42,44 @@ fn video_id(url: &str) -> Option<String> {
     }
 }
 
+/// Some older AMP feeds say exactly three minutes for every rendition (e.g.
+/// 20411932, actually 1096 s). Only replace that value for a complete VOD.
+fn vod_duration(text: &str) -> Option<u64> {
+    let mut seconds = 0.0;
+    let mut pending = None;
+    let mut ended = false;
+    for line in text.lines().map(str::trim) {
+        if let Some(inf) = line.strip_prefix("#EXTINF:") {
+            let d = inf.split(',').next()?.trim().parse::<f64>().ok()?;
+            if pending.is_some() || !d.is_finite() || d <= 0.0 {
+                return None;
+            }
+            pending = Some(d);
+        } else if line == "#EXT-X-ENDLIST" {
+            ended = true;
+        } else if !line.is_empty() && !line.starts_with('#') {
+            seconds += pending.take()?;
+        }
+    }
+    (ended && pending.is_none() && seconds >= 0.5 && seconds < u64::MAX as f64).then(|| seconds.round() as u64)
+}
+
+fn check_duration(http: &Http, url: &str, opts: &Options) -> Option<u64> {
+    let mut page = http.get(url, &[]).ok()?;
+    if page.status != 200 {
+        return None;
+    }
+    if hls::is_master(&page.body) {
+        let variants = hls::try_parse_master(&page.body, &page.final_url).ok()?;
+        let variant = hls::pick_variant(&variants, opts.max_height)?;
+        page = http.get(&variant.url, &[]).ok()?;
+    }
+    if page.status != 200 {
+        return None;
+    }
+    vod_duration(&page.body)
+}
+
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
     let Some(id) = video_id(url) else {
         // Depth 2: plain media discovery only, so a page whose embed points back here cannot loop.
@@ -51,6 +90,12 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         return Err(format!("ABC News returned HTTP {} for this video", page.status));
     }
     let mut m = amp::media(&page.body, NAME, url).map_err(|e| format!("ABC News: {e}"))?;
+    if m.duration == Some(180)
+        && let Some(f) = m.formats.iter().find(|f| f.protocol == Protocol::Hls)
+        && let Some(seconds) = check_duration(http, &f.url, opts)
+    {
+        m.duration = Some(seconds);
+    }
     m.id = id;
     Ok(Extracted::Media(m))
 }
@@ -58,6 +103,16 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_complete_playlists_override_feed_duration() {
+        let video = "#EXTM3U\n#EXTINF:6.4,\na.ts\n#EXTINF:3.4,\nb.ts\n";
+        assert_eq!(vod_duration(&format!("{video}#EXT-X-ENDLIST")), Some(10));
+        assert_eq!(vod_duration(video), None);
+        for bad in ["c.ts", "#EXTINF:5,", "#EXTINF:NaN,\nc.ts", "#EXTINF:-1,\nc.ts"] {
+            assert_eq!(vod_duration(&format!("{video}{bad}\n#EXT-X-ENDLIST")), None);
+        }
+    }
 
     #[test]
     fn hosts_and_ids() {
