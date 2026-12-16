@@ -19,9 +19,11 @@ const PART: u64 = 4 * 1024 * 1024;
 const WORKERS: usize = 4;
 /// HLS segments fetched ahead of the one being written (each held in memory until its turn).
 const HLS_WINDOW: usize = 2 * HLS_WORKERS;
-/// The window is also capped by size, reserved from each response's length: a 1080p stream can have
-/// 10 MB segments, which 8 workers would otherwise hold 80 MB of.
-const HLS_WINDOW_BYTES: u64 = 24 * 1024 * 1024;
+/// Segment bytes held in memory by the whole process, shared by every stream of every job: a 1080p
+/// stream can have 10 MB segments, which 8 workers would otherwise hold 80 MB of.
+const MEMORY_BYTES: usize = 16 * 1024 * 1024;
+/// Memory is lent in blocks of this size, so buffers are reused whatever the segment sizes.
+const BLOCK: usize = 256 * 1024;
 /// HLS segments are small and latency-bound, so they get more connections than ranged parts.
 const HLS_WORKERS: usize = 8;
 /// A live recording starts this many segments behind the live edge, as players do.
@@ -129,7 +131,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
     let done = AtomicU64::new(finished.iter().map(|&i| span(i).1 - span(i).0 + 1).sum());
     let (next, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
     let failure: Mutex<Option<Error>> = Mutex::new(None);
-    let fetch = |i: usize| -> Result<(), Error> {
+    let fetch = |i: usize, after: &mut Option<Duration>| -> Result<(), Error> {
         let (start, end) = span(i);
         let opened = if i == 0 { first.lock().unwrap().take() } else { None };
         let mut s = match opened {
@@ -140,7 +142,10 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
             206 => {}
             200 => return Err(Error::Failed(NO_RANGES.into())),
             403 | 410 => return Err(Error::Failed(format!("HTTP {}: the stream link expired or was refused", s.status))),
-            code => return Err(Error::Failed(format!("HTTP {code} while downloading"))),
+            code => {
+                *after = s.retry_after;
+                return Err(Error::Failed(format!("HTTP {code} while downloading")));
+            }
         }
         let (mut buf, mut off) = (vec![0u8; 256 * 1024], start);
         while off <= end {
@@ -171,16 +176,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
             .map(|_| {
                 sc.spawn(|| {
                     while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let mut attempt = 0;
-                        let r = loop {
-                            match fetch(i) {
-                                Err(Error::Failed(e)) if attempt < 3 && e != NO_RANGES && !e.starts_with("HTTP 4") => {
-                                    attempt += 1;
-                                    std::thread::sleep(Duration::from_secs(attempt));
-                                }
-                                r => break r,
-                            }
-                        };
+                        let r = retry(cancel, |e| e != NO_RANGES && !e.starts_with("HTTP 4"), |after| fetch(i, after));
                         if let Err(e) = r {
                             stop.store(true, Ordering::Relaxed);
                             failure.lock().unwrap().get_or_insert(e);
@@ -273,7 +269,7 @@ pub struct HlsOut {
 /// manifest (`Protocol::Dash`), by concatenating its segments.
 /// Resume restarts at the first segment not fully written, tracked in `<dest>.state`.
 pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<HlsOut, Error> {
-    let page = playlist(client, &f.url, &f.headers)?;
+    let page = playlist(client, &f.url, &f.headers, cancel)?;
     if f.protocol == Protocol::Dash {
         // The manifest is read again, so a resumed download sees its current segment URLs.
         let rep = f.id.strip_prefix("dash-").unwrap_or(&f.id);
@@ -350,95 +346,274 @@ pub fn alongside<A: Send, B>(
     })
 }
 
-/// Fetch a playlist, retrying a few times: some CDNs (Dailymotion) answer 403 intermittently.
-fn playlist(client: &Http, url: &str, headers: &[(String, String)]) -> Result<crate::http::Page, Error> {
-    let h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+/// Run `f` again, up to three times, while it fails with an error `again` accepts, waiting as
+/// `http::retry_delay` says (with a Retry-After `f` stored). Every retry in this file comes through here.
+fn retry<T>(cancel: &AtomicBool, again: impl Fn(&str) -> bool, mut f: impl FnMut(&mut Option<Duration>) -> Result<T, Error>) -> Result<T, Error> {
     let mut attempt = 0;
     loop {
-        let page = client.get(url, &h)?;
-        if page.status < 400 {
-            return Ok(page);
-        }
-        if attempt >= 3 {
-            return Err(Error::Failed(format!("HTTP {} for HLS playlist", page.status)));
-        }
-        attempt += 1;
-        std::thread::sleep(std::time::Duration::from_secs(attempt));
-    }
-}
-
-/// AES-128 keys by URL, fetched once per stream.
-type Keys = Mutex<std::collections::HashMap<String, Vec<u8>>>;
-/// Waits until a segment of the given length (None: unknown) may be held in memory, then gives the buffer to read it into.
-type Admit<'a> = &'a dyn Fn(Option<u64>) -> Result<Vec<u8>, Error>;
-
-/// Bytes of one segment (or its byte range), retried a few times, decrypted when it has an AES-128 key.
-/// `admit` runs once the response's length is known, before its body is read.
-fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)], keys: &Keys, cancel: &AtomicBool, admit: Admit) -> Result<Vec<u8>, Error> {
-    let mut data = fetch_bytes(client, seg, headers, cancel, admit)?;
-    let Some((url, iv)) = &seg.key else { return Ok(data) };
-    let cached = keys.lock().unwrap().get(url).cloned();
-    let key = match cached {
-        Some(k) => k,
-        None => {
-            let k = fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None, seq: 0 }, headers, cancel, &|_| Ok(Vec::new()))?;
-            keys.lock().unwrap().insert(url.clone(), k.clone());
-            k
-        }
-    };
-    use aws_lc_rs::cipher::{DecryptionContext, PaddedBlockDecryptingKey, UnboundCipherKey, AES_128};
-    let bad = |_| Error::Failed("could not decrypt an HLS segment (bad key)".into());
-    let dk = UnboundCipherKey::new(&AES_128, &key).and_then(PaddedBlockDecryptingKey::cbc_pkcs7).map_err(bad)?;
-    let n = dk.decrypt(&mut data, DecryptionContext::Iv128((*iv).into())).map_err(bad)?.len();
-    data.truncate(n);
-    Ok(data)
-}
-
-fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], cancel: &AtomicBool, admit: Admit) -> Result<Vec<u8>, Error> {
-    let mut attempt = 0;
-    loop {
-        let r = (|| -> Result<Vec<u8>, Error> {
-            let range = seg.range.map(|(off, len)| (off, Some(off + len - 1)));
-            let mut s = client.open(&seg.url, headers, range)?;
-            if s.status >= 400 {
-                return Err(Error::Failed(format!("HTTP {} for HLS segment", s.status)));
-            }
-            if range.is_some() && s.status != 206 {
-                return Err(Error::Failed("server ignored the HLS byte range".into()));
-            }
-            // Sized from the response so the buffer never grows by doubling (8 workers × 2× a segment adds up).
-            let size = s.content_length.or(seg.range.map(|(_, n)| n));
-            let mut buf = admit(size)?;
-            buf.clear();
-            buf.reserve_exact(size.unwrap_or(1 << 20).min(64 << 20) as usize);
-            let mut chunk = vec![0u8; 256 * 1024];
-            loop {
-                if cancel.load(Ordering::Relaxed) {
+        let mut after = None;
+        match f(&mut after) {
+            Err(Error::Failed(e)) if attempt < 3 && again(&e) => {
+                if !crate::http::wait_for_retry(crate::http::retry_delay(attempt, after), Some(cancel)) {
                     return Err(Error::Canceled);
                 }
-                match s.reader.read(&mut chunk) {
-                    Ok(0) => return Ok(buf),
-                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                    Err(e) => return Err(Error::Failed(format!("connection error: {e}"))),
-                }
-            }
-        })();
-        match r {
-            Err(Error::Failed(_)) if attempt < 3 => {
                 attempt += 1;
-                std::thread::sleep(Duration::from_secs(attempt));
             }
             r => return r,
         }
     }
 }
 
+/// Fetch a playlist, retrying a few times: some CDNs (Dailymotion) answer 403 intermittently.
+fn playlist(client: &Http, url: &str, headers: &[(String, String)], cancel: &AtomicBool) -> Result<crate::http::Page, Error> {
+    let h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    retry(cancel, |_| true, |after| {
+        let page = client.get(url, &h)?;
+        if page.status >= 400 {
+            *after = page.retry_after;
+            return Err(Error::Failed(format!("HTTP {} for HLS playlist", page.status)));
+        }
+        Ok(page)
+    })
+}
+
+/// AES-128 keys by URL, fetched once per stream.
+type Keys = Mutex<std::collections::HashMap<String, Vec<u8>>>;
+/// Makes room in a buffer for a segment of the given length (None: unknown); `true` lets it wait for memory.
+type Admit<'a> = &'a dyn Fn(Option<u64>, bool, &mut Buf) -> Result<(), Error>;
+
+/// A segment's bytes, kept in `BLOCK`-sized pieces lent by `Memory`.
+#[derive(Default)]
+struct Buf {
+    blocks: Vec<Box<[u8]>>,
+    len: usize,
+}
+
+impl Buf {
+    fn chunks(&self) -> impl Iterator<Item = &[u8]> {
+        self.blocks.iter().enumerate().map(|(i, b)| &b[..self.len.saturating_sub(i * BLOCK).min(BLOCK)]).take_while(|c| !c.is_empty())
+    }
+
+    fn write_to(&self, out: &mut impl Write) -> std::io::Result<()> {
+        self.chunks().try_for_each(|c| out.write_all(c))
+    }
+
+    /// Overwrite bytes from `at` (at most `len`) with `data`.
+    fn put(&mut self, mut at: usize, mut data: &[u8]) {
+        while !data.is_empty() {
+            let b = &mut self.blocks[at / BLOCK][at % BLOCK..];
+            let n = b.len().min(data.len());
+            b[..n].copy_from_slice(&data[..n]);
+            (at, data) = (at + n, &data[n..]);
+        }
+    }
+
+    /// Add blocks from outside `Memory` (keys, live recordings) until `size` bytes fit.
+    fn grow(&mut self, size: Option<u64>) {
+        let want = (size.unwrap_or(1 << 20) as usize).div_ceil(BLOCK).max(1);
+        while self.blocks.len() < want {
+            self.blocks.push(vec![0u8; BLOCK].into_boxed_slice());
+        }
+    }
+}
+
+fn unbudgeted(size: Option<u64>, _: bool, buf: &mut Buf) -> Result<(), Error> {
+    buf.grow(size);
+    Ok(())
+}
+
+/// Segment memory for the whole process: every stream of every job borrows blocks from it, up to a
+/// limit. Returned blocks are kept for reuse (handing buffers between threads instead of freeing them
+/// keeps glibc's per-thread arenas from holding several times the limit) until no stream is left.
+struct Memory {
+    st: Mutex<MemState>,
+    freed: Condvar,
+    /// In blocks.
+    limit: usize,
+}
+
+#[derive(Default)]
+struct MemState {
+    /// Blocks lent to streams, which may pass `limit` by what next-to-write segments took.
+    lent: usize,
+    idle: Vec<Box<[u8]>>,
+    streams: usize,
+    /// Workers waiting for blocks.
+    waiting: usize,
+}
+
+/// One stream's account with `Memory`. Its blocks count as returned when it is dropped, whatever
+/// happened to the buffers.
+struct Lane<'a> {
+    mem: &'a Memory,
+    /// Blocks lent; changed only under `mem.st`, like `waiting`.
+    held: AtomicUsize,
+    waiting: AtomicUsize,
+    /// Index of the segment written next, which may always borrow, so no stream can stall.
+    next: AtomicUsize,
+}
+
+impl Memory {
+    fn new(limit: usize) -> Memory {
+        Memory { st: Mutex::default(), freed: Condvar::new(), limit }
+    }
+
+    fn global() -> &'static Memory {
+        static M: OnceLock<Memory> = OnceLock::new();
+        M.get_or_init(|| Memory::new(MEMORY_BYTES / BLOCK))
+    }
+
+    fn lane(&self, next: usize) -> Lane<'_> {
+        self.st.lock().unwrap().streams += 1;
+        self.wake(); // fair shares shrank
+        Lane { mem: self, held: AtomicUsize::new(0), waiting: AtomicUsize::new(0), next: AtomicUsize::new(next) }
+    }
+
+    /// Wake waiting workers; taking the lock first means none of them is between its check and its wait.
+    fn wake(&self) {
+        drop(self.st.lock().unwrap());
+        self.freed.notify_all();
+    }
+
+    /// Lend `n` blocks for segment `index` of `lane`. Unless it is the lane's next to write (or `index`
+    /// is None), wait while they don't fit in the limit, or while the lane holds its fair share and
+    /// another stream is waiting: without that, one job's read-ahead could leave the others a single connection.
+    fn take(&self, lane: &Lane, n: usize, index: Option<usize>, stop: &AtomicBool) -> Result<Vec<Box<[u8]>>, Error> {
+        let mut g = self.st.lock().unwrap();
+        let mut waiting = false;
+        let r = loop {
+            if stop.load(Ordering::Relaxed) {
+                break Err(Error::Canceled);
+            }
+            let held = lane.held.load(Ordering::Relaxed);
+            let fair = held < self.limit / g.streams.max(1) || g.waiting == lane.waiting.load(Ordering::Relaxed);
+            if index.is_none_or(|i| i == lane.next.load(Ordering::Relaxed)) || (g.lent + n <= self.limit && fair) {
+                break Ok(());
+            }
+            if !waiting {
+                waiting = true;
+                g.waiting += 1;
+                lane.waiting.fetch_add(1, Ordering::Relaxed);
+            }
+            // The timeout also notices `stop`, which is set without a notification.
+            g = self.freed.wait_timeout(g, Duration::from_millis(200)).unwrap().0;
+        };
+        if waiting {
+            g.waiting -= 1;
+            lane.waiting.fetch_sub(1, Ordering::Relaxed);
+        }
+        r?;
+        g.lent += n;
+        lane.held.fetch_add(n, Ordering::Relaxed);
+        let at = g.idle.len().saturating_sub(n);
+        let mut blocks = g.idle.split_off(at);
+        drop(g);
+        blocks.resize_with(n, || vec![0u8; BLOCK].into_boxed_slice());
+        Ok(blocks)
+    }
+
+    /// Return a lane's blocks, keeping as many idle ones as fit in the limit.
+    fn give_back(&self, lane: &Lane, blocks: Vec<Box<[u8]>>) {
+        let mut g = self.st.lock().unwrap();
+        g.lent -= blocks.len();
+        lane.held.fetch_sub(blocks.len(), Ordering::Relaxed);
+        let room = self.limit.saturating_sub(g.lent + g.idle.len());
+        let mut blocks = blocks;
+        let extra = blocks.split_off(room.min(blocks.len()));
+        g.idle.append(&mut blocks);
+        drop(g);
+        self.freed.notify_all();
+        drop(extra); // freed outside the lock
+    }
+}
+
+impl Drop for Lane<'_> {
+    fn drop(&mut self) {
+        let mut g = self.mem.st.lock().unwrap();
+        g.lent -= *self.held.get_mut();
+        g.streams -= 1;
+        // An idle engine (the Android app between downloads) keeps no segment memory.
+        let idle = if g.streams == 0 { std::mem::take(&mut g.idle) } else { vec![] };
+        drop(g);
+        self.mem.freed.notify_all();
+        drop(idle);
+    }
+}
+
+/// Bytes of one segment (or its byte range) into `buf`, retried a few times, decrypted when it has an AES-128 key.
+/// `admit` runs once the response's length is known, before its body is read.
+fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)], keys: &Keys, cancel: &AtomicBool, buf: &mut Buf, admit: Admit) -> Result<(), Error> {
+    fetch_bytes(client, seg, headers, cancel, buf, admit)?;
+    let Some((url, iv)) = &seg.key else { return Ok(()) };
+    let cached = keys.lock().unwrap().get(url).cloned();
+    let key = match cached {
+        Some(k) => k,
+        None => {
+            let mut k = Buf::default();
+            fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None, seq: 0 }, headers, cancel, &mut k, &unbudgeted)?;
+            let k = k.chunks().flatten().copied().collect::<Vec<u8>>();
+            keys.lock().unwrap().insert(url.clone(), k.clone());
+            k
+        }
+    };
+    decrypt(buf, &key, *iv)
+}
+
+/// AES-128-CBC with PKCS#7 padding, in place: the plaintext is never longer than the ciphertext read so far.
+fn decrypt(buf: &mut Buf, key: &[u8], iv: [u8; 16]) -> Result<(), Error> {
+    use aws_lc_rs::cipher::{DecryptionContext, StreamingDecryptingKey, UnboundCipherKey, AES_128};
+    let bad = |_| Error::Failed("could not decrypt an HLS segment (bad key)".into());
+    let mut dk = UnboundCipherKey::new(&AES_128, key).and_then(|k| StreamingDecryptingKey::cbc_pkcs7(k, DecryptionContext::Iv128(iv.into()))).map_err(bad)?;
+    let mut out = vec![0u8; BLOCK + 16];
+    let (mut read, mut wrote) = (0, 0);
+    while read < buf.len {
+        let n = (buf.len - read).min(BLOCK - read % BLOCK);
+        let k = dk.update(&buf.blocks[read / BLOCK][read % BLOCK..][..n], &mut out).map_err(bad)?.written().len();
+        read += n;
+        buf.put(wrote, &out[..k]);
+        wrote += k;
+    }
+    let k = dk.finish(&mut out).map_err(bad)?.written().len();
+    buf.put(wrote, &out[..k]);
+    buf.len = wrote + k;
+    Ok(())
+}
+
+fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], cancel: &AtomicBool, buf: &mut Buf, admit: Admit) -> Result<(), Error> {
+    retry(cancel, |_| true, |after| {
+        buf.len = 0; // a retry keeps the blocks it was lent
+        let range = seg.range.map(|(off, len)| (off, Some(off + len - 1)));
+        let mut s = client.open(&seg.url, headers, range)?;
+        if s.status >= 400 {
+            *after = s.retry_after;
+            return Err(Error::Failed(format!("HTTP {} for HLS segment", s.status)));
+        }
+        if range.is_some() && s.status != 206 {
+            return Err(Error::Failed("server ignored the HLS byte range".into()));
+        }
+        admit(s.content_length.or(seg.range.map(|(_, n)| n)), true, buf)?;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::Canceled);
+            }
+            if buf.len == buf.blocks.len() * BLOCK {
+                admit(Some(buf.len as u64 + 1), false, buf)?; // longer than announced
+            }
+            match s.reader.read(&mut buf.blocks[buf.len / BLOCK][buf.len % BLOCK..]) {
+                Ok(0) => return Ok(()),
+                Ok(n) => buf.len += n,
+                Err(e) => return Err(Error::Failed(format!("connection error: {e}"))),
+            }
+        }
+    })
+}
+
 /// Download a media playlist's segments with `WORKERS` connections, written in order to `dest`.
-/// At most `HLS_WINDOW` segments and `HLS_WINDOW_BYTES` (by each response's length; the next segment to write is
-/// always allowed) are held in memory; `<dest>.state` records "next-index length"
-/// after each write so a resume continues at the first missing segment.
+/// At most `HLS_WINDOW` segments are fetched ahead, held in blocks borrowed from `Memory`;
+/// `<dest>.state` records "next-index length" after each write so a resume continues at the first
+/// missing segment.
 fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress, start: &OnceLock<u64>) -> Result<String, Error> {
-    let page = playlist(client, media_url, headers)?;
+    let page = playlist(client, media_url, headers, cancel)?;
     let pl = hls::parse_media(&page.body, &page.final_url);
     if pl.encrypted {
         return Err(Error::Failed("This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported".into()));
@@ -464,16 +639,14 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
     out.seek(SeekFrom::End(0))?;
     let segs: Vec<hls::Segment> = pl.init.iter().chain(pl.segments.iter()).cloned().collect();
     let count = segs.len();
-    // (next index to fetch, next index to write, fetched-but-unwritten segments with the bytes each reserved,
-    // bytes reserved by segments in flight or waiting to be written)
-    let shared = Mutex::new((first, first, BTreeMap::<usize, (u64, Result<Vec<u8>, Error>)>::new(), 0u64));
+    let mem = Memory::global();
+    let lane = mem.lane(first);
+    // (next index to fetch, next index to write, fetched-but-unwritten segments)
+    let shared = Mutex::new((first, first, BTreeMap::<usize, Result<Buf, Error>>::new()));
     // Bytes assumed for a response without a length: the largest segment so far.
     let biggest = AtomicU64::new(1 << 20);
     let over = |next: usize, write: usize| next >= write + HLS_WINDOW;
     let keys = Keys::default();
-    // Written segments' buffers, handed back to the workers: freeing them per thread let glibc's
-    // per-thread arenas keep ~80 MB for a 27 MB window (1080p, 9 MB segments).
-    let pool = Mutex::new(Vec::<Vec<u8>>::new());
     let (ready, room) = (Condvar::new(), Condvar::new());
     let stop = AtomicBool::new(false);
     let result = std::thread::scope(|sc| -> Result<(), Error> {
@@ -490,79 +663,69 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
                     g.0 += 1;
                     g.0 - 1
                 };
-                // Reserve the segment's bytes once its length is known; the segment written next never waits,
-                // so later segments holding the budget cannot stall it. A retry keeps its reservation.
-                let reserved = std::cell::Cell::new(0u64);
-                // The buffer comes from the pool only now, so a worker waiting here holds no memory.
-                let admit = |size: Option<u64>| {
-                    if reserved.get() > 0 {
-                        return Ok(pool.lock().unwrap().pop().unwrap_or_default());
+                // Memory is borrowed once the segment's length is known, so a worker waiting for it holds none.
+                let admit = |size: Option<u64>, wait: bool, buf: &mut Buf| {
+                    let want = (size.unwrap_or_else(|| biggest.load(Ordering::Relaxed)).max(1) as usize).div_ceil(BLOCK);
+                    if want > buf.blocks.len() {
+                        let more = mem.take(&lane, want - buf.blocks.len(), wait.then_some(i), &stop)?;
+                        buf.blocks.extend(more);
                     }
-                    let n = size.unwrap_or_else(|| biggest.load(Ordering::Relaxed)).max(1);
-                    let mut g = shared.lock().unwrap();
-                    while i != g.1 && g.3 + n > HLS_WINDOW_BYTES && !stop.load(Ordering::Relaxed) {
-                        g = room.wait(g).unwrap();
-                    }
-                    if stop.load(Ordering::Relaxed) {
-                        return Err(Error::Canceled);
-                    }
-                    g.3 += n;
-                    reserved.set(n);
-                    drop(g);
-                    Ok(pool.lock().unwrap().pop().unwrap_or_default())
+                    Ok(())
                 };
-                let r = fetch_segment(client, &segs[i], headers, &keys, cancel, &admit);
-                if let Ok(d) = &r {
-                    biggest.fetch_max(d.len() as u64, Ordering::Relaxed);
-                }
+                let mut buf = Buf::default();
+                let r = fetch_segment(client, &segs[i], headers, &keys, cancel, &mut buf, &admit);
                 let failed = r.is_err();
-                shared.lock().unwrap().2.insert(i, (reserved.get(), r));
+                let r = match r {
+                    Ok(()) => {
+                        biggest.fetch_max(buf.len as u64, Ordering::Relaxed);
+                        Ok(buf)
+                    }
+                    Err(e) => {
+                        mem.give_back(&lane, buf.blocks);
+                        Err(e)
+                    }
+                };
+                shared.lock().unwrap().2.insert(i, r);
                 ready.notify_all();
                 if failed {
                     return;
                 }
             });
         }
-        let finish = |r: Result<(), Error>| {
-            stop.store(true, Ordering::Relaxed);
-            room.notify_all();
-            r
-        };
-        loop {
+        // Every way out stops the workers, which would otherwise wait for window room forever.
+        let r = (|| loop {
             let (i, data) = {
                 let mut g = shared.lock().unwrap();
                 loop {
                     if g.1 >= count {
-                        return finish(Ok(()));
+                        return Ok(());
                     }
                     let i = g.1;
-                    if let Some((n, d)) = g.2.remove(&i) {
+                    if let Some(d) = g.2.remove(&i) {
                         g.1 += 1;
-                        g.3 -= n;
+                        lane.next.store(g.1, Ordering::Relaxed);
                         break (i, d);
                     }
                     g = ready.wait_timeout(g, Duration::from_millis(500)).unwrap().0;
                     if cancel.load(Ordering::Relaxed) {
-                        return finish(Err(Error::Canceled));
+                        return Err(Error::Canceled);
                     }
                 }
             };
             room.notify_all();
-            let data = match data {
-                Ok(d) => d,
-                Err(e) => return finish(Err(e)),
-            };
-            out.write_all(&data)?;
-            len += data.len() as u64;
+            mem.wake(); // the new next-to-write segment may be waiting for memory
+            let data = data?;
+            data.write_to(&mut out)?;
+            len += data.len as u64;
             std::fs::write(&state, format!("{} {len}", i + 1))?;
             progress(i as u64 + 1, Some(count as u64));
-            // Keep at most a window's worth of idle buffers; each keeps the capacity of the largest segment it held.
-            let mut p = pool.lock().unwrap();
-            if p.iter().map(Vec::capacity).sum::<usize>() + data.capacity() <= HLS_WINDOW_BYTES as usize {
-                p.push(data);
-            }
-        }
+            mem.give_back(&lane, data.blocks);
+        })();
+        stop.store(true, Ordering::Relaxed);
+        room.notify_all();
+        r
     });
+    drop(lane);
     if let Err(e) = result {
         out.set_len(len)?; // drop any partial write; the state file already points at `len`
         return Err(e);
@@ -587,23 +750,24 @@ fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Pat
     let keys = Keys::default();
     let fmp4 = pl.init.is_some();
     if let Some(init) = pl.init.as_ref().filter(|_| bytes == 0) {
-        out.write_all(&fetch_segment(client, init, headers, &keys, stop, &|_| Ok(Vec::new()))?)?;
+        let mut b = Buf::default();
+        fetch_segment(client, init, headers, &keys, stop, &mut b, &unbudgeted)?;
+        b.write_to(&mut out)?;
     }
     let mut next = *start.get_or_init(|| pl.segments.iter().rev().nth(LIVE_EDGE - 1).or(pl.segments.first()).map_or(0, |s| s.seq));
     let mut fresh = Instant::now();
     let mut loaded = Instant::now();
     // One buffer, reused for every segment.
-    let spare = std::cell::Cell::new(Vec::new());
+    let mut buf = Buf::default();
     loop {
         let (mut got, from) = (false, next);
         for s in pl.segments.iter().filter(|s| s.seq >= from) {
-            match fetch_segment(client, s, headers, &keys, stop, &|_| Ok(spare.take())) {
-                Ok(d) => {
-                    out.write_all(&d)?;
-                    bytes += d.len() as u64;
+            match fetch_segment(client, s, headers, &keys, stop, &mut buf, &unbudgeted) {
+                Ok(()) => {
+                    buf.write_to(&mut out)?;
+                    bytes += buf.len as u64;
                     got = true;
                     progress(bytes, None);
-                    spare.set(d);
                 }
                 Err(Error::Canceled) => break,
                 Err(_) => {} // gone from the server already; the recording continues
@@ -626,7 +790,7 @@ fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Pat
             break;
         }
         loaded = Instant::now();
-        pl = match playlist(client, media_url, headers) {
+        pl = match playlist(client, media_url, headers, stop) {
             Ok(page) => hls::parse_media(&page.body, &page.final_url),
             Err(_) if bytes > 0 => break, // the stream ended and its playlist went away
             Err(e) => return Err(e),
@@ -727,6 +891,122 @@ mod alongside_tests {
 }
 
 #[cfg(test)]
+mod memory_tests {
+    use super::{Buf, Error, Memory, BLOCK};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread::ScopedJoinHandle;
+    use std::time::{Duration, Instant};
+
+    /// Sets the flag when dropped, so a failing assertion stops waiting threads instead of hanging the test.
+    struct StopOnDrop<'a>(&'a AtomicBool);
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn still_waiting<T>(h: &ScopedJoinHandle<T>) -> bool {
+        std::thread::sleep(Duration::from_millis(300));
+        !h.is_finished()
+    }
+
+    /// Join `h`; if it is still blocked after 5 s, stop it and fail rather than hang.
+    fn join<T>(h: ScopedJoinHandle<T>, stop: &AtomicBool) -> T {
+        let t = Instant::now();
+        while !h.is_finished() && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let finished = h.is_finished();
+        if !finished {
+            stop.store(true, Ordering::Relaxed);
+        }
+        let r = h.join().unwrap();
+        assert!(finished, "still waiting for memory");
+        r
+    }
+
+    #[test]
+    fn next_segment_never_waits_and_others_wait_for_room() {
+        let (mem, stop) = (Memory::new(4), AtomicBool::new(false));
+        let lane = mem.lane(0);
+        let ahead = mem.take(&lane, 4, Some(1), &stop).unwrap();
+        // Over the limit, yet the next segment to write gets its blocks at once.
+        let head = std::thread::scope(|s| join(s.spawn(|| mem.take(&lane, 3, Some(0), &stop)), &stop)).expect("the next segment waited");
+        assert_eq!(mem.st.lock().unwrap().lent, 7);
+        std::thread::scope(|s| {
+            let _guard = StopOnDrop(&stop);
+            let w = s.spawn(|| mem.take(&lane, 1, Some(2), &stop));
+            assert!(still_waiting(&w));
+            // Segments 0 and 1 are written: segment 2 fits again.
+            mem.give_back(&lane, head);
+            lane.next.store(2, Ordering::Relaxed);
+            mem.give_back(&lane, ahead);
+            let b = join(w, &stop).unwrap();
+            mem.give_back(&lane, b);
+        });
+        // Idle blocks are kept within the limit only.
+        assert_eq!(mem.st.lock().unwrap().idle.len(), 4);
+        stop.store(true, Ordering::Relaxed);
+        assert!(matches!(mem.take(&lane, 9, Some(5), &stop), Err(Error::Canceled)));
+    }
+
+    #[test]
+    fn a_stream_over_its_share_gives_way_to_a_waiting_one() {
+        let (mem, stop) = (Memory::new(8), AtomicBool::new(false));
+        let (a, b) = (mem.lane(0), mem.lane(0));
+        let a1 = mem.take(&a, 6, Some(1), &stop).unwrap(); // over its share of 4, as nobody waits
+        std::thread::scope(|s| {
+            let _guard = StopOnDrop(&stop);
+            let wb = s.spawn(|| mem.take(&b, 3, Some(1), &stop)); // does not fit yet
+            while mem.st.lock().unwrap().waiting == 0 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // Two blocks are free, but a already holds its share and b is waiting.
+            let wa = s.spawn(|| mem.take(&a, 2, Some(2), &stop));
+            assert!(still_waiting(&wa));
+            mem.give_back(&a, a1);
+            assert_eq!(join(wb, &stop).unwrap().len(), 3);
+            assert_eq!(join(wa, &stop).unwrap().len(), 2);
+        });
+    }
+
+    #[test]
+    fn last_stream_leaving_frees_idle_blocks() {
+        let (mem, stop) = (Memory::new(8), AtomicBool::new(false));
+        let (a, b) = (mem.lane(0), mem.lane(0));
+        let blocks = mem.take(&a, 3, None, &stop).unwrap();
+        mem.give_back(&a, blocks);
+        let lost = mem.take(&b, 2, None, &stop).unwrap(); // reuses idle blocks
+        drop(lost); // as on an error: dropping the lane settles its account
+        drop(b);
+        let counts = |m: &Memory| {
+            let g = m.st.lock().unwrap();
+            (g.lent, g.idle.len(), g.streams)
+        };
+        assert_eq!(counts(&mem), (0, 1, 1));
+        drop(a);
+        assert_eq!(counts(&mem), (0, 0, 0));
+    }
+
+    #[test]
+    fn decrypts_in_place_across_blocks() {
+        use aws_lc_rs::cipher::{EncryptionContext, PaddedBlockEncryptingKey, UnboundCipherKey, AES_128};
+        let (key, iv) = ([7u8; 16], [9u8; 16]);
+        let plain: Vec<u8> = (0..(2 * BLOCK + 1000)).map(|i| (i % 253) as u8).collect();
+        let mut data = plain.clone();
+        let ek = PaddedBlockEncryptingKey::cbc_pkcs7(UnboundCipherKey::new(&AES_128, &key).unwrap()).unwrap();
+        ek.less_safe_encrypt(&mut data, EncryptionContext::Iv128(iv.into())).unwrap();
+        let mut buf = Buf::default();
+        buf.grow(Some(data.len() as u64));
+        buf.put(0, &data);
+        buf.len = data.len();
+        super::decrypt(&mut buf, &key, iv).unwrap();
+        assert!(buf.chunks().flatten().copied().eq(plain.iter().copied()));
+        assert!(super::decrypt(&mut buf, &[1u8; 16], iv).is_err());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -815,8 +1095,8 @@ mod tests {
 
     #[test]
     fn segments_larger_than_the_memory_window_still_download_in_order() {
-        // Two of these exceed HLS_WINDOW_BYTES, so each later segment waits for the one before it to be written.
-        let n = (super::HLS_WINDOW_BYTES / 2 + 1) as usize;
+        // Two of these exceed MEMORY_BYTES, so each later segment waits for the one before it to be written.
+        let n = super::MEMORY_BYTES / 2 + 1;
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
         std::thread::spawn(move || {
