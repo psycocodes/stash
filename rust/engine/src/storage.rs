@@ -1,4 +1,4 @@
-//! Disk checks: free space before a download.
+//! Disk checks: free space before a download, and cleanup of leftovers that are provably ours.
 
 use std::path::Path;
 
@@ -58,6 +58,18 @@ pub fn dir_size(dir: &Path) -> u64 {
         .sum()
 }
 
+/// Remove `<data>/work/<id>` folders whose job no longer needs them: the job is gone, finished or
+/// cancelled. Only folders named by a plain job number are touched, and only inside our work folder.
+/// Returns how many were removed.
+pub fn sweep_work(work: &Path, keep: impl Fn(u64) -> bool) -> usize {
+    let Ok(rd) = std::fs::read_dir(work) else { return 0 };
+    rd.flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| e.file_name().to_str().and_then(|n| n.parse::<u64>().ok().filter(|id| id.to_string() == n)).is_some_and(|id| !keep(id)))
+        .filter(|e| std::fs::remove_dir_all(e.path()).is_ok())
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,5 +96,22 @@ mod tests {
     fn human_sizes() {
         assert_eq!(human(999), "999 B");
         assert_eq!(human(1_500_000), "1.5 MB");
+    }
+
+    #[test]
+    fn sweep_removes_only_numbered_orphans() {
+        let w = tmp("sweep");
+        for n in ["1", "2", "3", "07", "notes", "4x"] {
+            std::fs::create_dir_all(w.join(n)).unwrap();
+            std::fs::write(w.join(n).join("video.mp4"), b"x").unwrap();
+        }
+        std::fs::write(w.join("5"), b"a file named like a job is not ours").unwrap();
+        assert_eq!(sweep_work(&w, |id| id == 2), 2, "1 and 3 go");
+        for kept in ["2", "07", "notes", "4x"] {
+            assert!(w.join(kept).exists(), "{kept}");
+        }
+        assert!(w.join("5").is_file() && !w.join("1").exists() && !w.join("3").exists());
+        assert_eq!(dir_size(&w.join("2")), 1);
+        std::fs::remove_dir_all(w).unwrap();
     }
 }

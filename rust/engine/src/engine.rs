@@ -65,6 +65,9 @@ impl Engine {
                 job.state = State::Queued;
             }
         }
+        // Work folders of removed, finished or cancelled jobs are leftovers from a crash or a kill.
+        crate::storage::sweep_work(&dir.join("work"), |id| store.jobs.iter().any(|j| j.id == id && !matches!(j.state, State::Done | State::Canceled)));
+        let _ = std::fs::remove_file(dir.join("jobs.json.tmp")); // a save that died before its rename
         crate::persist::init(dir);
         let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), draining: AtomicBool::new(false), saved: Mutex::new(Instant::now()) };
         e.save();
@@ -534,6 +537,31 @@ mod tests {
         let mux = plan(None, Some(fmt("mp4", Some(70))), Some(fmt("m4a", Some(30))), "mp4");
         assert_eq!(super::space_needed(Some(100), &mux, 0), 200);
         assert_eq!(super::space_needed(None, &mux, 0), 0, "unknown size proceeds");
+    }
+
+    #[test]
+    fn open_sweeps_orphaned_work_folders_only() {
+        let dir = std::env::temp_dir().join(format!("dl-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let work = dir.join("work");
+        let keep = |id: u64| {
+            std::fs::create_dir_all(work.join(id.to_string())).unwrap();
+            std::fs::write(work.join(id.to_string()).join("video.mp4"), b"x").unwrap();
+        };
+        {
+            let e = super::Engine::open(&dir, Default::default()).unwrap();
+            e.submit("https://example.com/a", &Default::default()).unwrap(); // job 1, queued
+            e.submit("https://example.com/b", &Default::default()).unwrap(); // job 2
+            e.control(2, "cancel").unwrap();
+        }
+        (1..=3).for_each(keep); // 1: live job, 2: cancelled, 3: no such job
+        std::fs::write(work.join("notes.txt"), b"user").unwrap();
+        std::fs::write(dir.join("jobs.json.tmp"), b"{").unwrap();
+        super::Engine::open(&dir, Default::default()).unwrap();
+        assert!(work.join("1/video.mp4").exists(), "queued job keeps its partial files");
+        assert!(!work.join("2").exists() && !work.join("3").exists());
+        assert!(work.join("notes.txt").exists() && !dir.join("jobs.json.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
