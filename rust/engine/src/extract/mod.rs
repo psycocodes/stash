@@ -15,9 +15,12 @@ pub mod bilibili;
 pub mod bilibililive;
 pub mod bitchute;
 pub mod bluesky;
+pub mod boxcom;
 pub mod brightcove;
+pub mod bunnycdn;
 pub mod cbsnews;
 pub mod chzzk;
+pub mod cloudflarestream;
 pub mod cnbc;
 pub mod cnn;
 pub mod coub;
@@ -45,6 +48,7 @@ pub mod mastodon;
 pub mod medaltv;
 pub mod mediafire;
 pub mod mixcloud;
+pub mod mux;
 pub mod naver;
 pub mod nhk;
 pub mod niconico;
@@ -81,6 +85,7 @@ pub mod twitcasting;
 pub mod twitch;
 pub mod twitter;
 pub mod vidio;
+pub mod videopress;
 pub mod vidyard;
 pub mod vimeo;
 pub mod vocaroo;
@@ -136,6 +141,11 @@ const SITES_BY_HOST: &[Site] = &[
     site!(instagram),
     site!(reddit),
     site!(dropbox),
+    site!(boxcom),
+    site!(videopress),
+    site!(bunnycdn),
+    site!(mux),
+    site!(cloudflarestream),
     site!(googledrive),
     site!(pixeldrain),
     site!(mediafire),
@@ -321,6 +331,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("JioSaavn", "Songs (jiosaavn.com/song/<slug>/<id>, saavn.com/s/song/…): the 320 kbps M4A when the song offers it, else 128 kbps. Albums (/album/…) and playlists (/featured/…, /s/playlist/…) expand to their songs. Verified live on 2026-12-15: one song downloaded at 320 kbps, one album, and the first 50-song page of one playlist. Unverified: playlists longer than one page, and the error for JioSaavn Pro or region-locked songs, which is a generic message. Artist pages and shows are not supported."),
     ("PeerTube", "Videos on any PeerTube instance (/videos/watch/..., /w/...), with captions."),
     ("Dropbox", "Shared files (/s/..., /scl/fi/...): the original file. Shared folders and password-protected links fail."),
+    ("Box", "Shared files (<account>.app.box.com/s/<name>[/file/<id>], ent.box.com): the original file, with the file name as title. Shared folders, password-protected links and files with downloads turned off fail. Downloaded on 2026-12-16: one public 74 s 720p H.264+AAC video."),
     ("Google Drive", "Files shared with anyone who has the link: the original file. Folders and Google Docs fail; the large-file warning page is handled but unverified."),
     ("Pixeldrain", "Shared files (/u/<id>, /api/file/<id>) and lists (/l/<id>): the original file with its real name. Captcha-gated and rate-limited files fail; list expansion is based on the API spec and unverified on a populated list."),
     ("MediaFire", "Public files (/file/..., /?...) and folders (/folder/... as playlists): the original file. Password-protected, malware-flagged and taken-down files fail."),
@@ -339,6 +350,10 @@ pub const SITES: &[(&str, &str)] = &[
     ("Rumble", "Videos (rumble.com/v<id>-<slug>.html and /embed/v<id>/): MP4 renditions when offered, otherwise the HLS master, which also carries live streams. Unverified: not yet built or downloaded on a device."),
     ("Mastodon", "Public posts with video on any instance (https://<instance>/@user/<id>): the original file."),
     ("Wistia / JW Player / Vidyard", "Hosted-player links, and the same players embedded in other sites' pages (found by the generic extractor)."),
+    ("WordPress VideoPress", "Videos (videopress.com/embed/<id>, /v/<id>, video.wordpress.com/embed/<id>) via the public WordPress.com API: the MP4 tiers (224p, 360p, 720p on a 16:9 source) and the original upload when public. Videos rated above general audiences fail. iframes in other sites' pages are found by the generic extractor. Downloaded on 2026-12-16: the demo video's 224p and 360p tiers (640x360 H.264+AAC, 10 min); a third-party page's embed was probed."),
+    ("Bunny Stream", "Videos (iframe.mediadelivery.net/embed|play/<library>/<video>, player.mediadelivery.net, video.bunnycdn.com): the HLS playlist, plus the original upload when the library offers it; the embed page is read with a generic Referer. MediaCage-protected and hotlink-restricted videos fail. Downloaded on 2026-12-16: one 106 s 1080p H.264+AAC video (the original), and its 360p-capped HLS rendition; the original is skipped when a height cap is set. iframes in other sites' pages are found by the generic extractor (tested on a fixture only; no live page was found)."),
+    ("Mux", "Videos (stream.new/v/<id>, player.mux.com/<id>): the public HLS stream, with the playback id as title; a signed playback token in the link is passed on (unverified). iframes and <mux-player>/<mux-video> elements in other sites' pages are found by the generic extractor. Downloaded on 2026-12-16: one 20 s 1080p H.264+AAC video from stream.new; a third-party <mux-player> page was probed, not downloaded."),
+    ("Cloudflare Stream", "Videos (watch|iframe|customer-*.cloudflarestream.com/<id>, the embed player script URL with ?video=<id>, videodelivery.net): the public HLS manifest, with the video id as title. Private and signed-URL-only videos fail. Embeds in other sites' pages are found by the generic extractor. Downloaded on 2026-12-16: one 11 s 1080p H.264 video (it has no audio track), and the same player found in a third-party page (probe only)."),
     ("Brightcove", "Player links (players.brightcove.net/<account>/<player>_<embed>/index.html?videoId=<id>): HLS or MP4 with captions, no sign-in. DRM and DASH-only videos fail. Embeds in other sites' pages are found by the generic extractor. Verified live on a public video (HLS) on 2026-12-15; the MP4 path is unverified."),
     ("Kaltura", "Player and embed links on kaltura.com and cdnapisec.kaltura.com, and kaltura:<partner>:<entry>: ready MP4 flavors (HLS when none is ready) and captions. Private, DRM and playlist entries fail. Verified on one public university embed only."),
     ("OneDrive / SharePoint", "Public share links: 1drv.ms and onedrive.live.com files and folders (a folder's first page of files), and tenant.sharepoint.com/:v:/… file links. Sign-in links fail. Business links verified live on one public video; personal links unverified (no working public link found on 2026-12-15)."),
