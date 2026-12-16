@@ -63,6 +63,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.isNavigationBarContrastEnforced = false
+        window.isStatusBarContrastEnforced = false
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         window.sharedElementEnterTransition = Ui.cardTransition()
         window.sharedElementReturnTransition = Ui.cardTransition()
@@ -77,7 +79,7 @@ class MainActivity : Activity() {
             isFocusableInTouchMode = true
             requestFocus()
         }
-        menus = StashMenus(frame, !ValueAnimator.areAnimatorsEnabled())
+        menus = StashMenus(frame)
 
         val title = Ui.text(ctx, "title", getString(R.string.app_name)).apply { isAccessibilityHeading = true }
         folderButton = Ui.textButton(ctx, "").apply {
@@ -438,9 +440,8 @@ class MainActivity : Activity() {
         private val title = Ui.text(ctx, "label").apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         private val meta = Ui.text(ctx, "meta").apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
         private val rule = ProgressRule(ctx).apply { background = Ui.rounded(ctx, ctx.getColor(R.color.outline), 2); clipToOutline = true }
+        private val tile = FrostedField(ctx).apply { setField("", live = false, image = null) }
         private val rowIcon = FrameLayout(ctx).apply {
-            val tile = FrostedField(ctx)
-            tile.setField("", live = false, image = null)
             addView(tile, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(ImageView(ctx).apply { setImageResource(R.drawable.ic_notify) }, FrameLayout.LayoutParams(
                 Ui.dp(ctx, 21), Ui.dp(ctx, 21), Gravity.CENTER,
@@ -476,7 +477,9 @@ class MainActivity : Activity() {
 
         fun bind(j: JSONObject) {
             transitionName = "stash-card-${j.getLong("id")}"
-            title.text = j.str("title") ?: j.str("url") ?: "Shared file"
+            val name = j.str("title") ?: j.str("url") ?: "Shared file"
+            title.text = name
+            tile.setField(name, live = j.optBoolean("live_radio"), image = null)
             val state = j.optString("state")
             val p = if (j.isNull("progress")) null else j.getDouble("progress").toFloat()
             val parts = mutableListOf<String>()
@@ -510,12 +513,7 @@ class MainActivity : Activity() {
         const val EXTRA_CARD_TRANSITION = "cardTransition"
         private const val NO_JOB = -1L
 
-        fun siteName(s: String?) = when (s) {
-            "youtube" -> "YouTube"
-            "x" -> "X"
-            "generic", null, "", "null" -> "Web"
-            else -> s
-        }
+        fun siteName(s: String?) = ShareProbe.siteLabel(s)
 
         fun mb(b: Long) = if (b >= 1 shl 30) "%.2f GB".format(b / 1073741824.0) else "%.1f MB".format(b / 1048576.0)
     }

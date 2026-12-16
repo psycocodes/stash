@@ -76,6 +76,8 @@ class ViewerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.isNavigationBarContrastEnforced = false
+        window.isStatusBarContrastEnforced = false
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val uri = intent.data ?: return finish()
         val mime = intent.type ?: contentResolver.getType(uri)
