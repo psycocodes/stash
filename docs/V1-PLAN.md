@@ -1,6 +1,6 @@
 # V1 plan: optimisation and extractor coverage
 
-Status: proposal, started 2026-12-16. Nothing below counts as done until a merged commit and a measured result say so.
+Started 2026-12-16. The [production log](PRODUCTION.md) records the integrated build and test evidence. The workstream table below records original assignments. The later extractor batches used Hydrogen High and the final T1 handoff used Astra with Haiku editors. Regional tests remain deferred after a machine-wide VPN interruption.
 
 ## Decisions (user, 2026-12-16)
 
@@ -14,15 +14,21 @@ The targets come from Astra's pre-launch review. Baselines were measured on `00d
 
 | Item | Target | Method | Baseline | After |
 |---|---|---|---|---|
-| DW 8-min 1080p HLS, peak RSS | ≤ 40 MB | `timeit.py`, same URL | 71.9 MB median (66.2–73.9), 3.3 s CPU | |
-| 3 downloads at once (`--jobs 3`), peak RSS | ≤ 64 MB | `timeit.py` | 100.5 MB median (DW + NHK + CBS HLS) | |
-| HTTP page cache, worst case | bounded in bytes | code and test | 32 × 16 MiB in theory | |
+| DW 8-min 1080p HLS, peak RSS | ≤ 40 MB | `timeit.py`, same URL | 71.9 MiB median (66.2–73.9), 3.3 s CPU | 62.0 MiB in one T1 run with external validation. Target missed. |
+| 3 downloads at once (`--jobs 3`), peak RSS | ≤ 64 MB | `timeit.py` | 100.5 MiB median (DW + NHK + CBS HLS) | 59.2 MiB once. In both builds CBS failed at the merge step with FFmpeg disabled. |
+| HTTP page cache, worst case | bounded in bytes | code and test | 32 × 16 MiB in theory | 8 MiB retained strings, 2 MiB per entry, max 32 entries |
 | Extraction CPU and RSS | no regression | 10 URLs, `timeit.py` | 0.07–0.10 s CPU, 12.0 MB | |
 | Regex compile cost | profile before changing | `perf` on extraction | not measured: perf isn't installed | |
-| Job store save, 1k and 10k jobs | measure, then decide | synthetic test | | |
+| Job store save, 1k and 10k jobs | measure, then decide | synthetic release test | 3.4–5.8 ms and 31–53 ms for a full rewrite | 0.5–0.8 ms and 5–6 ms for one change in the append log |
 | Throughput at 100 Mbps, 1 Gbps, lossy | ≥ baseline | `netlab.py` local server | progressive 22.5 s at 100 Mbps, 74.6 s lossy; HLS 14.8 s / 50 MB RSS at 100 Mbps, 77.7 s / 64 MB lossy (180 MB file) | |
-| Resume after the file changed or the link expired | correct | tests | | |
+| Resume after the file changed or the link expired | correct | tests | | Progressive validator checks, one refresh on expiry and stale segment checkpoint tests passed. Same-length changes without reliable validators remain ambiguous. |
 | Android polling, battery, thermal | device-only | Nothing Phone 4a | not measured | |
+
+### Measurement limits
+
+These are Linux development builds. The T1 memory runs predate the final extractor merges. A separate sample of the DW downloader alone peaked at 22.44 MiB. The process-tree measurement also sees external tools such as FFprobe. The 16 MiB segment pool budgets read-ahead and can be exceeded, especially during live capture or decryption.
+
+The first non-interleaved network test was slower than the older baseline. A follow-up alternated fixed and adaptive builds with output validation enabled in both. Each profile had three runs per build. Median times were 4.923 s fixed and 4.722 s adaptive on the unrestricted local server, and 18.439 s fixed and 17.256 s adaptive at 100 Mbps. All 12 outputs matched the 179,785,660-byte fixture byte for byte. Run-to-run variation was large. The lossy profile still needs a paired rerun.
 
 ## Workstreams
 

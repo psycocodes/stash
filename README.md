@@ -1,12 +1,12 @@
 # download
 
-Research into an on-device media downloader for phones: embedding `yt-dlp` on Android (and what the iOS situation looks like), what can be trimmed from the APK, how YouTube's current challenges affect the runtime, and which small on-device models are realistic to bundle.
+Download is an on-device media downloader with a shared Rust engine, a Linux CLI and an Android app.
 
 > **Architecture superseded (2026-12-15).** The user has since decided against the Python + yt-dlp runtime described below. The app is being built on its own Rust engine, with no yt-dlp or Python runtime. See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the confirmed requirements and [docs/PRODUCTION.md](docs/PRODUCTION.md) for implementation progress. A measured comparison of the engine with yt-dlp is in [docs/BENCHMARK.md](docs/BENCHMARK.md). The research below is kept as historical reference.
 
 ## Status
 
-**Research only.** The repository contains the research write-up, its sources, and a placeholder Android app that does nothing yet. No download features are implemented. The findings are a snapshot as of December 2026 and several items are explicitly unverified (see the docs). Reported sizes and benchmark figures are research observations, not measurements of this app.
+**Private test builds.** The engine handles site extraction, playlists, resumable transfers, subtitles and persistent jobs. Run `download --sites` for per-site coverage and limitations. The [V1 plan](docs/V1-PLAN.md) tracks performance work and outstanding checks. Linux results do not establish Android reliability, memory use or battery life.
 
 ## Project context
 
@@ -14,7 +14,7 @@ Research into an on-device media downloader for phones: embedding `yt-dlp` on An
 - [Agent guidance](AGENTS.md): repository workflow and validation expectations.
 - Private repository: [psycocodes/download](https://github.com/psycocodes/download).
 
-## What the research concludes
+## Historical research conclusions
 
 The main report ([docs/On device ytdlp mobile architecture.md](docs/On%20device%20ytdlp%20mobile%20architecture.md)) recommends an Android-first hybrid design:
 
@@ -32,7 +32,7 @@ Supporting notes:
 - [Side features](docs/research/side_features.md): background downloads on Android and iOS, batch processing, Reddit shortlink handling, and MCP.
 - [On-device models](docs/research/on_device_models.md): the Jev question, JEPA, small LLMs, runtimes, and speech-to-text.
 
-## Open items
+## Historical research questions
 
 The report lists three hands-on checks before the build is locked: `youtubedl-android` 0.18.1 against 16 KB page sizes, `MediaMuxer` with AV1/Opus streams across Android API levels, and a grammar-constrained tool-calling test of a small model on a mid-range device.
 
@@ -44,14 +44,24 @@ Further device checks cover background lifecycle and Android 16 quotas, current 
 docs/                    research report and notes (copied from the research folder)
 settings.gradle.kts      Gradle settings (single :app module)
 build.gradle.kts         root build file (AGP 9.3.2)
-app/                     Android app: placeholder stub only (package dev.download.app)
+app/                     Android app (package dev.download.app)
+rust/                    shared engine, CLI, Android JNI bridge and benchmarks
 gradle/wrapper/          Gradle 9.5.0 wrapper
 ```
 
 ## Building
 
-Requires a full JDK 17 (with `javac`; a JRE alone is not enough) and the Android SDK with platform 37.
+The CLI requires Rust with edition 2024 support. Install FFmpeg and FFprobe for desktop media processing and verification.
 
 ```
+cargo build --manifest-path rust/Cargo.toml --release -p download-cli
+rust/target/release/download --sites
+```
+
+Android requires a full JDK 17, Android SDK platform 37, NDK 29.0.14206865 and the Rust Android targets. Gradle builds both native libraries with cargo-ndk.
+
+```
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install cargo-ndk
 ./gradlew :app:assembleDebug
 ```
