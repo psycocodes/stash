@@ -70,6 +70,7 @@ pub mod rutube;
 pub mod sharechat;
 pub mod shemaroome;
 pub mod snapchat;
+pub mod soop;
 pub mod soundcloud;
 pub mod spreaker;
 pub mod steam;
@@ -203,6 +204,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(wsj),
     site!(patreon),
     site!(weverse),
+    site!(soop),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -395,6 +397,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Patreon", "Public posts (patreon.com/posts/<title>-<id>, /<creator>/posts/<id>, /creation?hid=<id>): the post's video (HLS, with its auto-generated captions), audio or attached media files; an embedded YouTube/Vimeo player goes to that site, and a post with several media becomes a playlist. Patrons-only and image-only posts fail. Verified 2026-12-16: an 18 s video with captions (H.264 + AAC) and a 98-minute podcast MP3. Playlist, embed and in-text media paths are tested offline only."),
     ("Likee", "Videos (likee.video/@<user>/video/<id>, likee.video/v/<code>): the MP4 from the page, the watermark-free copy preferred. Unverified: every Likee page redirected to its not-found page from the test network on 2026-12-16, so this is built from a synthetic page only and needs a check from another network."),
     ("Weverse", "Public past lives and VOD media posts (weverse.io/<artist>/live/<id>, /<artist>/media/<id>): progressive MP4 renditions and WebVTT/TTML captions; YouTube-embedding media posts are handed to YouTube. Membership-only, paid, DRM, live-on-air and moment posts fail. Verified 2026-12-16: a 17 s silent media post (720x1274 H.264, decoded) and a 50-minute live replay (360p H.264 + AAC with 9 VTT subtitle files) downloaded in full; a YouTube-embedding media post and a 404 post were probed. Membership-only, live-on-air and DRM refusals are tested offline only."),
+    ("SOOP (AfreecaTV)", "Public VODs (vod.sooplive.com/player/<id>, /PLAYER/STATION/<id>): HLS (multi-part VODs expand as a playlist). Subscriber-only, private, removed and age-restricted VODs fail; live channels are not supported. Verified 2026-12-16: a 211 s VOD downloaded in full (576p H.264 + AAC, decoded), and subscriber-only, private, missing and age-restricted VODs returned their refusal errors. Multi-part playlists are tested offline only."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
