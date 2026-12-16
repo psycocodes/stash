@@ -299,25 +299,93 @@ pub fn subtitle_renditions(text: &str, base: &str) -> Vec<(String, String, Strin
     subs.into_iter().map(|(_, s)| s).collect()
 }
 
+/// `X-TIMESTAMP-MAP=MPEGTS:<90 kHz ticks>,LOCAL:<cue time>` of a segment header: `(mpegts, local in ms)`.
+fn timestamp_map(header: &[&str]) -> Option<(i64, i64)> {
+    let rest = header.iter().find_map(|l| l.trim().strip_prefix("X-TIMESTAMP-MAP="))?;
+    let (mut mpegts, mut local) = (None, None);
+    for part in rest.split(',') {
+        match part.trim().split_once(':') {
+            Some(("MPEGTS", v)) => mpegts = v.trim().parse::<i64>().ok(),
+            Some(("LOCAL", v)) => local = vtt_time(v),
+            _ => {}
+        }
+    }
+    Some((mpegts?, local?))
+}
+
+/// `[HH:]MM:SS.mmm` in milliseconds.
+fn vtt_time(s: &str) -> Option<i64> {
+    let parts: Vec<&str> = s.trim().split(':').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    let (sec, frac) = parts[parts.len() - 1].split_once('.').unwrap_or((parts[parts.len() - 1], "0"));
+    let mut whole = 0i64;
+    for p in &parts[..parts.len() - 1] {
+        whole = whole * 60 + p.parse::<i64>().ok()?;
+    }
+    let frac = format!("{frac:0<3}");
+    Some((whole * 60 + sec.parse::<i64>().ok()?) * 1000 + frac.get(..3)?.parse::<i64>().ok()?)
+}
+
+/// The cue timing line `start --> end [settings]` moved by `delta` ms; times before zero become zero.
+fn shift_cue_timing(line: &str, delta: i64) -> String {
+    let fmt = |ms: i64| {
+        let ms = ms.max(0);
+        format!("{:02}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+    };
+    let Some((a, rest)) = line.split_once("-->") else { return line.to_string() };
+    let rest = rest.trim_start();
+    let (b, settings) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    match (vtt_time(a), vtt_time(b)) {
+        (Some(a), Some(b)) => format!("{} --> {} {}", fmt(a + delta), fmt(b + delta), settings.trim()).trim_end().to_string(),
+        _ => line.to_string(),
+    }
+}
+
 /// One WebVTT document from the bodies of a segmented playlist. Each segment is a standalone file:
-/// its header and `X-TIMESTAMP-MAP` lines drop out with the other non-cue blocks, and a cue repeated
-/// across a segment boundary is kept once. Cues with no text (TED's placeholder segment) are dropped.
-/// shortcut: an `X-TIMESTAMP-MAP` offset is ignored. TED's cue times are absolute and ARTE sends one whole file; a site whose
-/// segmented WebVTT has relative times would get wrong timings. Apply the offset when one turns up.
+/// its header lines drop out with the other non-cue blocks, and a cue repeated across a segment
+/// boundary is kept once. Cues with no text (TED's placeholder segment) are dropped.
+/// A segment with `X-TIMESTAMP-MAP` has cue times relative to its own mapping. As yt-dlp does, the first
+/// mapped segment sets the zero point (the video starts there) and later ones move by the difference of
+/// their MPEGTS (90 kHz, 33-bit, so wrap is handled) and LOCAL values. Segments without a map keep their times.
+/// shortcut: the zero point is the first subtitle segment's MPEGTS, not the video's first PTS. They agree
+/// when both playlists are cut alike (HLS does this); upgrade if a site offsets its subtitle playlist.
 pub fn merge_webvtt<S: AsRef<str>>(bodies: &[S]) -> String {
+    const WRAP: i64 = 1 << 33;
     let mut seen = std::collections::HashSet::new();
     let mut out = String::from("WEBVTT\n");
+    let (mut first, mut wraps, mut last) = (None::<(i64, i64)>, 0i64, 0i64);
     for body in bodies {
-        let mut block: Vec<&str> = Vec::new();
+        let (mut block, mut delta, mut header) = (Vec::<&str>::new(), 0i64, true);
         // A trailing "" flushes the last block; whitespace-only lines separate blocks too.
         for line in body.as_ref().lines().chain(std::iter::once("")) {
             if !line.trim().is_empty() {
                 block.push(line.trim_end());
             } else if !block.is_empty() {
-                let text = block.join("\n");
-                let is_cue = block.iter().position(|l| l.contains("-->")).is_some_and(|t| block[t + 1..].iter().any(|l| !l.trim().is_empty()));
-                if is_cue && seen.insert(text.clone()) {
-                    out.push_str(&format!("\n{text}\n"));
+                let timing = block.iter().position(|l| l.contains("-->"));
+                if std::mem::take(&mut header) {
+                    if let Some((mpegts, local)) = timestamp_map(&block[..timing.unwrap_or(block.len())]) {
+                        // A raw value far below the last one is the counter wrapping, not a step back.
+                        let mut abs = mpegts + wraps * WRAP;
+                        if last - abs > WRAP / 2 {
+                            wraps += 1;
+                            abs += WRAP;
+                        }
+                        last = abs;
+                        let (m0, l0) = *first.get_or_insert((abs, local));
+                        delta = (abs - m0) / 90 - (local - l0);
+                    }
+                }
+                if let Some(t) = timing.filter(|&t| block[t + 1..].iter().any(|l| !l.trim().is_empty())) {
+                    let mut lines: Vec<String> = block.iter().map(|l| l.to_string()).collect();
+                    if delta != 0 {
+                        lines[t] = shift_cue_timing(block[t], delta);
+                    }
+                    let text = lines.join("\n");
+                    if seen.insert(text.clone()) {
+                        out.push_str(&format!("\n{text}\n"));
+                    }
                 }
                 block.clear();
             }
@@ -388,6 +456,51 @@ mod tests {
                 ("es".to_string(), "es".to_string(), "https://hls.example/project_masters/7506/subtitles/es.m3u8".to_string()),
             ]
         );
+    }
+
+    fn seg(map: &str, cues: &[(&str, &str)]) -> String {
+        let mut s = format!("WEBVTT\n{map}\n");
+        for (t, text) in cues {
+            s.push_str(&format!("\n{t}\n{text}\n"));
+        }
+        s
+    }
+
+    #[test]
+    fn mapped_segments_are_placed_against_the_first() {
+        // Each segment's cues are relative to its own mapping; segment two starts 10 s (900000 ticks) later.
+        let a = seg("X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000", &[("00:00:01.000 --> 00:00:02.000", "A")]);
+        let b = seg("X-TIMESTAMP-MAP=MPEGTS:1800000,LOCAL:00:00:00.000", &[("00:00:01.000 --> 00:00:02.500 align:start", "B")]);
+        assert_eq!(
+            merge_webvtt(&[a, b]),
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA\n\n00:00:11.000 --> 00:00:12.500 align:start\nB\n"
+        );
+    }
+
+    #[test]
+    fn mapped_segment_with_absolute_local_keeps_its_times() {
+        // LOCAL already carries the offset (cue times are absolute): nothing to move.
+        let a = seg("X-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000", &[("00:00:01.000 --> 00:00:02.000", "A")]);
+        let b = seg("X-TIMESTAMP-MAP=MPEGTS:1800000,LOCAL:00:00:10.000", &[("00:00:11.000 --> 00:00:12.000", "B")]);
+        assert_eq!(merge_webvtt(&[a, b]), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nA\n\n00:00:11.000 --> 00:00:12.000\nB\n");
+    }
+
+    #[test]
+    fn mpegts_wrap_still_moves_forward() {
+        // 2^33 - 90000 ticks, then the counter wraps to 810000: still 10 s later.
+        let a = seg("X-TIMESTAMP-MAP=MPEGTS:8589844592,LOCAL:00:00:00.000", &[("00:00:08.000 --> 00:00:09.000", "Before")]);
+        let b = seg("X-TIMESTAMP-MAP=MPEGTS:810000,LOCAL:00:00:00.000", &[("00:00:03.000 --> 00:00:04.000", "After")]);
+        let c = seg("X-TIMESTAMP-MAP=MPEGTS:1710000,LOCAL:00:00:00.000", &[("00:00:03.000 --> 00:00:04.000", "Later")]);
+        let m = merge_webvtt(&[a, b, c]);
+        assert!(m.contains("00:00:13.000 --> 00:00:14.000\nAfter") && m.contains("00:00:23.000 --> 00:00:24.000\nLater"), "{m}");
+    }
+
+    #[test]
+    fn short_timestamps_and_ms_precision() {
+        assert_eq!(vtt_time("01:02.5"), Some(62_500));
+        assert_eq!(vtt_time("1:02:03.004"), Some(3_723_004));
+        assert_eq!(shift_cue_timing("00:01.000 --> 00:02.000", 1500), "00:00:02.500 --> 00:00:03.500");
+        assert_eq!(shift_cue_timing("00:00:01.000 --> 00:00:02.000", -5000), "00:00:00.000 --> 00:00:00.000");
     }
 
     #[test]
