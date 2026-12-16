@@ -31,4 +31,17 @@ class ShareSnapshotTest {
     fun unsupportedOptionsAreRejected() {
         ShareSettings(maxHeight = 5000).validate()
     }
+
+    @Test fun formatsSizesAndDurationsForNoirCard() {
+        assertNull(stashSize(null))
+        assertNull(stashSize(-1))
+        assertEquals("85 MB", stashSize(85_000_000))
+        assertEquals("2.4 MB", stashSize(2_400_000))
+        assertEquals("2.3 GB", stashSize(2_300_000_000))
+        assertNull(stashDuration(null))
+        assertNull(stashDuration(-5))
+        assertEquals("0:28", stashDuration(28))
+        assertEquals("3:33", stashDuration(213))
+        assertEquals("1:02:05", stashDuration(3725))
+    }
 }

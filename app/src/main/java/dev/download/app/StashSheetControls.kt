@@ -1,5 +1,6 @@
 package dev.download.app
 
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -111,8 +112,9 @@ internal data class StashSetting(
     val enabled: Boolean get() = choices.isNotEmpty() || open != null
 }
 
-internal class StashMenus(private val root: ViewGroup, private val reducedMotion: Boolean) {
+internal class StashMenus(private val root: ViewGroup) {
     private var popup: PopupWindow? = null
+    private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
 
     fun dismiss() = popup?.dismiss()
 

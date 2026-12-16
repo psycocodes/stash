@@ -77,7 +77,7 @@ class ShareActivity : Activity() {
 
     private lateinit var flow: Flow
     private val ui = Handler(Looper.getMainLooper())
-    private val reduceMotion by lazy { !ValueAnimator.areAnimatorsEnabled() }
+    private val reduceMotion get() = !ValueAnimator.areAnimatorsEnabled()
     private lateinit var root: FrameLayout
     private lateinit var host: FrameLayout
     private lateinit var sheet: ScrollView
@@ -104,6 +104,7 @@ class ShareActivity : Activity() {
     private var handoff = false
     private var animateReady = false
     private var firstLayoutCompleted = false
+    private var pendingReadyEntry = false
 
     private val snapshot: ShareSnapshot? get() = flow.preview?.getOrNull()
     private val settings: ShareSettings get() = flow.settings ?: ShareSettings()
@@ -132,7 +133,9 @@ class ShareActivity : Activity() {
         }
         if (retained == null) {
             if (intent.action == ShareProbe.READY) {
+                pendingReadyEntry = true
                 sheet.visibility = View.INVISIBLE
+                scrim.alpha = 0f
                 firstLayoutCompleted = true
             } else enter()
             startProbe(flow)
@@ -153,7 +156,7 @@ class ShareActivity : Activity() {
         root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         host = FrameLayout(this)
         root.addView(host, FrameLayout.LayoutParams(-1, -1))
-        menus = StashMenus(root, reduceMotion)
+        menus = StashMenus(root)
         pane = object : LinearLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val capped = min(MeasureSpec.getSize(widthMeasureSpec), dp(328))
@@ -242,27 +245,43 @@ class ShareActivity : Activity() {
     private fun enter() {
         sheet.visibility = View.INVISIBLE
         scrim.alpha = 0f
-        sheet.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+        slideSheetIn {
+            firstLayoutCompleted = true
+            animateReady = true
+            render()
+        }
+    }
+
+    private fun slideSheetIn(onSettled: (() -> Unit)? = null) {
+        val run = {
+            sheet.visibility = View.VISIBLE
+            if (reduceMotion) {
+                fadeIn(sheet)
+                scrim.alpha = 1f
+                fadeIn(scrim)
+            } else {
+                sheet.translationY = sheet.height.toFloat()
+                sheet.animate().translationY(0f).setDuration(300).setInterpolator(stashEase).start()
+                scrim.animate().alpha(1f).setDuration(300).start()
+            }
+            if (onSettled != null) ui.postDelayed(onSettled, if (reduceMotion) 200 else 300)
+        }
+        if (sheet.height > 0) run() else sheet.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(view: View, l: Int, t: Int, r: Int, b: Int, oldL: Int, oldT: Int, oldR: Int, oldB: Int) {
                 if (view.height == 0) return
                 sheet.removeOnLayoutChangeListener(this)
-                sheet.visibility = View.VISIBLE
-                if (reduceMotion) {
-                    fadeIn(sheet)
-                    scrim.alpha = 1f
-                    fadeIn(scrim)
-                } else {
-                    sheet.translationY = sheet.height.toFloat()
-                    sheet.animate().translationY(0f).setDuration(300).setInterpolator(stashEase).start()
-                    scrim.animate().alpha(1f).setDuration(300).start()
-                }
-                ui.postDelayed({
-                    firstLayoutCompleted = true
-                    animateReady = true
-                    render()
-                }, if (reduceMotion) 200 else 300)
+                run()
             }
         })
+    }
+
+    private fun showPendingReadySheet() {
+        if (pendingReadyEntry) {
+            pendingReadyEntry = false
+            slideSheetIn()
+        } else if (detail == null) {
+            sheet.visibility = View.VISIBLE
+        }
     }
 
     private fun startProbe(state: Flow) {
@@ -337,7 +356,7 @@ class ShareActivity : Activity() {
             }
             if (SystemClock.elapsedRealtime() < waitForThumbnailUntil) return
         }
-        if (detail == null) sheet.visibility = View.VISIBLE
+        if (detail == null) showPendingReadySheet()
         if (settings.embedThumbnail && !data.canEmbedThumbnail(settings)) flow.settings = settings.copy(embedThumbnail = false)
         if (settings.fileName != null && !nameable(data)) flow.settings = settings.copy(fileName = null)
         if (!previewDrawn) reveal(data)
@@ -355,7 +374,16 @@ class ShareActivity : Activity() {
         customizeButton.visibility = View.VISIBLE
         customizeButton.isEnabled = enabled
         lateActions.visibility = View.GONE
-        action.visibility = View.VISIBLE
+        if (lateDrawn) {
+            lateDrawn = false
+            action.visibility = View.VISIBLE
+            if (reduceMotion) fadeIn(action) else {
+                action.alpha = 0f
+                action.animate().alpha(1f).setDuration(200).start()
+            }
+        } else {
+            action.visibility = View.VISIBLE
+        }
         updateAction(action, data, enabled)
         detail?.let { expanded ->
             updateAction(expanded.action, data, enabled)
@@ -395,7 +423,7 @@ class ShareActivity : Activity() {
         }
         drawnThumbnail = flow.thumbnail
         card.reveal(source(data), meta(data), title(data), label, number, drawnThumbnail,
-            live = data.kind == ShareKind.LIVE, file = data.kind == ShareKind.FILE, animate = animateReady)
+            live = data.kind == ShareKind.LIVE, file = data.kind == ShareKind.FILE, links = data.kind == ShareKind.LINKS, animate = animateReady)
         if (stripSettings(data).isNotEmpty()) {
             stripFrame.visibility = View.VISIBLE
             if (animateReady && !reduceMotion) {
@@ -413,7 +441,7 @@ class ShareActivity : Activity() {
     }
 
     private fun renderProbeError(failure: Throwable) {
-        sheet.visibility = View.VISIBLE
+        showPendingReadySheet()
         lateActions.visibility = View.GONE
         action.visibility = View.VISIBLE
         if (!previewDrawn) {
@@ -438,6 +466,8 @@ class ShareActivity : Activity() {
         lateDrawn = false
         waitForThumbnailUntil = 0L
         previewDrawn = false
+        stripFrame.visibility = View.GONE
+        action.stashLabel("Stash", null, false)
         customizeButton.text = "Customize ›"
         customizeButton.visibility = View.GONE
         customizeButton.setOnClickListener { showDetail(Page.CUSTOMIZE) }
@@ -673,6 +703,9 @@ class ShareActivity : Activity() {
         val input = EditText(this).apply {
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            typeface = Ui.font(this@ShareActivity)
+            setTextColor(getColor(R.color.text))
+            setHintTextColor(getColor(R.color.muted))
             hint = "Title"
             setText(settings.fileName.orEmpty())
             selectAll()

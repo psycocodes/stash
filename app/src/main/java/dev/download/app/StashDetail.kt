@@ -218,6 +218,7 @@ internal class StashChooser(
     private val choose: (Set<Int>) -> Unit,
 ) : LinearLayout(ctx) {
     private val available = items.indices.filter { items[it].available }
+    private val hasThumbnails = items.any { it.thumbnail != null }
     private var selected = emptySet<Int>()
     private val rows = object : BaseAdapter() {
         override fun getCount() = items.size
@@ -228,7 +229,7 @@ internal class StashChooser(
         override fun isEnabled(position: Int) = items[position].available
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
             val row = convertView as? ItemRow ?: ItemRow(context)
-            row.bind(position, items[position].copy(bytes = bytesAt(position)), position in selected)
+            row.bind(position, items[position].copy(bytes = bytesAt(position)), position in selected, hasThumbnails)
             return row
         }
     }
@@ -297,7 +298,7 @@ internal class StashChooser(
             }, LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(12) })
         }
 
-        fun bind(index: Int, item: ShareItem, checked: Boolean) {
+        fun bind(index: Int, item: ShareItem, checked: Boolean, hasThumbnails: Boolean) {
             isEnabled = item.available
             this.checked = checked
             mark.checked = checked
@@ -308,7 +309,7 @@ internal class StashChooser(
             meta.text = detail
             meta.visibility = if (detail.isEmpty()) GONE else VISIBLE
             contentDescription = listOfNotNull(name.text, detail.takeIf { it.isNotEmpty() }).joinToString(", ")
-            cover.visibility = if (item.thumbnail == null && item.available) GONE else VISIBLE
+            cover.visibility = if (item.thumbnail != null || (!item.available && hasThumbnails)) VISIBLE else GONE
             cover.alpha = if (checked || !item.available) 1f else .45f
             if (imageUrl == item.thumbnail) return
             imageUrl = item.thumbnail

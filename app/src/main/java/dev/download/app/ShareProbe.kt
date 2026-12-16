@@ -195,7 +195,9 @@ object ShareProbe {
         } else rows
         return ShareSnapshot(JSONObject().put("kind", kind.name).put("title", title)
             .put("siteLabel", siteLabel(site, first.optString("host"))).put("host", first.optString("host"))
-            .put("reel", site == "instagram" && Uri.parse(first.optString("url")).path?.startsWith("/reel/") == true)
+            .put("reel", site == "instagram" && Uri.parse(first.optString("url")).path?.let {
+                it.startsWith("/reel/") || it.startsWith("/reels/")
+            } == true)
             .put("thumbnail", first.opt("thumbnail")).put("uploader", first.opt("uploader"))
             .put("duration", first.opt("duration")).put("hasSubtitles", rows.any { it.optBoolean("hasSubtitles") })
             .put("rows", JSONArray(items)))
@@ -305,10 +307,11 @@ object ShareProbe {
 
     private fun host(url: String) = Uri.parse(url).host?.lowercase(Locale.ROOT)?.removePrefix("www.").orEmpty()
 
-    private fun siteLabel(site: String, host: String): String = when (site) {
+    internal fun siteLabel(site: String?, host: String = ""): String = when (site) {
         "file" -> "Shared file"
-        "generic", "" -> host.ifEmpty { "Web" }
+        "generic", null, "", "null" -> host.ifEmpty { "Web" }
         "youtube" -> "YouTube"
+        "x" -> "X"
         "soundcloud" -> "SoundCloud"
         "tiktok" -> "TikTok"
         "radiogarden" -> "Radio Garden"

@@ -66,12 +66,13 @@ class StashCard(context: Context) : FrameLayout(context) {
         image: Bitmap?,
         live: Boolean = false,
         file: Boolean = false,
+        links: Boolean = false,
         animate: Boolean = true,
     ) {
         val animateOpening = !revealed && animate
         revealed = true
         fileSize = file
-        ready.bind(source, meta, title, label, live, image, file)
+        ready.bind(source, meta, title, label, live, image, file, links)
         updateNumber(number)
         ready.visibility = VISIBLE
         if (!animateOpening) {
@@ -108,7 +109,8 @@ class StashCard(context: Context) : FrameLayout(context) {
             addUpdateListener { ready.maskProgress = it.animatedValue as Float }
             start()
         }
-        ready.stat.animate().alpha(1f).translationY(0f).setStartDelay(380).setDuration(240).start()
+        ready.stat.animate().alpha(1f).translationY(0f).setStartDelay(380).setDuration(240)
+            .setInterpolator(PathInterpolator(0.25f, 0.1f, 0.25f, 1f)).start()
     }
 
     private fun fadeWithoutMotion() {
@@ -225,7 +227,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
 
-        fun bind(sourceName: String, detail: String, name: String, key: String, live: Boolean, image: Bitmap?, file: Boolean) {
+        fun bind(sourceName: String, detail: String, name: String, key: String, live: Boolean, image: Bitmap?, file: Boolean, links: Boolean) {
             source.text = sourceName
             meta.text = detail
             title.text = name
@@ -234,6 +236,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             val hint = "$sourceName $detail".lowercase(Locale.ROOT)
             val icon = when {
                 live -> R.drawable.ic_source_radio
+                links || file -> R.drawable.ic_source_link
                 "youtube" in hint || "youtu.be" in hint -> R.drawable.ic_source_youtube
                 "instagram" in hint -> R.drawable.ic_source_instagram
                 else -> R.drawable.ic_source_link
