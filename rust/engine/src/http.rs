@@ -2,13 +2,15 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use ureq::Agent;
 
 type Response = ureq::http::Response<ureq::Body>;
 
 const MAX_REDIRECTS: usize = 10;
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 
 pub const BROWSER_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
@@ -40,6 +42,8 @@ pub struct Http {
 #[derive(Clone)]
 pub struct Page {
     pub status: u16,
+    /// Capped server-requested delay on HTTP 429 or 503.
+    pub retry_after: Option<Duration>,
     pub final_url: String,
     pub content_type: String,
     pub body: String,
@@ -82,6 +86,8 @@ impl PageCache {
 /// An open response whose body has not been read yet.
 pub struct Stream {
     pub status: u16,
+    /// Capped server-requested delay on HTTP 429 or 503.
+    pub retry_after: Option<Duration>,
     pub final_url: String,
     pub content_type: String,
     pub content_length: Option<u64>,
@@ -195,6 +201,7 @@ impl Http {
 
     fn page(resp: &mut Response, final_url: String, mut jar: Vec<String>) -> Result<Page, String> {
         let status = resp.status().as_u16();
+        let retry_after = retry_after(resp);
         let content_type = Self::header(resp, "content-type").unwrap_or_default();
         jar.extend(set_cookies(resp));
         let cookies = jar.join("; ");
@@ -204,7 +211,7 @@ impl Http {
             .limit(TEXT_LIMIT)
             .read_to_string()
             .map_err(|e| format!("reading response failed: {e}"))?;
-        Ok(Page { status, final_url, content_type, body, cookies })
+        Ok(Page { status, retry_after, final_url, content_type, body, cookies })
     }
 
     pub fn post_json(&self, url: &str, headers: Headers, body: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -227,8 +234,8 @@ impl Http {
 
     /// Open `url`, optionally for the byte range `start..=end`.
     /// Open a media stream. Where `url` redirected recently, go straight to the target (dropping
-    /// Cookie and Authorization if it is on another host, as a redirect would); a 4xx there means the
-    /// target expired, so forget it and go through `url` again.
+    /// Cookie and Authorization if it is on another host, as a redirect would); a 4xx other than
+    /// rate limiting can mean the target expired, so forget it and go through `url` again.
     pub fn open(&self, url: &str, headers: &[(String, String)], range: Option<(u64, Option<u64>)>) -> Result<Stream, String> {
         let known = self.redirects.lock().unwrap().get(url).filter(|(t, _)| t.elapsed() < REDIRECT_TTL).map(|(_, f)| f.clone());
         if let Some(Some(target)) = &known {
@@ -239,7 +246,7 @@ impl Http {
                 .cloned()
                 .collect();
             match self.open_direct(target, &kept, range) {
-                Ok(s) if !(400..500).contains(&s.status) => return Ok(s),
+                Ok(s) if !(400..500).contains(&s.status) || s.status == 429 => return Ok(s),
                 // Expired or single-use: stop going straight there for this URL.
                 _ => {
                     self.redirects.lock().unwrap().insert(url.to_string(), (Instant::now(), None));
@@ -271,13 +278,60 @@ impl Http {
         }
         let (resp, final_url, _) = self.send(url, &h, None).map_err(|e| e.replacen("request to", "download from", 1))?;
         let status = resp.status().as_u16();
+        let retry_after = retry_after(&resp);
         let content_type = Self::header(&resp, "content-type").unwrap_or_default();
         let content_length = Self::header(&resp, "content-length").and_then(|v| v.parse().ok());
         let total = Self::header(&resp, "content-range").and_then(|v| v.rsplit('/').next().and_then(|t| t.parse().ok()));
         let content_disposition = Self::header(&resp, "content-disposition");
         let live = status == 200 && content_length.is_none() && total.is_none() && resp.headers().keys().any(|k| k.as_str().starts_with("icy-"));
         let reader = Box::new(resp.into_body().into_reader());
-        Ok(Stream { status, final_url, content_type, content_length, total, content_disposition, live, reader })
+        Ok(Stream { status, retry_after, final_url, content_type, content_length, total, content_disposition, live, reader })
+    }
+}
+
+fn retry_after(resp: &Response) -> Option<Duration> {
+    if !matches!(resp.status().as_u16(), 429 | 503) {
+        return None;
+    }
+    let value = resp.headers().get("retry-after")?.to_str().ok()?.trim();
+    let delay = if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        Duration::from_secs(value.parse().unwrap_or(u64::MAX))
+    } else {
+        httpdate::parse_http_date(value).ok()?.duration_since(SystemTime::now()).unwrap_or_default()
+    };
+    Some(delay.min(MAX_RETRY_DELAY))
+}
+
+/// The wait before a transient retry. The first retry has `attempt == 0`.
+pub fn retry_delay(attempt: u32, retry_after: Option<Duration>) -> Duration {
+    if let Some(delay) = retry_after {
+        return delay.min(MAX_RETRY_DELAY);
+    }
+    let ceiling = (1u64 << attempt.min(5)).min(MAX_RETRY_DELAY.as_secs()) * 1000;
+    let mut random = [0; 8];
+    if aws_lc_rs::rand::fill(&mut random).is_err() {
+        return Duration::from_millis(ceiling);
+    }
+    Duration::from_millis(u64::from_ne_bytes(random) % (ceiling + 1))
+}
+
+/// Wait before retrying, checking an available cancel flag at most every 100 ms.
+/// Returns false when the caller should skip the retry.
+pub fn wait_for_retry(delay: Duration, cancel: Option<&AtomicBool>) -> bool {
+    let Some(cancel) = cancel else {
+        std::thread::sleep(delay);
+        return true;
+    };
+    let start = Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        let remaining = delay.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            return true;
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(100)));
     }
 }
 
@@ -317,9 +371,120 @@ pub fn host_of(url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::thread::{self, JoinHandle};
+
+    fn serve_requests(
+        count: usize,
+        mut reply: impl FnMut(&str) -> String + Send + 'static,
+    ) -> (String, JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            for _ in 0..count {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    let end = reader.read_line(&mut line).unwrap() <= 2;
+                    request.push_str(&line);
+                    if end {
+                        break;
+                    }
+                }
+                let response = reply(&request);
+                socket.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        (base, server)
+    }
+
+    #[test]
+    fn retry_after_is_exposed_for_rate_limiting_and_unavailability() {
+        use super::{Http, MAX_RETRY_DELAY};
+        use std::time::{Duration, SystemTime};
+
+        let future = httpdate::fmt_http_date(SystemTime::now() + Duration::from_secs(120));
+        let (base, server) = serve_requests(6, move |request| {
+            let (status, header) = match request.split_whitespace().nth(1).unwrap() {
+                "/seconds" => ("429 Too Many Requests", "3"),
+                "/date" => ("503 Service Unavailable", future.as_str()),
+                "/past" => ("503 Service Unavailable", "Sun, 06 Nov 1994 08:49:37 GMT"),
+                "/overflow" => ("429 Too Many Requests", "9999999999999999999999999"),
+                "/invalid" => ("503 Service Unavailable", "soon"),
+                "/forbidden" => ("403 Forbidden", "12"),
+                _ => unreachable!(),
+            };
+            format!("HTTP/1.1 {status}\r\nRetry-After: {header}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let http = Http::new();
+        for (path, expected) in [
+            ("seconds", Some(Duration::from_secs(3))),
+            ("past", Some(Duration::ZERO)),
+            ("overflow", Some(MAX_RETRY_DELAY)),
+            ("invalid", None),
+            ("forbidden", None),
+        ] {
+            assert_eq!(http.get(&format!("{base}/{path}"), &[]).unwrap().retry_after, expected);
+        }
+        assert_eq!(http.open(&format!("{base}/date"), &[], None).unwrap().retry_after, Some(MAX_RETRY_DELAY));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cached_redirect_returns_rate_limit_without_retrying_the_original_url() {
+        use super::Http;
+        use std::time::Duration;
+
+        let mut calls = ["/origin", "/target", "/target"].into_iter();
+        let (base, server) = serve_requests(3, move |request| {
+            let path = request.split_whitespace().nth(1).unwrap();
+            assert_eq!(Some(path), calls.next());
+            let head = match path {
+                "/origin" => "302 Found\r\nLocation: /target",
+                _ if calls.len() == 1 => "200 OK",
+                _ => "429 Too Many Requests\r\nRetry-After: 8",
+            };
+            format!("HTTP/1.1 {head}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        });
+        let http = Http::new();
+        let url = format!("{base}/origin");
+        assert_eq!(http.open(&url, &[], None).unwrap().status, 200);
+        let limited = http.open(&url, &[], None).unwrap();
+        assert_eq!((limited.status, limited.retry_after), (429, Some(Duration::from_secs(8))));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn retry_backoff_is_bounded_and_can_be_canceled() {
+        use super::{MAX_RETRY_DELAY, retry_delay, wait_for_retry};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+
+        assert_eq!(retry_delay(10, Some(Duration::from_secs(3))), Duration::from_secs(3));
+        assert_eq!(retry_delay(0, Some(Duration::from_secs(100))), MAX_RETRY_DELAY);
+        for (attempt, ceiling) in [(0, 1), (1, 2), (2, 4), (u32::MAX, 30)] {
+            assert!(retry_delay(attempt, None) <= Duration::from_secs(ceiling));
+        }
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(20));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            assert!(!wait_for_retry(Duration::from_secs(2), Some(&cancel)));
+        });
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(wait_for_retry(Duration::ZERO, None));
+    }
+
     fn cache_page(size: usize) -> super::Page {
         super::Page {
             status: 200,
+            retry_after: None,
             final_url: "https://example.com/page".into(),
             content_type: "text/html".into(),
             body: "x".repeat(size),
