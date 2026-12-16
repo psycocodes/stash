@@ -92,7 +92,9 @@ pub struct Stream {
     pub final_url: String,
     pub content_type: String,
     pub content_length: Option<u64>,
-    /// Total size from `Content-Range`, when the server honoured a range request.
+    /// Inclusive bounds of the bytes a 206 returned, from a well-formed `Content-Range`.
+    pub range: Option<(u64, u64)>,
+    /// Total size from a well-formed `Content-Range` on a 206 or 416 answer.
     pub total: Option<u64>,
     pub content_disposition: Option<String>,
     /// What an `If-Range` can name to resume only the same file: a strong ETag, else Last-Modified (RFC 9110 13.1.5).
@@ -306,17 +308,70 @@ impl Http {
         let retry_after = retry_after(&resp);
         let content_type = Self::header(&resp, "content-type").unwrap_or_default();
         let content_length = Self::header(&resp, "content-length").and_then(|v| v.parse().ok());
-        let total = Self::header(&resp, "content-range").and_then(|v| v.rsplit('/').next().and_then(|t| t.parse().ok()));
+        let (range, total) = content_range(status, single_header(resp.headers(), "content-range"));
         let content_disposition = Self::header(&resp, "content-disposition");
-        let validator = Self::header(&resp, "etag").filter(|e| !e.starts_with("W/")).or_else(|| Self::header(&resp, "last-modified"));
+        let validator = resume_validator(resp.headers());
         let live = status == 200 && content_length.is_none() && total.is_none() && resp.headers().keys().any(|k| k.as_str().starts_with("icy-"));
         let reader = Box::new(resp.into_body().into_reader());
-        Ok(Stream { status, retry_after, final_url, content_type, content_length, total, content_disposition, validator, live, reader })
+        Ok(Stream { status, retry_after, final_url, content_type, content_length, range, total, content_disposition, validator, live, reader })
     }
 }
 
 fn credential_header(name: &str) -> bool {
     name.eq_ignore_ascii_case("cookie") || name.eq_ignore_ascii_case("authorization")
+}
+
+/// The bounds and total of a `Content-Range`: `bytes S-E/N` on a 206 (N may be `*`, unknown), `bytes */N` on a 416.
+/// Anything else (another status, S > E, E >= N, extra text) gives neither.
+fn content_range(status: u16, value: Option<&str>) -> (Option<(u64, u64)>, Option<u64>) {
+    let number = |s: &str| (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<u64>().ok()).flatten();
+    let Some((unit, rest)) = value.and_then(|v| v.split_once(' ')) else { return (None, None) };
+    let Some((span, total)) = rest.split_once('/') else { return (None, None) };
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return (None, None);
+    }
+    match (status, span.split_once('-')) {
+        (416, None) if span == "*" => (None, number(total)),
+        (206, Some((start, end))) => {
+            let known = match total {
+                "*" => None,
+                _ => match number(total) {
+                    Some(t) => Some(t),
+                    None => return (None, None),
+                },
+            };
+            match (number(start), number(end)) {
+                (Some(s), Some(e)) if s <= e && known.is_none_or(|t| e < t) => (Some((s, e)), known),
+                _ => (None, None),
+            }
+        }
+        _ => (None, None),
+    }
+}
+
+/// The `If-Range` validator: a strong ETag, else Last-Modified. A header that appears twice has
+/// no single value to compare, so it counts as absent.
+fn resume_validator(headers: &ureq::http::HeaderMap) -> Option<String> {
+    let etag = single_header(headers, "etag").filter(|t| is_strong_etag(t));
+    // shortcut: modification dates can miss same-second revisions, require a strong ETag if this occurs.
+    let date = single_header(headers, "last-modified").filter(|d| httpdate::parse_http_date(d).is_ok());
+    etag.or(date).map(str::to_string)
+}
+
+fn single_header<'a>(headers: &'a ureq::http::HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    match (values.next(), values.next()) {
+        (Some(v), None) => v.to_str().ok(),
+        _ => None,
+    }
+}
+
+/// A strong entity tag (RFC 9110 8.8.3): quoted with no quote inside, so `W/` tags and lists fail.
+fn is_strong_etag(tag: &str) -> bool {
+    // shortcut: obs-text (non-ASCII) tags are refused, since `to_str` drops them; upgrade if a server sends such ETags.
+    tag.strip_prefix('"')
+        .and_then(|t| t.strip_suffix('"'))
+        .is_some_and(|t| t.bytes().all(|b| matches!(b, 0x21 | 0x23..=0x7e)))
 }
 
 fn retry_after(resp: &Response) -> Option<Duration> {
@@ -724,5 +779,89 @@ mod tests {
         // A hop to another host gets neither the Cookie header nor the cookies set before it.
         let page = super::Http::new().get(&format!("{base}/away"), &[("Cookie", "a=old")]).unwrap();
         assert_eq!((page.status, page.cookies.as_str()), (403, ""));
+    }
+
+    #[test]
+    fn content_range_is_read_only_when_well_formed() {
+        use super::content_range;
+
+        assert_eq!(content_range(206, Some("bytes 10-19/100")), (Some((10, 19)), Some(100)));
+        assert_eq!(content_range(206, Some("bytes 0-0/1")), (Some((0, 0)), Some(1)));
+        assert_eq!(content_range(416, Some("bytes */100")), (None, Some(100)));
+        assert_eq!(content_range(206, Some("bytes 0-1/*")), (Some((0, 1)), None));
+        assert_eq!(content_range(206, None), (None, None));
+        for (status, value) in [
+            (206, "bytes 19-10/100"),
+            (206, "bytes 19-10/*"),
+            (206, "bytes 10-100/100"),
+            (206, "bytes +10-19/100"),
+            (206, "bytes 10-19/+100"),
+            (206, "bytes 10-19 /100"),
+            (206, "bytes  10-19/100"),
+            (206, "bytes 10-19/100/1"),
+            (206, "bytes 10-19"),
+            (206, "bytes 10-19/"),
+            (206, "bytes 10-19/99999999999999999999999"),
+            (206, "bytes */100"),
+            (416, "bytes 10-19/100"),
+            (416, "bytes */"),
+            (200, "bytes 10-19/100"),
+            (206, "items 10-19/100"),
+        ] {
+            assert_eq!(content_range(status, Some(value)), (None, None), "{status} {value}");
+        }
+    }
+
+    #[test]
+    fn if_range_validator_is_a_strong_etag_or_a_dated_last_modified() {
+        use super::resume_validator;
+        use ureq::http::{HeaderMap, HeaderName, HeaderValue};
+
+        const DATE: &str = "Sun, 06 Nov 1994 08:49:37 GMT";
+        let check = |pairs: &[(&str, &str)]| {
+            let mut map = HeaderMap::new();
+            for (name, value) in pairs {
+                map.append(HeaderName::from_bytes(name.as_bytes()).unwrap(), HeaderValue::from_str(value).unwrap());
+            }
+            resume_validator(&map)
+        };
+        assert_eq!(check(&[("etag", "\"v1\""), ("last-modified", DATE)]).as_deref(), Some("\"v1\""));
+        assert_eq!(check(&[("etag", "\"a,b\"")]).as_deref(), Some("\"a,b\""));
+        assert_eq!(check(&[("etag", "\"\"")]).as_deref(), Some("\"\""));
+        // Weak, unquoted or multi-value ETags fall back to Last-Modified.
+        for etag in ["W/\"v1\"", "v1", "\"a\", \"b\"", "\"v1\"x\""] {
+            assert_eq!(check(&[("etag", etag), ("last-modified", DATE)]).as_deref(), Some(DATE), "{etag}");
+        }
+        assert_eq!(check(&[("etag", "\"v1\""), ("etag", "\"v1\""), ("last-modified", DATE)]).as_deref(), Some(DATE));
+        // With neither a strong ETag nor a parseable date, there is no validator.
+        assert_eq!(check(&[("etag", "W/\"v1\"")]), None);
+        assert_eq!(check(&[("last-modified", "yesterday")]), None);
+        assert_eq!(check(&[("last-modified", DATE), ("last-modified", DATE)]), None);
+        assert_eq!(check(&[]), None);
+    }
+
+    #[test]
+    fn open_exposes_range_total_and_validator_from_the_response() {
+        use super::Http;
+
+        let (base, server) = serve_requests(3, |request| {
+            let date = "Last-Modified: Sun, 06 Nov 1994 08:49:37 GMT";
+            match request.split_whitespace().nth(1).unwrap() {
+                "/valid" => "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 10-19/100\r\nETag: \"v1\"\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789".into(),
+                "/unsatisfied" => format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */100\r\n{date}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+                _ => format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-1/2\r\nETag: W/\"v1\"\r\n{date}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"),
+            }
+        });
+        let http = Http::new();
+        let valid = http.open(&format!("{base}/valid"), &[], Some((10, Some(19)))).unwrap();
+        assert_eq!((valid.status, valid.range, valid.total), (206, Some((10, 19)), Some(100)));
+        assert_eq!(valid.validator.as_deref(), Some("\"v1\""));
+        let unsatisfied = http.open(&format!("{base}/unsatisfied"), &[], Some((100, None))).unwrap();
+        assert_eq!((unsatisfied.status, unsatisfied.range, unsatisfied.total), (416, None, Some(100)));
+        assert_eq!(unsatisfied.validator.as_deref(), Some("Sun, 06 Nov 1994 08:49:37 GMT"));
+        let weak = http.open(&format!("{base}/weak"), &[], Some((0, Some(1)))).unwrap();
+        assert_eq!((weak.range, weak.total), (Some((0, 1)), Some(2)));
+        assert_eq!(weak.validator.as_deref(), Some("Sun, 06 Nov 1994 08:49:37 GMT"));
+        server.join().unwrap();
     }
 }

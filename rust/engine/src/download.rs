@@ -96,40 +96,58 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
         let _ = std::fs::remove_file(dest);
         let _ = std::fs::remove_file(beside(dest, "origin"));
     };
+    // A parallel partial resumes only with the size its record was written for, in a preallocated file
+    // of that length. Anything else starts over, so the file is never read as a sequential prefix.
+    let saved = if parts_file.exists() {
+        Origin::load(dest).total.filter(|&t| dest.metadata().is_ok_and(|m| m.len() == t))
+    } else {
+        None
+    };
+    if parts_file.exists() && saved.is_none() {
+        wipe();
+    }
     // A partial file without a parts record came from the sequential path: keep resuming it that way.
-    let sequential_partial = dest.metadata().is_ok_and(|m| m.len() > 0) && !parts_file.exists();
+    let sequential_partial = !parts_file.exists() && dest.metadata().is_ok_and(|m| m.len() > 0);
     if !sequential_partial {
-        // An unknown size comes from the first part's own response (its Content-Range), so a file of
-        // one part is a single request and a larger one starts without a separate size probe.
-        let (total, first) = match f.filesize {
-            Some(t) => (Some(t), None),
-            None => match client.open(&f.url, &f.headers, Some((0, Some(PART - 1)))) {
-                Ok(s) if s.status == 206 => (s.total, Some(s)),
-                _ => (None, None),
-            },
-        };
-        // Any known size goes the ranged way, even one part: some CDNs (Bilibili's Akamai) refuse
-        // requests without a closed byte range.
-        if let Some(t) = total.filter(|&t| t > 0) {
-            let mut first = first;
-            // A file that changed since the partial download started is downloaded again, once.
-            for again in [false, true] {
-                match parallel(client, f, t, first.take(), dest, &parts_file, cancel, progress) {
-                    Err(Error::Failed(e)) if e == CHANGED && !again => wipe(),
-                    Err(Error::Failed(e)) if e == NO_RANGES => {
-                        wipe();
-                        break;
-                    }
-                    r => return r,
+        // A file that changed since the partial download started is downloaded again, once, at the size
+        // the server now reports: the second pass ignores the size hint, which may be stale.
+        let mut known = f.filesize.or(saved);
+        for again in [false, true] {
+            // An unknown size comes from the first part's own response (its Content-Range), so a file of
+            // one part is a single request and a larger one starts without a separate size probe.
+            let (total, first) = match known {
+                Some(t) => (Some(t), None),
+                None => match client.open(&f.url, &f.headers, Some((0, Some(PART - 1)))) {
+                    Ok(s) if s.status == 206 => (s.total, Some(s)),
+                    _ => (None, None),
+                },
+            };
+            // Any known size goes the ranged way, even one part: some CDNs (Bilibili's Akamai) refuse
+            // requests without a closed byte range.
+            let Some(t) = total.filter(|&t| t > 0) else { break };
+            match parallel(client, f, t, first, dest, &parts_file, cancel, progress) {
+                Err(Error::Failed(e)) if e == CHANGED && !again => {
+                    wipe();
+                    known = None;
                 }
+                Err(Error::Failed(e)) if e == NO_RANGES => {
+                    wipe();
+                    break;
+                }
+                r => return r,
             }
         }
+    }
+    if parts_file.exists() {
+        wipe();
     }
     sequential(client, f, dest, cancel, progress)
 }
 
 const NO_RANGES: &str = "server ignores byte ranges";
 const CHANGED: &str = "the file changed on the server during the download";
+/// A range answer that does not match the request (other bytes, or another length): nothing from it is written.
+const BAD_RANGE: &str = "server sent a range that does not match the request";
 
 /// `<dest>.<ext>.<what>`: a record kept next to a partial download.
 fn beside(dest: &Path, what: &str) -> std::path::PathBuf {
@@ -178,6 +196,8 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
     let count = total.div_ceil(PART) as usize;
     let mut origin = Origin::load(dest);
     let mut finished: Vec<usize> = std::fs::read_to_string(parts_file).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).filter(|&i| i < count).collect();
+    finished.sort_unstable();
+    finished.dedup();
     if origin.total != Some(total) {
         // Parts of a file of another size (or of unknown origin) cannot be kept.
         finished.clear();
@@ -187,7 +207,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
     }
     let (headers, if_range) = (origin.headers(&f.headers), origin.validator.is_some());
     let origin = Mutex::new(origin);
-    let todo: Vec<usize> = (0..count).filter(|i| !finished.contains(i)).collect();
+    let todo: Vec<usize> = (0..count).filter(|i| finished.binary_search(i).is_err()).collect();
     let span = |i: usize| (i as u64 * PART, ((i as u64 + 1) * PART).min(total) - 1);
     let out = OpenOptions::new().create(true).write(true).truncate(false).open(dest)?;
     out.set_len(total)?;
@@ -203,6 +223,10 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
             None => client.open(&f.url, &headers, Some((start, Some(end))))?,
         };
         match s.status {
+            206 | 416 if s.total.is_some_and(|t| t != total) => return Err(Error::Failed(CHANGED.into())),
+            206 if s.range != Some((start, end)) || s.content_length.is_some_and(|n| n != end - start + 1) => {
+                return Err(Error::Failed(BAD_RANGE.into()));
+            }
             206 => {
                 let mut o = origin.lock().unwrap();
                 if o.differs(&s.validator) {
@@ -251,10 +275,10 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<crate::http::St
             .map(|_| {
                 sc.spawn(|| {
                     while let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let r = retry(cancel, |e| e != NO_RANGES && e != CHANGED && !e.starts_with("HTTP 4"), |after| fetch(i, after));
+                        let r = retry(cancel, |e| e != NO_RANGES && e != CHANGED && e != BAD_RANGE && !e.starts_with("HTTP 4"), |after| fetch(i, after));
                         if let Err(e) = r {
-                            stop.store(true, Ordering::Relaxed);
                             failure.lock().unwrap().get_or_insert(e);
+                            stop.store(true, Ordering::Relaxed);
                             return;
                         }
                         let mut r = record.lock().unwrap();
@@ -300,7 +324,7 @@ fn sequential_from(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, 
         *done = 0;
         Ok(())
     };
-    if done > 0 && total.is_some() && origin.total.is_some_and(|t| Some(t) != total) {
+    if total.is_some_and(|t| done > t || (done > 0 && origin.total.is_some_and(|old| old != t))) {
         restart(&mut out, &mut done)?; // a file of another size now
     }
     if total.is_some_and(|t| done >= t) {
@@ -313,13 +337,20 @@ fn sequential_from(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, 
         let headers = if done > 0 { origin.headers(&f.headers) } else { f.headers.clone() };
         let mut s = client.open(&f.url, &headers, range)?;
         match s.status {
-            206 if done > 0 && origin.differs(&s.validator) => {
+            206 if done > 0 && (origin.differs(&s.validator) || total.or(origin.total).zip(s.total).is_some_and(|(a, b)| a != b)) => {
                 // Not the version the file so far came from, though the server ignored If-Range.
                 restart(&mut out, &mut done)?;
                 origin = Origin::default();
+                total = s.total.or(total);
                 continue;
             }
-            206 => {}
+            206 => {
+                let Some((a, b)) = s.range else { return Err(Error::Failed(BAD_RANGE.into())) };
+                if a != done || end.is_some_and(|e| b > e) || s.content_length.is_some_and(|n| n.checked_sub(1) != Some(b - a)) {
+                    return Err(Error::Failed(BAD_RANGE.into()));
+                }
+                total = s.total.or(total);
+            }
             200 if done == 0 => {
                 total = s.content_length.or(total);
             }
@@ -333,11 +364,8 @@ fn sequential_from(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, 
                 origin = Origin::default();
             }
             403 | 410 => return Err(Error::Failed(format!("HTTP {}: the stream link expired or was refused", s.status))),
-            416 if total.is_none_or(|t| done >= t) => return Ok(done),
+            416 if s.total == Some(done) && !origin.differs(&s.validator) && total.or(origin.total).is_none_or(|t| t == done) => return Ok(done),
             code => return Err(Error::Failed(format!("HTTP {code} while downloading"))),
-        }
-        if total.is_none() {
-            total = s.total;
         }
         if done == 0 && !s.live {
             origin = Origin { total, validator: s.validator.clone() };
@@ -1446,6 +1474,28 @@ mod tests {
                 assert_eq!(hits.load(Ordering::SeqCst), 2, "only parts 1 and 2 are fetched");
             }
             assert_eq!(names, ["media.mp4"], "records are removed when done");
+        }
+    }
+
+    #[test]
+    fn ranged_resume_discards_a_stale_size_hint_and_missing_output() {
+        let old = bytes(super::PART as usize + 123, 1);
+        for missing in [false, true] {
+            let dir = folder(if missing { "lost-output" } else { "stale-size" });
+            let dest = dir.join("media.mp4");
+            stopped_after_part_0(&dest, &old, "\"v1\"");
+            let new = if missing {
+                std::fs::remove_file(&dest).unwrap();
+                old.clone()
+            } else {
+                bytes(old.len() + 100, 2)
+            };
+            let (url, _, _) = versioned(new.clone(), if missing { "\"v1\"" } else { "\"v2\"" });
+            let mut f = crate::extract::file_format("x", &url, "mp4");
+            f.filesize = Some(old.len() as u64);
+            super::http(&crate::http::Http::new(), &f, &dest, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+            assert!(std::fs::read(&dest).unwrap() == new);
+            std::fs::remove_dir_all(dir).unwrap();
         }
     }
 
