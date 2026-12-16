@@ -1230,17 +1230,45 @@ fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Pat
     Ok(if fmp4 { "mp4" } else { "ts" }.into())
 }
 
+// Decide per URL. Never copy media cookies or authorization to a caption server.
+fn subtitle_headers(url: &str) -> &'static [(&'static str, &'static str)] {
+    use crate::extract::wikimedia;
+    if wikimedia::matches(&crate::http::host_of(url)) {
+        &[("User-Agent", wikimedia::USER_AGENT)]
+    } else {
+        &[]
+    }
+}
+
 /// Download a small text resource (subtitles) to `dest`. A segmented WebVTT playlist is fetched segment by
 /// segment and merged into one document; a live one is refused, since only its current window would be saved.
-pub fn small(client: &Http, url: &str, dest: &Path) -> Result<(), Error> {
-    let get = |u: &str| client.get(u, &[]).or_else(|_| client.get(u, &[])); // a pooled connection idle since the media download may have been dropped
+pub fn small(client: &Http, url: &str, dest: &Path, cancel: &AtomicBool) -> Result<(), Error> {
+    let get = |u: &str| -> Result<crate::http::Page, Error> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Canceled);
+        }
+        let headers = subtitle_headers(u);
+        // One retry for a dropped pooled connection or a temporary refusal.
+        match client.get(u, headers) {
+            Ok(page) if matches!(page.status, 429 | 503) => {
+                let delay = crate::http::retry_delay(0, page.retry_after);
+                if !crate::http::wait_for_retry(delay, Some(cancel)) {
+                    return Err(Error::Canceled);
+                }
+            }
+            Ok(page) => return Ok(page),
+            Err(_) if cancel.load(Ordering::Relaxed) => return Err(Error::Canceled),
+            Err(_) => {}
+        }
+        Ok(client.get(u, headers)?)
+    };
     let page = get(url)?;
     if page.status >= 400 {
         return Err(Error::Failed(format!("subtitle download failed (HTTP {})", page.status)));
     }
     // HLS subtitle renditions are segment playlists whatever their URL looks like.
     if page.body.trim_start().starts_with("#EXTM3U") {
-        let pl = hls::parse_media(&page.body, &page.final_url);
+        let pl = hls::try_parse_media(&page.body, &page.final_url)?;
         if pl.live {
             return Err(Error::Failed("live subtitles are not saved".into())); // only the current window would be
         }
@@ -1872,6 +1900,35 @@ mod tests {
     }
 
     #[test]
+    fn caption_user_agent_only_applies_to_commons() {
+        let ua = [("User-Agent", crate::extract::wikimedia::USER_AGENT)];
+        assert_eq!(super::subtitle_headers("https://commons.wikimedia.org/w/api.php?action=timedtext"), ua);
+        assert!(super::subtitle_headers("https://commons.wikimedia.org.example.org/track").is_empty());
+    }
+
+    #[test]
+    fn subtitle_retries_a_temporary_refusal_once() {
+        let dir = folder("subtitle-retry");
+        let dest = dir.join("captions.vtt");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/track", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for (status, body) in [("429 Too Many Requests", ""), ("200 OK", "WEBVTT\n\nhello")] {
+                let (mut sock, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(&sock);
+                while reader.read_line(&mut String::new()).unwrap() > 2 {}
+                write!(sock, "HTTP/1.1 {status}\r\nRetry-After: 0\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let http = crate::http::Http::new();
+        super::small(&http, &url, &dest, &AtomicBool::new(false)).unwrap();
+        server.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "WEBVTT\n\nhello");
+        assert_eq!(super::small(&http, &url, &dest, &AtomicBool::new(true)), Err(super::Error::Canceled));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn subtitle_playlist_without_m3u8_suffix_is_merged() {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", l.local_addr().unwrap());
@@ -1889,7 +1946,7 @@ mod tests {
             }
         });
         let dest = std::env::temp_dir().join(format!("dl-subs-{}.vtt", std::process::id()));
-        super::small(&crate::http::Http::new(), &format!("{base}/subs"), &dest).unwrap();
+        super::small(&crate::http::Http::new(), &format!("{base}/subs"), &dest, &AtomicBool::new(false)).unwrap();
         let got = std::fs::read_to_string(&dest).unwrap();
         let _ = std::fs::remove_file(&dest);
         assert!(got.starts_with("WEBVTT") && got.contains("--> 00:00:02.000\nHello"), "{got}");

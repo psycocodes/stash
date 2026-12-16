@@ -224,6 +224,7 @@ impl Engine {
             let j = st.jobs.iter_mut().find(|j| j.state == State::Queued && j.kind != Kind::Import)?;
             j.state = State::Running;
             j.error = None;
+            j.missing_subtitles.clear();
             j.updated = now();
             (j.id, j.url.clone(), j.options.clone())
         };
@@ -457,10 +458,13 @@ impl Engine {
         if let (Some(_), Some(a), Some(dest)) = (side_bytes, side_audio, audio_dest) {
             parts.push(Part { role: Role::Audio, path: dest.to_string_lossy().into(), ext: a.ext.clone(), lang: None });
         }
+        let mut missing_subtitles = Vec::new();
         for s in plan.subtitles.iter().chain(&hls_subs) {
             let dest = work.join(format!("sub.{}.{}", sanitize(&s.lang), s.ext));
-            if dest.exists() || download::small(http, &s.url, &dest).is_ok() {
+            if dest.exists() || download::small(http, &s.url, &dest, cancel).is_ok() {
                 parts.push(Part { role: Role::Subtitle, path: dest.to_string_lossy().into(), ext: s.ext.clone(), lang: Some(s.lang.clone()) });
+            } else {
+                missing_subtitles.push(sanitize(&s.lang));
             }
         }
         let title_stem = match (&media.filename, index) {
@@ -480,6 +484,7 @@ impl Engine {
         let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds: media.duration.filter(|&d| d > 0) });
         self.update(id, |j| {
             j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media });
+            j.missing_subtitles = missing_subtitles;
             j.state = if j.state == State::Running { State::Downloaded } else { j.state };
             j.progress = Some(1.0);
         });

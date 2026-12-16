@@ -88,6 +88,9 @@ pub struct Job {
     pub progress: Option<f32>,
     pub bytes: u64,
     pub error: Option<String>,
+    /// Requested caption languages that could not be saved alongside the media.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_subtitles: Vec<String>,
     pub attempts: u32,
     /// Selected format IDs; a changed selection discards stale part files.
     pub formats: Vec<String>,
@@ -372,6 +375,7 @@ impl Store {
             progress: None,
             bytes: 0,
             error: None,
+            missing_subtitles: vec![],
             attempts: 0,
             formats: vec![],
             output: None,

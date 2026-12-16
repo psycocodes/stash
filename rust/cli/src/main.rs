@@ -87,6 +87,9 @@ fn main() {
             match j.state {
                 State::Downloaded => match engine.finalize_local(id, &out, ffmpeg.as_deref()) {
                     Ok(result) => {
+                        if !j.missing_subtitles.is_empty() {
+                            eprintln!("#{id} warning: could not save subtitles for {}", j.missing_subtitles.join(", "));
+                        }
                         if let Some(note) = result.note {
                             eprintln!("#{id}: {note}");
                         }
