@@ -16,7 +16,7 @@ pub fn probe(url: &str, options: &Options) -> Result<Value, String> {
     let extracted = extract::extract(http, url, options)?;
     match extracted {
         Extracted::Playlist(p) => Ok(json!({
-            "kind": "PLAYLIST", "title": p.title, "site": p.extractor, "entries": p.entries,
+            "kind": "PLAYLIST", "title": p.title, "site": p.extractor, "thumbnail": p.thumbnail, "entries": p.entries,
         })),
         Extracted::Media(m) => {
             let live = extract::is_live_radio(&m);

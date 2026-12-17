@@ -50,9 +50,12 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
                     Some(PlaylistEntry {
                         url: format!("https://imgur.com/{}", m["id"].as_str()?),
                         title: m.pointer("/metadata/title").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string),
+                        thumbnail: None,
+                        duration: None,
                     })
                 })
                 .collect(),
+                thumbnail: None,
         }));
     }
     let m = media.first().ok_or("This Imgur post has no media")?;

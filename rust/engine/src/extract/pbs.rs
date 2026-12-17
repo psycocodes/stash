@@ -464,8 +464,11 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
                         .map(|vid| PlaylistEntry {
                             url: format!("https://video.pbs.org/video/{vid}/"),
                             title: None,
+                            thumbnail: None,
+                            duration: None,
                         })
                         .collect(),
+                        thumbnail: None,
                 }));
             }
             if let Some(mid) = tabbed.into_iter().next().or_else(|| parse_article_media_id(&page.body)) {

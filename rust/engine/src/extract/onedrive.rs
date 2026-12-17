@@ -223,13 +223,13 @@ fn personal(http: &Http, url: &str) -> Result<Extracted, String> {
             .flatten()
             .filter(|c| c["file"].is_object())
             .filter_map(|c| {
-                Some(PlaylistEntry { url: c["@content.downloadUrl"].as_str()?.to_string(), title: c["name"].as_str().map(str::to_string) })
+                Some(PlaylistEntry { url: c["@content.downloadUrl"].as_str()?.to_string(), title: c["name"].as_str().map(str::to_string), thumbnail: None, duration: None })
             })
             .collect();
         if entries.is_empty() {
             return Err("This OneDrive folder has no downloadable files (subfolders are not expanded)".into());
         }
-        return Ok(Extracted::Playlist(Playlist { id, title: first["name"].as_str().unwrap_or("OneDrive folder").to_string(), extractor: NAME.into(), entries }));
+        return Ok(Extracted::Playlist(Playlist { id, title: first["name"].as_str().unwrap_or("OneDrive folder").to_string(), extractor: NAME.into(), entries, thumbnail: None }));
     }
     let name = first["name"].as_str().filter(|n| !n.is_empty()).ok_or("OneDrive gave no name for this link")?.to_string();
     let mime = first["file"]["mimeType"].as_str().unwrap_or("");

@@ -179,9 +179,11 @@ fn extract_from_json(root: &Value, appid: &str, trailer_id: Option<&str>, opts: 
             .map(|(m, id)| PlaylistEntry {
                 url: format!("https://store.steampowered.com/app/{appid}/#trailer={id}"),
                 title: m["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+                thumbnail: None,
+                duration: None,
             })
             .collect();
-        return Ok(Extracted::Playlist(Playlist { id: appid.to_string(), title: app_name, extractor: NAME.into(), entries }));
+        return Ok(Extracted::Playlist(Playlist { id: appid.to_string(), title: app_name, extractor: NAME.into(), entries, thumbnail: None }));
     }
 
     let (movie, id) = &playable[0];

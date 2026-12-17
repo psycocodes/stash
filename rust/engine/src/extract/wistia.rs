@@ -72,13 +72,13 @@ fn playlist(http: &Http, id: &str) -> Result<Extracted, String> {
         .filter_map(|m| {
             let media = &m["embed_config"]["media"];
             let hashed = media["hashedId"].as_str().filter(|h| h.len() == 10 && h.bytes().all(|b| b.is_ascii_alphanumeric()))?;
-            Some(PlaylistEntry { url: format!("{EMBED}/iframe/{hashed}"), title: media["name"].as_str().map(str::to_string) })
+            Some(PlaylistEntry { url: format!("{EMBED}/iframe/{hashed}"), title: media["name"].as_str().map(str::to_string), thumbnail: None, duration: None })
         })
         .collect();
     if entries.is_empty() {
         return Err("This Wistia playlist has no videos".into());
     }
-    Ok(Extracted::Playlist(Playlist { id: id.into(), title: json[0]["name"].as_str().unwrap_or(id).to_string(), extractor: NAME.into(), entries }))
+    Ok(Extracted::Playlist(Playlist { id: id.into(), title: json[0]["name"].as_str().unwrap_or(id).to_string(), extractor: NAME.into(), entries, thumbnail: None }))
 }
 
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {

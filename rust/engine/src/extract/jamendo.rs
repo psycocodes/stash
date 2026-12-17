@@ -86,8 +86,9 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     Ok(Extracted::Playlist(Playlist {
         title: item["name"].as_str().unwrap_or(&id).to_string(),
         extractor: NAME.into(),
-        entries: ids.iter().map(|t| PlaylistEntry { url: format!("https://www.jamendo.com/track/{t}"), title: name(t) }).collect(),
+        entries: ids.iter().map(|t| PlaylistEntry { url: format!("https://www.jamendo.com/track/{t}"), title: name(t), thumbnail: None, duration: None }).collect(),
         id,
+        thumbnail: None,
     }))
 }
 

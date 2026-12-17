@@ -95,13 +95,13 @@ fn parse_show(site: &Value, episodes: &Value) -> Result<Playlist, String> {
         .into_iter()
         .flatten()
         .filter_map(|e| {
-            Some(PlaylistEntry { url: format!("{API}/episodes/{}", str_of(&e["id"])?), title: str_of(&e["title"]) })
+            Some(PlaylistEntry { url: format!("{API}/episodes/{}", str_of(&e["id"])?), title: str_of(&e["title"]), thumbnail: None, duration: None })
         })
         .collect();
     if entries.is_empty() {
         return Err("This Simplecast show has no public episodes".into());
     }
-    Ok(Playlist { title: str_of(&site["podcast"]["title"]).unwrap_or_else(|| id.clone()), id, extractor: NAME.into(), entries })
+    Ok(Playlist { title: str_of(&site["podcast"]["title"]).unwrap_or_else(|| id.clone()), id, extractor: NAME.into(), entries, thumbnail: None })
 }
 
 /// `GET`/`POST` an API path and parse the JSON, turning Simplecast's error answers into messages.

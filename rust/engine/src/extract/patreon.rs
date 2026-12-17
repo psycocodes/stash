@@ -136,8 +136,9 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
             extractor: NAME.into(),
             entries: found
                 .iter()
-                .map(|i| PlaylistEntry { url: i.url().to_string(), title: if let Item::File { name, .. } = i { name.clone() } else { None } })
+                .map(|i| PlaylistEntry { url: i.url().to_string(), title: if let Item::File { name, .. } = i { name.clone() } else { None }, thumbnail: None, duration: None })
                 .collect(),
+                thumbnail: None,
         }));
     }
     let uploader = post["included"].as_array().into_iter().flatten().find(|i| i["type"] == "user").and_then(|u| u["attributes"]["full_name"].as_str()).map(str::to_string);

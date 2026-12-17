@@ -73,7 +73,8 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
             id: code.clone(),
             title: user.as_deref().map_or_else(|| format!("Instagram post {code}"), |u| format!("Post by {u}")),
             extractor: NAME.into(),
-            entries: (1..=items.len()).map(|n| PlaylistEntry { url: format!("https://www.instagram.com/p/{code}/?img_index={n}"), title: None }).collect(),
+            entries: (1..=items.len()).map(|n| PlaylistEntry { url: format!("https://www.instagram.com/p/{code}/?img_index={n}"), title: None, thumbnail: None, duration: None }).collect(),
+            thumbnail: None,
         }));
     }
     let item = match index {

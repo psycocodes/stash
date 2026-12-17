@@ -189,7 +189,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
         if let Some((title, entries)) = feed(&String::from_utf8_lossy(&buf), &final_url) {
             let id = format!("{:x}", fnv(&final_url));
             let title = title.unwrap_or_else(|| format!("{} {id}", crate::http::host_of(&final_url)));
-            return Ok(Extracted::Playlist(Playlist { id, title, extractor: NAME.into(), entries }));
+            return Ok(Extracted::Playlist(Playlist { id, title, extractor: NAME.into(), entries, thumbnail: None }));
         }
     }
     if !(ct.contains("text/html") || ct.contains("xhtml")) {
@@ -292,7 +292,7 @@ fn feed(xml: &str, base: &str) -> Option<(Option<String>, Vec<PlaylistEntry>)> {
         .filter_map(|c| {
             let item = &c[1];
             let url = urls.iter().find_map(|re| re.captures(item).map(|c| xml_text(&c[1])).and_then(abs))?;
-            Some(PlaylistEntry { url, title: title(item) })
+            Some(PlaylistEntry { url, title: title(item), thumbnail: None, duration: None })
         })
         .collect();
     // The feed's own title is the first <title> outside any item.

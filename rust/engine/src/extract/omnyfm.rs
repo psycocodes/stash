@@ -99,7 +99,7 @@ fn append_clips(page: &Value, show: &str, entries: &mut Vec<PlaylistEntry>, seen
         let Some(slug) = str_of(&clip["Slug"]) else { continue };
         let url = format!("https://omny.fm/shows/{show}/{slug}");
         if seen.insert(url.clone()) {
-            entries.push(PlaylistEntry { url, title: str_of(&clip["Title"]).map(|t| clean_html(&t)) });
+            entries.push(PlaylistEntry { url, title: str_of(&clip["Title"]).map(|t| clean_html(&t)), thumbnail: None, duration: None });
             added += 1;
         }
     }
@@ -157,7 +157,7 @@ fn extract_show(http: &Http, show: &str, props: &Value) -> Result<Playlist, Stri
     if entries.is_empty() {
         return Err("This Omny.fm show has no public episodes".into());
     }
-    Ok(Playlist { id: show.to_string(), title, extractor: NAME.into(), entries })
+    Ok(Playlist { id: show.to_string(), title, extractor: NAME.into(), entries, thumbnail: None })
 }
 
 fn extract_playlist(http: &Http, show: &str, slug: &str, props: &Value) -> Result<Playlist, String> {
@@ -191,7 +191,7 @@ fn extract_playlist(http: &Http, show: &str, slug: &str, props: &Value) -> Resul
     if entries.is_empty() {
         return Err("This Omny.fm playlist has no public episodes".into());
     }
-    Ok(Playlist { id: slug.to_string(), title, extractor: NAME.into(), entries })
+    Ok(Playlist { id: slug.to_string(), title, extractor: NAME.into(), entries, thumbnail: None })
 }
 
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {

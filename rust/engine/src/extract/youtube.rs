@@ -9,9 +9,10 @@
 //! which v1 does not offer.
 
 use crate::http::{BROWSER_UA, Http};
-use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, Subtitle};
+use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, Subtitle, first_thumbnail};
 use regex::Regex;
 use serde_json::{Value, json};
+use ytdlp_utils::parse_duration;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -315,27 +316,43 @@ fn browse(http: &Http, body: Value) -> Result<Value, String> {
     )
 }
 
-/// Collect (video id, title) pairs and continuation tokens from any browse response shape.
-fn walk(v: &Value, items: &mut Vec<(String, Option<String>)>, tokens: &mut Vec<String>) {
+/// Playlist entry for a video id; the thumbnail URL needs no extra request.
+fn entry(id: &str, title: Option<String>, duration: Option<u64>) -> PlaylistEntry {
+    PlaylistEntry {
+        url: format!("https://www.youtube.com/watch?v={id}"),
+        title,
+        thumbnail: Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg")),
+        duration,
+    }
+}
+
+/// Collect playlist entries and continuation tokens from any browse response shape.
+fn walk(v: &Value, items: &mut Vec<PlaylistEntry>, tokens: &mut Vec<String>) {
     match v {
         Value::Object(m) => {
             if let Some(l) = m.get("lockupViewModel") {
                 if l["contentType"].as_str() == Some("LOCKUP_CONTENT_TYPE_VIDEO") {
                     if let Some(id) = l["contentId"].as_str() {
                         let title = l.pointer("/metadata/lockupMetadataViewModel/title/content").and_then(Value::as_str);
-                        items.push((id.to_string(), title.map(str::to_string)));
+                        items.push(entry(id, title.map(str::to_string), None));
                     }
                 }
             }
             if let Some(s) = m.get("shortsLockupViewModel") {
                 if let Some(id) = s.pointer("/onTap/innertubeCommand/reelWatchEndpoint/videoId").and_then(Value::as_str) {
                     let title = s.pointer("/overlayMetadata/primaryText/content").and_then(Value::as_str);
-                    items.push((id.to_string(), title.map(str::to_string)));
+                    items.push(entry(id, title.map(str::to_string), None));
                 }
             }
             if let Some(r) = m.get("playlistVideoRenderer") {
                 if let Some(id) = r["videoId"].as_str() {
-                    items.push((id.to_string(), text_of(&r["title"])));
+                    // lengthSeconds is a string in the browse JSON; lengthText ("3:33") is the fallback.
+                    let duration = r["lengthSeconds"]
+                        .as_str()
+                        .and_then(|s| s.parse().ok())
+                        .or_else(|| r["lengthSeconds"].as_u64())
+                        .or_else(|| text_of(&r["lengthText"]).and_then(|t| parse_duration(&t)).map(|s| s as u64));
+                    items.push(entry(id, text_of(&r["title"]), duration));
                 }
             }
             if let Some(t) = m.get("continuationCommand").and_then(|c| c["token"].as_str()) {
@@ -368,10 +385,9 @@ fn playlist(http: &Http, list: &str) -> Result<Extracted, String> {
         let (mut items, mut tokens) = (Vec::new(), Vec::new());
         walk(&page, &mut items, &mut tokens);
         let before = entries.len();
-        for (id, t) in items {
-            let url = format!("https://www.youtube.com/watch?v={id}");
-            if !entries.iter().any(|e| e.url == url) {
-                entries.push(PlaylistEntry { url, title: t });
+        for e in items {
+            if !entries.iter().any(|x| x.url == e.url) {
+                entries.push(e);
             }
         }
         let next = tokens.into_iter().find(|t| !seen_tokens.contains(t));
@@ -390,7 +406,8 @@ fn playlist(http: &Http, list: &str) -> Result<Extracted, String> {
             format!("The YouTube playlist \"{title}\" has no available videos{}", alert.map(|a| format!(" ({a})")).unwrap_or_default())
         });
     }
-    Ok(Extracted::Playlist(Playlist { id: list.into(), title, extractor: NAME.into(), entries }))
+    let thumbnail = first_thumbnail(&entries);
+    Ok(Extracted::Playlist(Playlist { id: list.into(), title, extractor: NAME.into(), entries, thumbnail }))
 }
 
 #[cfg(test)]
@@ -412,6 +429,23 @@ mod tests {
             playlist_id(&u("https://www.youtube.com/playlist?list=PLzCxunOM5WFI6sgbAppnSgLQxxNg_d10L")).as_deref(),
             Some("PLzCxunOM5WFI6sgbAppnSgLQxxNg_d10L")
         );
+    }
+
+    #[test]
+    fn playlist_entries_have_thumbnails_and_durations() {
+        let page = json!({"contents": [
+            {"playlistVideoRenderer": {"videoId": "aaaaaaaaaaa", "title": {"runs": [{"text": "First"}]}, "lengthSeconds": "213"}},
+            {"playlistVideoRenderer": {"videoId": "bbbbbbbbbbb", "title": {"simpleText": "Second"}, "lengthText": {"simpleText": "1:02"}}},
+        ]});
+        let (mut items, mut tokens) = (Vec::new(), Vec::new());
+        walk(&page, &mut items, &mut tokens);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].url, "https://www.youtube.com/watch?v=aaaaaaaaaaa");
+        assert_eq!(items[0].thumbnail.as_deref(), Some("https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg"));
+        assert_eq!((items[0].title.as_deref(), items[0].duration), (Some("First"), Some(213)));
+        // No lengthSeconds: falls back to the lengthText "1:02".
+        assert_eq!((items[1].title.as_deref(), items[1].duration), (Some("Second"), Some(62)));
+        assert_eq!(first_thumbnail(&items).as_deref(), Some("https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg"));
     }
 
     #[test]

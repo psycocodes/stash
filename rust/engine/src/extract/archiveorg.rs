@@ -92,8 +92,11 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
                 .map(|(o, fs)| PlaylistEntry {
                     url: format!("https://archive.org/details/{}/{}", encode_path(&id), encode_path(o)),
                     title: fs.iter().find_map(|f| f["title"].as_str()).map(str::to_string),
+                    thumbnail: None,
+                    duration: None,
                 })
                 .collect(),
+            thumbnail: None,
         }));
     };
     let formats: Vec<Format> = fs

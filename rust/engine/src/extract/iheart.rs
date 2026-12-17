@@ -73,7 +73,7 @@ fn show_entries(list: &Value, slug: &str) -> Vec<PlaylistEntry> {
         .filter_map(|e| {
             let id = e["id"].as_u64()?;
             let slug = e["podcastSlug"].as_str().unwrap_or(slug);
-            Some(PlaylistEntry { url: format!("https://www.iheart.com/podcast/{slug}/episode/e-{id}"), title: e["title"].as_str().map(str::to_string) })
+            Some(PlaylistEntry { url: format!("https://www.iheart.com/podcast/{slug}/episode/e-{id}"), title: e["title"].as_str().map(str::to_string), thumbnail: None, duration: None })
         })
         .take(MAX_EPISODES)
         .collect()
@@ -94,6 +94,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
                 extractor: NAME.into(),
                 entries: show_entries(&list, slug),
                 id,
+                thumbnail: None,
             }))
         }
     }

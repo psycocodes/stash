@@ -245,6 +245,8 @@ fn list_from_json(host: &str, id: &str, data: &Value) -> Result<Extracted, Strin
             Some(PlaylistEntry {
                 url: format!("https://{host}/u/{fid}"),
                 title: name,
+                thumbnail: None,
+                duration: None,
             })
         })
         .collect();
@@ -256,6 +258,7 @@ fn list_from_json(host: &str, id: &str, data: &Value) -> Result<Extracted, Strin
         title,
         extractor: NAME.into(),
         entries,
+        thumbnail: None,
     }))
 }
 

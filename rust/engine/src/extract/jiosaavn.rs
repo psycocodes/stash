@@ -131,7 +131,7 @@ fn song_entries(songs: &Value) -> Vec<PlaylistEntry> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|s| Some(PlaylistEntry { url: s["perma_url"].as_str().filter(|u| !u.is_empty())?.to_string(), title: text(&s["song"]) }))
+        .filter_map(|s| Some(PlaylistEntry { url: s["perma_url"].as_str().filter(|u| !u.is_empty())?.to_string(), title: text(&s["song"]), thumbnail: None, duration: None }))
         .collect()
 }
 
@@ -146,6 +146,7 @@ fn extract_album(http: &Http, id: &str) -> Result<Extracted, String> {
         title: text(&data["title"]).unwrap_or_else(|| "JioSaavn album".into()),
         extractor: NAME.into(),
         entries,
+        thumbnail: None,
     }))
 }
 
@@ -169,6 +170,7 @@ fn extract_playlist(http: &Http, id: &str) -> Result<Extracted, String> {
         title: text(&first["listname"]).unwrap_or_else(|| "JioSaavn playlist".into()),
         extractor: NAME.into(),
         entries,
+        thumbnail: None,
     }))
 }
 

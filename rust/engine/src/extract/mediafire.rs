@@ -340,7 +340,7 @@ fn extract_folder(http: &Http, key: &str, slug: Option<&str>) -> Result<Extracte
                     None => format!("https://www.mediafire.com/file/{qk}"),
                 };
                 let title = name.map(|n| file_stem(n).to_string());
-                entries.push(PlaylistEntry { url, title });
+                entries.push(PlaylistEntry { url, title, thumbnail: None, duration: None });
             }
         }
         if fc["more_chunks"].as_str() != Some("yes") {
@@ -361,6 +361,7 @@ fn extract_folder(http: &Http, key: &str, slug: Option<&str>) -> Result<Extracte
         title,
         extractor: NAME.into(),
         entries,
+        thumbnail: None,
     }))
 }
 

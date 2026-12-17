@@ -112,6 +112,12 @@ pub struct Media {
 pub struct PlaylistEntry {
     pub url: String,
     pub title: Option<String>,
+    /// Absent in JSON written before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
+    /// Length in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -120,6 +126,13 @@ pub struct Playlist {
     pub title: String,
     pub extractor: String,
     pub entries: Vec<PlaylistEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
+}
+
+/// Playlist thumbnail fallback when the source has none: the first entry that has one.
+pub fn first_thumbnail(entries: &[PlaylistEntry]) -> Option<String> {
+    entries.iter().find_map(|e| e.thumbnail.clone())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,4 +140,18 @@ pub struct Playlist {
 pub enum Extracted {
     Media(Media),
     Playlist(Playlist),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playlist_json_without_thumbnails_still_loads() {
+        let old = r#"{"type":"playlist","id":"p","title":"t","extractor":"x","entries":[{"url":"u","title":"t"}]}"#;
+        let Extracted::Playlist(p) = serde_json::from_str(old).unwrap() else { panic!("not a playlist") };
+        assert_eq!((p.thumbnail, p.entries[0].thumbnail.clone(), p.entries[0].duration), (None, None, None));
+        // Absent fields stay absent when written back.
+        assert_eq!(serde_json::to_string(&p.entries[0]).unwrap(), r#"{"url":"u","title":"t"}"#);
+    }
 }

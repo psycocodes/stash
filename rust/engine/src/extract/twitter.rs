@@ -70,9 +70,9 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     }
     if index.is_none() && details.len() > 1 {
         let entries = (1..=details.len())
-            .map(|i| PlaylistEntry { url: format!("https://x.com/{user}/status/{id}/video/{i}"), title: None })
+            .map(|i| PlaylistEntry { url: format!("https://x.com/{user}/status/{id}/video/{i}"), title: None, thumbnail: None, duration: None })
             .collect();
-        return Ok(Extracted::Playlist(Playlist { id: id.clone(), title: format!("{user} - {id}"), extractor: NAME.into(), entries }));
+        return Ok(Extracted::Playlist(Playlist { id: id.clone(), title: format!("{user} - {id}"), extractor: NAME.into(), entries, thumbnail: None }));
     }
     let n = index.unwrap_or(1);
     let d = details.get(n - 1).ok_or_else(|| format!("This X post has no media item {n}"))?;
