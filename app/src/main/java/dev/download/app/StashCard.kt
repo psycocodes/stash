@@ -600,8 +600,8 @@ class StashCard(context: Context) : FrameLayout(context) {
                 val ph = child.height
                 if (pw <= 0 || ph <= 0) return false
                 val layer = canvas.saveLayer(0f, 0f, pw.toFloat(), ph.toFloat(), null)
-                // Picture area only: the halftone never reaches the text band the skeleton fades out.
-                canvas.clipRect(0f, 0f, pw.toFloat(), flapOffset.toFloat())
+                // Picture area only: the wipe skips the tab, so dots never land on the text the skeleton fades out.
+                canvas.clipOutPath(flap.shape())
                 val drawn = super.drawChild(canvas, child, drawingTime)
                 mask.apply(canvas, pw, ph, maskProgress)
                 canvas.restoreToCount(layer)
@@ -789,15 +789,16 @@ class StashCard(context: Context) : FrameLayout(context) {
         private val d46 = Ui.dp(context, 46).toFloat()
         private val d64 = Ui.dp(context, 64).toFloat()
 
-        override fun onDraw(canvas: Canvas) {
+        /** Rebuilds the tab silhouette for the current size; the picture clip reads it too. */
+        fun shape(): Path {
             val w = width.toFloat()
-            if (w <= 0f) return
+            path.rewind()
+            if (w <= 0f) return path
             val top = flapOffset.toFloat()
             val maxX2 = (w - d40).coerceAtLeast(0f)
             val minX2 = d64.coerceAtMost(maxX2)
             val x2 = tabWidth().toFloat().coerceIn(minX2, maxX2)
             val x1 = (x2 - d46).coerceAtLeast(d18)
-            path.rewind()
             path.moveTo(0f, height.toFloat())
             path.lineTo(0f, top + d18)
             path.quadTo(0f, top, d18, top)
@@ -807,7 +808,12 @@ class StashCard(context: Context) : FrameLayout(context) {
             path.quadTo(w, top + d26, w, top + d46)
             path.lineTo(w, height.toFloat())
             path.close()
-            canvas.drawPath(path, paint)
+            return path
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (width <= 0) return
+            canvas.drawPath(shape(), paint)
         }
     }
 
