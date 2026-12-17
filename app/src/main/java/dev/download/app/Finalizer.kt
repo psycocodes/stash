@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -33,6 +34,7 @@ object Finalizer {
                 )
                 JSONObject().put("files", JSONArray(finalize(ctx, job.getJSONObject("output"), destination)))
             } catch (e: Exception) {
+                Log.w("Finalizer", "job $id failed", e)
                 JSONObject().put("error", e.message ?: e.javaClass.simpleName)
             }
             Core.ok(Core.finalized(id, result.toString()))
@@ -49,6 +51,7 @@ object Finalizer {
                 Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.str("lang"))
             }
         }
+        for (p in parts) if (p.ext == "mp4" || p.ext == "m4a") runCatching { Mp4Fix.clearCttsFlags(p.file) }
         val defaultStem = out.getString("stem")
         var stem = defaultStem
         val wanted = out.getString("ext")
@@ -73,7 +76,7 @@ object Finalizer {
             }
         }
         fun publish(file: File, ext: String) {
-            // MediaExtractor cannot read GIF; the source MP4 was validated before conversion.
+            // MediaExtractor cannot read GIF; toGif fails if the source has no decodable frames.
             if (ext != "gif") validateMedia(file, removeOnError = file != media?.file)
             stem = destination.stem(defaultStem, ext)
             fun write(source: File) = source.inputStream().use { destination.write(ctx, folder, stem, ext, Saf.mimeFor(ext), it) }
@@ -120,7 +123,7 @@ object Finalizer {
             }
             publish(target, ext)
         } else if (media != null && out.str("convert") == "gif") {
-            validateMedia(media.file, removeOnError = false)
+            // No MediaExtractor check here: it misses the video track in X's iso5 MP4s; decoding below fails if there are no frames.
             val gif = File(media.file.parentFile, "converted.gif")
             try {
                 toGif(media.file, gif)
