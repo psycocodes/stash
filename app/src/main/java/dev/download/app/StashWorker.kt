@@ -7,24 +7,32 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
-import android.os.Build
-import android.provider.OpenableColumns
-import android.text.format.Formatter
+import android.os.SystemClock
 import androidx.work.ForegroundInfo
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import java.util.UUID
 
 /** Continues a share probe after its sheet closes and, when requested, drains its download batch. */
 class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     private val ctx = applicationContext
     private val requestId = UUID.fromString(inputData.getString(ShareProbe.REQUEST_ID))
+    private val workName = "stash:$requestId"
     private val foregroundId = (requestId.hashCode() and 0x1fffffff) + 2
     private val resultId = foregroundId + 0x40000000
+    private val liveStartMs = mutableMapOf<Long, Long>()
 
-    override fun getForegroundInfo() = foregroundInfo("Getting it ready", null, null, null)
+    override fun getForegroundInfo(): ForegroundInfo {
+        val host = runCatching { ShareProbe.read(ctx, requestId)?.str("text")?.let(::firstHost) }.getOrNull()
+        return ForegroundInfo(
+            foregroundId,
+            StashNotifications.buildGettingReady(ctx, host, workName, foregroundId),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+        )
+    }
 
     override fun doWork(): Result {
         val state = runCatching { ShareProbe.read(ctx, requestId) }.getOrNull() ?: return Result.failure()
@@ -32,13 +40,22 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
         val stash = state.optBoolean("stash")
         val openReady = Intent(ctx, ShareActivity::class.java).setAction(ShareProbe.READY)
             .putExtra(ShareProbe.REQUEST_ID, requestId.toString())
+        val firstHost = state.str("text")?.let(::firstHost)
         var jobId: Long? = null
+        var snapshotSite: String? = null
         try {
             Core.ensure(ctx)
-            if (stash) showForeground(foregroundInfo("Getting it ready", null, null, null))
+            showForeground(
+                ForegroundInfo(
+                    foregroundId,
+                    StashNotifications.buildGettingReady(ctx, firstHost, workName, foregroundId),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                ),
+            )
             val snapshot = state.optJSONObject("snapshot")?.let(::ShareSnapshot)
                 ?: ShareProbe.await(ctx, requestId, state.getString("text"))
             if (isStopped) return Result.retry()
+            snapshotSite = snapshot.host.takeIf { it.isNotBlank() } ?: snapshot.site.takeIf { it.isNotBlank() }
             state.put("snapshot", snapshot.data)
             state.remove("text")
             ShareProbe.write(ctx, requestId, state)
@@ -52,15 +69,30 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
                     val automatic = preset == LoadingFormatPreset.DEFAULT
                     val ids = submit(state, snapshot, settings, automatic)
                     jobId = ids.firstOrNull()
-                    val sizes = snapshot.rows.filter { it.available && it.url != null }
-                        .associate { it.url!! to it.bytes(it.options(settings, automatic = automatic)) }
-                    val done = runBatch(ids, sizes) ?: return Result.retry()
-                    postCompletion(done, jobId, snapshot.title)
+                    val done = runBatch(ids, snapshotSite) ?: return Result.retry()
+                    val liveElapsed = done.singleOrNull()?.let { j ->
+                        liveStartMs[j.getLong("id")]?.let { ((SystemClock.elapsedRealtime() - it) / 1000L).coerceAtLeast(1L) }
+                    }
+                    StashNotifications.postCompletion(
+                        ctx = ctx,
+                        done = done,
+                        fallbackTitle = snapshot.title,
+                        site = snapshotSite,
+                        notifyId = resultId,
+                        liveElapsedSec = liveElapsed,
+                    )
                 } finally {
                     DownloadWorker.drain.unlock()
                 }
             } else {
-                posted("Ready to stash · tap to choose", snapshot.title, openReady)
+                val nm = ctx.getSystemService(NotificationManager::class.java)
+                runCatching { nm.cancel(foregroundId) }
+                runCatching {
+                    nm.notify(
+                        resultId,
+                        StashNotifications.buildReadyToStash(ctx, snapshot, requestId.toString(), openReady, resultId),
+                    )
+                }
             }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -70,7 +102,7 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
             val message = e.message ?: "Couldn't open the shared link"
             state.put("error", message)
             runCatching { ShareProbe.write(ctx, requestId, state) }
-            posted("Could not stash", message, if (stash) ShareProbe.queueIntent(ctx, jobId) else openReady)
+            postErrorNotification(message, snapshotSite ?: firstHost, if (stash) ShareProbe.queueIntent(ctx, jobId) else openReady)
         }
         if (stash) state.remove("snapshot")
         state.remove("text")
@@ -95,24 +127,43 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
         return ids.toSet()
     }
 
-    private fun runBatch(ids: Set<Long>, sizes: Map<String, Long?>): List<JSONObject>? {
-        var lastStatus: Progress? = null
+    private fun runBatch(ids: Set<Long>, defaultSite: String?): List<JSONObject>? {
+        var lastStatus: OngoingNotificationModel? = null
         fun status() {
             val jobs = batchJobs(ids)
-            val completed = jobs.count { !it.active() }
-            val left = jobs.size - completed
-            if (left == 0) return
-            val current = jobs.firstOrNull { it.optString("state") == "running" }
-            val progress = current?.takeUnless { it.isNull("progress") }?.getDouble("progress")
-            val percentage = progress?.let { ((completed + it) * 100 / jobs.size).toInt().coerceIn(0, 100) }
-            val leftBytes = totalSize(jobs.filter { it.active() }.map { job ->
-                sizes[job.optString("url")]?.let { measured -> (measured - job.optLong("bytes").coerceAtLeast(0L)).coerceAtLeast(0L) }
-            })
-            val remaining = leftBytes?.let { Formatter.formatShortFileSize(ctx, it) } ?: "$left ${if (left == 1) "item" else "items"}"
-            val info = Progress("Stashing ${completed + 1} of ${jobs.size} · $remaining left", current?.str("title"), percentage)
-            if (info != lastStatus) {
-                showForeground(foregroundInfo(info.title, info.text, info.percent, ids.firstOrNull()))
-                lastStatus = info
+            if (jobs.none { it.active() }) return
+            val current = jobs.firstOrNull { it.optString("state") == "running" } ?: jobs.firstOrNull { it.active() } ?: return
+            val currentId = current.getLong("id")
+            val isLive = current.optBoolean("live_radio") && current.optLong("bytes") > 0
+            val liveElapsedSec = if (isLive) {
+                val start = liveStartMs.getOrPut(currentId) { SystemClock.elapsedRealtime() }
+                ((SystemClock.elapsedRealtime() - start) / 1000L).coerceAtLeast(1L)
+            } else null
+            val doneCount = jobs.count { it.optString("state") == "done" }
+            val failedCount = jobs.count { it.optString("state") == "failed" }
+            val pct = current.takeUnless { it.isNull("progress") }?.let { (it.getDouble("progress") * 100).toInt().coerceIn(0, 100) }
+            val model = buildOngoingNotificationModel(
+                itemTitle = current.str("title") ?: current.str("url") ?: "Download",
+                site = StashNotifications.siteHost(current) ?: defaultSite,
+                percent = pct,
+                doneCount = doneCount,
+                failedCount = failedCount,
+                totalCount = jobs.size,
+                paused = false,
+                liveRecording = isLive,
+                liveElapsedSec = liveElapsedSec,
+            )
+            if (model != lastStatus) {
+                val notif = StashNotifications.buildOngoing(
+                    ctx = ctx,
+                    model = model,
+                    jobIds = jobs.map { it.getLong("id") }.toLongArray(),
+                    liveJobId = currentId.takeIf { isLive },
+                    notifyId = foregroundId,
+                    workName = workName,
+                )
+                showForeground(ForegroundInfo(foregroundId, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
+                lastStatus = model
             }
         }
         status()
@@ -138,8 +189,6 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
         }
     }
 
-    private data class Progress(val title: String, val text: String?, val percent: Int?)
-
     private fun batchJobs(ids: Set<Long>): List<JSONObject> {
         val jobs = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
         val children = jobs.groupBy { it.longOrNull("parent") }
@@ -151,61 +200,30 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
 
     private fun JSONObject.active() = optString("state") in setOf("queued", "running", "downloaded")
 
-    private fun postCompletion(done: List<JSONObject>, jobId: Long?, fallbackTitle: String) {
-        val saved = done.filter { it.optString("state") == "done" }
-        val error = done.firstNotNullOfOrNull { it.str("error").takeIf { _ -> it.optString("state") == "failed" } }
-        val title = when {
-            saved.isEmpty() && error != null -> "Could not stash"
-            saved.isEmpty() -> "Stash stopped"
-            saved.size < done.size -> "Stashed ${saved.size} of ${done.size}"
-            else -> "Stashed"
-        }
-        val size = totalSize(saved.map(::publishedSize))?.let { Formatter.formatShortFileSize(ctx, it) }
-        val displayName = saved.singleOrNull()?.optJSONArray("results")?.optString(0)?.takeIf(String::isNotBlank)?.let {
-            runCatching { Saf.name(ctx.contentResolver, Uri.parse(it)) }.getOrNull()
-        }
-        val headline = if (size == null) title else "$title · $size"
-        posted(headline, error ?: displayName ?: fallbackTitle, ShareProbe.queueIntent(ctx, jobId))
-    }
-
-    private fun publishedSize(job: JSONObject): Long? = totalSize(job.optJSONArray("results")?.strings().orEmpty().map { path ->
-        runCatching {
-            ctx.contentResolver.query(Uri.parse(path), arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
-            }
-        }.getOrNull()
-    })
-
     private fun showForeground(info: ForegroundInfo) {
         // A late foreground start can be declined after the sharing app leaves the screen.
         runCatching { setForegroundAsync(info).get() }
     }
 
-    private fun foregroundInfo(title: String, text: String?, progress: Int?, jobId: Long?) = ForegroundInfo(
-        foregroundId, notification(title, text, progress, ShareProbe.queueIntent(ctx, jobId), ongoing = true),
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-    )
-
-    private fun posted(title: String, text: String?, intent: Intent) {
-        runCatching {
-            ctx.getSystemService(NotificationManager::class.java)
-                .notify(resultId, notification(title, text, null, intent, ongoing = false))
-        }
+    private fun postErrorNotification(message: String, site: String?, intent: Intent) {
+        StashNotifications.ensureChannels(ctx)
+        val open = PendingIntent.getActivity(
+            ctx, resultId, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notif = Notification.Builder(ctx, StashNotifications.ALERT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify)
+            .setContentTitle("Couldn't stash")
+            .setContentText(message)
+            .apply { if (!site.isNullOrBlank()) setSubText(site) }
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setColorized(false)
+            .build()
+        runCatching { ctx.getSystemService(NotificationManager::class.java).notify(resultId, notif) }
     }
 
-    private fun notification(title: String, text: String?, progress: Int?, intent: Intent, ongoing: Boolean): Notification {
-        DownloadWorker.channel(ctx)
-        val open = PendingIntent.getActivity(ctx, if (ongoing) foregroundId else resultId, intent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(ctx, DownloadWorker.CHANNEL)
-            .setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text).setContentIntent(open)
-            .setOngoing(ongoing).setAutoCancel(!ongoing).setOnlyAlertOnce(true)
-            .apply {
-                if (ongoing) {
-                    setProgress(100, progress ?: 0, progress == null)
-                    if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                }
-            }
-            .build()
+    private fun firstHost(text: String): String? = extractShareUrls(text).firstOrNull()?.let { url ->
+        Uri.parse(url).host?.lowercase(Locale.ROOT)?.removePrefix("www.")?.takeIf(String::isNotBlank)
     }
 }

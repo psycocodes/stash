@@ -179,4 +179,43 @@ class ShareSnapshotTest {
         assertFalse(looksLikePlaylistUrl(urls[0]))
         assertTrue(looksLikePlaylistUrl(urls[1]))
     }
+
+    @Test fun notificationModelsFollowSpec5() {
+        val single = buildOngoingNotificationModel("Test video", "x.com", 58, 0, 0, 1, paused = false, liveRecording = false, liveElapsedSec = null)
+        assertEquals("Stashing · 58%", single.title)
+        assertEquals("58%", single.chipText)
+        assertEquals("x.com", single.subText)
+
+        val playlist = buildOngoingNotificationModel("Rust course", "youtube.com", 40, 26, 1, 40, paused = false, liveRecording = false, liveElapsedSec = null)
+        assertEquals("Stashing · 26 of 40", playlist.title)
+        assertEquals("Rust course · 1 couldn't be saved", playlist.text)
+        assertEquals("26/40", playlist.chipText)
+
+        val paused = buildOngoingNotificationModel("Test video", "x.com", 42, 0, 0, 1, paused = true, liveRecording = false, liveElapsedSec = null)
+        assertEquals("Waiting for a connection", paused.title)
+        assertEquals("Paused", paused.chipText)
+
+        val live = buildOngoingNotificationModel("Lo-fi radio", "youtube.com", null, 0, 0, 1, paused = false, liveRecording = true, liveElapsedSec = 45)
+        assertEquals("Recording · 0:45", live.title)
+        assertEquals("0:45", live.chipText)
+
+        val partial = buildCompletionNotificationModel(38, 2, 40, "Rust course", "Private", "youtube.com")
+        assertEquals("Stashed 38 of 40", partial.title)
+        assertEquals("2 couldn't be saved", partial.text)
+        assertEquals("Retry 2", partial.primaryAction)
+
+        val failed = buildCompletionNotificationModel(0, 1, 1, "Video", "Removed", "x.com")
+        assertEquals("Couldn't stash", failed.title)
+        assertEquals("Removed", failed.text)
+        assertEquals("Retry", failed.primaryAction)
+
+        val liveDone = buildCompletionNotificationModel(1, 0, 1, "Lo-fi radio", null, "youtube.com", liveElapsedSec = 50)
+        assertEquals("Saved · 50 s", liveDone.title)
+
+        val segs = buildPlaylistSegmentSpecs(12, 2, 26)
+        assertEquals(40, segs.size)
+        assertEquals(12, segs.count { it.color == 0xFFF2F2F0.toInt() })
+        assertEquals(2, segs.count { it.color == 0xFFF2766B.toInt() })
+        assertEquals(26, segs.count { it.color == 0xFF3A3A3C.toInt() })
+    }
 }

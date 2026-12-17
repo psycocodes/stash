@@ -1284,14 +1284,15 @@ class ShareActivity : Activity() {
         render()
         val action = if (channelBlocked) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
         val settings = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        if (channelBlocked) settings.putExtra(Settings.EXTRA_CHANNEL_ID, DownloadWorker.CHANNEL)
+        if (channelBlocked) settings.putExtra(Settings.EXTRA_CHANNEL_ID, StashNotifications.ALERT_CHANNEL)
         startActivity(settings)
     }
 
     private fun perform(request: Action) {
         if (request == Action.NOTIFY) {
+            StashNotifications.ensureChannels(this)
             val notifications = getSystemService(NotificationManager::class.java)
-            val blocked = notifications.getNotificationChannel(DownloadWorker.CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+            val blocked = notifications.getNotificationChannel(StashNotifications.ALERT_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
             if (!notifications.areNotificationsEnabled() || blocked) {
                 openNotificationSettings(channelBlocked = notifications.areNotificationsEnabled() && blocked)
                 return

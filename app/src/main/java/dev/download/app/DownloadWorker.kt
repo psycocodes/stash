@@ -1,11 +1,10 @@
 package dev.download.app
 
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.os.SystemClock
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -24,8 +23,8 @@ import java.util.concurrent.locks.ReentrantLock
  */
 class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     companion object {
-        internal const val CHANNEL = "downloads"
-        private const val NOTIFY_ID = 1
+        internal const val CHANNEL = StashNotifications.ONGOING_CHANNEL
+        private const val NOTIFY_ID = StashNotifications.DOWNLOAD_NOTIFY_ID
         internal val drain = ReentrantLock(true)
 
         fun kick(ctx: Context) {
@@ -38,33 +37,33 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
             WorkManager.getInstance(ctx).enqueueUniqueWork("queue", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
 
-        fun channel(ctx: Context) {
-            val nm = ctx.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))
-        }
+        fun channel(ctx: Context) = StashNotifications.ensureChannels(ctx)
     }
 
-    private fun notification(text: String, progress: Int?): Notification {
-        channel(applicationContext)
-        val open = PendingIntent.getActivity(
-            applicationContext, 0, ShareProbe.queueIntent(applicationContext),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    private fun info(
+        model: OngoingNotificationModel,
+        jobIds: LongArray,
+        liveJobId: Long?,
+    ): ForegroundInfo = ForegroundInfo(
+        NOTIFY_ID,
+        StashNotifications.buildOngoing(applicationContext, model, jobIds, liveJobId, NOTIFY_ID),
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+    )
+
+    override fun getForegroundInfo(): ForegroundInfo {
+        val model = buildOngoingNotificationModel(
+            itemTitle = "Getting ready",
+            site = null,
+            percent = null,
+            doneCount = 0,
+            failedCount = 0,
+            totalCount = 1,
+            paused = false,
+            liveRecording = false,
+            liveElapsedSec = null,
         )
-        return Notification.Builder(applicationContext, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Downloading")
-            .setContentText(text)
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .apply { if (progress != null) setProgress(100, progress, false) else setProgress(0, 0, true) }
-            .build()
+        return info(model, LongArray(0), null)
     }
-
-    private fun info(text: String, progress: Int?) =
-        ForegroundInfo(NOTIFY_ID, notification(text, progress), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-
-    override fun getForegroundInfo(): ForegroundInfo = info("Preparing", null)
 
     override fun doWork(): Result {
         try {
@@ -81,49 +80,164 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
     }
 
     private fun runQueue(): Result {
-        Core.ensure(applicationContext)
+        val ctx = applicationContext
+        Core.ensure(ctx)
         if (!Core.ok(Core.hasWork()).getBoolean("work") && Core.ok(Core.ready()).getJSONArray("jobs").length() == 0) {
             return Result.success()
         }
+        val initialActiveIds = activeLeafJobs().map { it.getLong("id") }.toMutableSet()
+        val liveStartMs = mutableMapOf<Long, Long>()
+        var lastShown: OngoingNotificationModel? = null
+        var lastIds = LongArray(0)
+
+        fun snapshotStatus(): Pair<OngoingNotificationModel, Pair<LongArray, Long?>>? {
+            val all = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
+            all.filter { it.optString("kind") != "import" && it.optString("state") in setOf("queued", "running", "downloaded") }
+                .forEach { initialActiveIds += it.getLong("id") }
+            val tracked = all.filter { it.getLong("id") in initialActiveIds && it.optString("kind") != "playlist" }
+            if (tracked.isEmpty()) return null
+            val running = tracked.firstOrNull { it.optString("state") == "running" }
+            val active = tracked.filter { it.optString("state") in setOf("queued", "running", "downloaded") }
+            val current = running ?: active.firstOrNull() ?: return null
+            val currentId = current.getLong("id")
+            val isLive = current.optBoolean("live_radio") && current.optLong("bytes") > 0
+            val liveElapsedSec = if (isLive) {
+                val start = liveStartMs.getOrPut(currentId) { SystemClock.elapsedRealtime() }
+                ((SystemClock.elapsedRealtime() - start) / 1000L).coerceAtLeast(1L)
+            } else null
+            val doneCount = tracked.count { it.optString("state") == "done" }
+            val failedCount = tracked.count { it.optString("state") == "failed" }
+            val pct = current.takeUnless { it.isNull("progress") }?.let { (it.getDouble("progress") * 100).toInt().coerceIn(0, 100) }
+            val model = buildOngoingNotificationModel(
+                itemTitle = current.str("title") ?: current.str("url") ?: "Download",
+                site = StashNotifications.siteHost(current),
+                percent = pct,
+                doneCount = doneCount,
+                failedCount = failedCount,
+                totalCount = tracked.size,
+                paused = false,
+                liveRecording = isLive,
+                liveElapsedSec = liveElapsedSec,
+            )
+            val ids = tracked.map { it.getLong("id") }.toLongArray()
+            return model to (ids to currentId.takeIf { isLive })
+        }
+
         // Background starts can be refused (Android 12+); the work still runs, just without the notification.
-        runCatching { setForegroundAsync(info("Preparing", null)).get() }
+        runCatching {
+            val initial = snapshotStatus()
+            if (initial != null) {
+                lastShown = initial.first
+                lastIds = initial.second.first
+                setForegroundAsync(info(initial.first, initial.second.first, initial.second.second)).get()
+            } else {
+                setForegroundAsync(getForegroundInfo()).get()
+            }
+        }
         val ticker = Thread {
-            // At most one update a second, and only when the text or percentage changed: every
-            // notification update wakes the system UI.
-            var shown: Pair<String, Int?>? = null
             try {
                 while (true) {
                     Thread.sleep(1000)
-                    val now = runCatching { status() }.getOrNull() // an exception on this bare thread would kill the app
-                    if (now != null && now != shown) {
-                        runCatching { setForegroundAsync(info(now.first, now.second)) }
-                        shown = now
+                    val now = runCatching { snapshotStatus() }.getOrNull()
+                    if (now != null && now.first != lastShown) {
+                        runCatching { setForegroundAsync(info(now.first, now.second.first, now.second.second)) }
+                        lastShown = now.first
+                        lastIds = now.second.first
                     }
                 }
             } catch (_: InterruptedException) {
             }
         }.apply { isDaemon = true; start() }
+
         try {
             while (!isStopped) {
-                Finalizer.runAll(applicationContext)
-                if (Core.ok(Core.runNext()).isNull("ran")) break
+                Finalizer.runAll(ctx)
+                val ran = Core.ok(Core.runNext()).let { if (it.isNull("ran")) null else it.getLong("ran") }
+                if (ran == null) break
             }
-            Finalizer.runAll(applicationContext)
+            Finalizer.runAll(ctx)
         } finally {
             ticker.interrupt()
         }
-        return if (isStopped) Result.retry() else Result.success()
+
+        val allAfter = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
+        val trackedAfter = allAfter.filter { it.getLong("id") in initialActiveIds && it.optString("kind") != "playlist" }
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val offline = cm?.activeNetwork == null
+
+        if (isStopped) {
+            val remaining = trackedAfter.filter { it.optString("state") in setOf("queued", "running", "paused") }
+            if (remaining.isNotEmpty()) {
+                val first = remaining.first()
+                val pct = first.takeUnless { it.isNull("progress") }?.let { (it.getDouble("progress") * 100).toInt().coerceIn(0, 100) }
+                val doneCount = trackedAfter.count { it.optString("state") == "done" }
+                val failedCount = trackedAfter.count { it.optString("state") == "failed" }
+                val pausedModel = buildOngoingNotificationModel(
+                    itemTitle = first.str("title") ?: first.str("url") ?: "Download",
+                    site = StashNotifications.siteHost(first),
+                    percent = pct,
+                    doneCount = doneCount,
+                    failedCount = failedCount,
+                    totalCount = trackedAfter.size,
+                    paused = offline || first.optString("state") == "paused",
+                    liveRecording = false,
+                    liveElapsedSec = null,
+                )
+                runCatching {
+                    nm.notify(
+                        NOTIFY_ID,
+                        StashNotifications.buildOngoing(ctx, pausedModel, remaining.map { it.getLong("id") }.toLongArray(), null, NOTIFY_ID),
+                    )
+                }
+            }
+            return Result.retry()
+        }
+
+        val stillActive = trackedAfter.filter { it.optString("state") in setOf("queued", "running", "downloaded") }
+        val pausedOnly = trackedAfter.filter { it.optString("state") == "paused" }
+        if (stillActive.isEmpty() && pausedOnly.isNotEmpty()) {
+            val first = pausedOnly.first()
+            val pct = first.takeUnless { it.isNull("progress") }?.let { (it.getDouble("progress") * 100).toInt().coerceIn(0, 100) }
+            val doneCount = trackedAfter.count { it.optString("state") == "done" }
+            val failedCount = trackedAfter.count { it.optString("state") == "failed" }
+            val pausedModel = buildOngoingNotificationModel(
+                itemTitle = first.str("title") ?: first.str("url") ?: "Download",
+                site = StashNotifications.siteHost(first),
+                percent = pct,
+                doneCount = doneCount,
+                failedCount = failedCount,
+                totalCount = trackedAfter.size,
+                paused = true,
+                liveRecording = false,
+                liveElapsedSec = null,
+            )
+            runCatching {
+                nm.notify(
+                    NOTIFY_ID,
+                    StashNotifications.buildOngoing(ctx, pausedModel, pausedOnly.map { it.getLong("id") }.toLongArray(), null, NOTIFY_ID),
+                )
+            }
+        } else if (trackedAfter.isNotEmpty()) {
+            runCatching { nm.cancel(NOTIFY_ID) }
+            val finished = trackedAfter.filter { it.optString("state") in setOf("done", "failed", "canceled") }
+            if (finished.isNotEmpty()) {
+                val first = finished.first()
+                val elapsed = liveStartMs[first.getLong("id")]?.let { ((SystemClock.elapsedRealtime() - it) / 1000L).coerceAtLeast(1L) }
+                StashNotifications.postCompletion(
+                    ctx = ctx,
+                    done = finished,
+                    fallbackTitle = first.str("title") ?: first.str("url") ?: "Download",
+                    site = StashNotifications.siteHost(first),
+                    liveElapsedSec = elapsed,
+                )
+            }
+        }
+        return Result.success()
     }
 
-    private fun status(): Pair<String, Int?>? {
-        val jobs = Core.ok(Core.jobs()).getJSONArray("jobs")
-        val all = (0 until jobs.length()).map { jobs.getJSONObject(it) }
-        val running = all.firstOrNull { it.optString("state") == "running" } ?: return null
-        val waiting = all.count { it.optString("state") == "queued" }
-        val title = running.str("title") ?: running.str("url") ?: "Download"
-        val p = if (running.isNull("progress")) null else (running.getDouble("progress") * 100).toInt()
-        return (if (waiting > 0) "$title · $waiting waiting" else title) to p
-    }
+    private fun activeLeafJobs(): List<JSONObject> = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
+        .filter { it.optString("kind") != "import" && it.optString("kind") != "playlist" && it.optString("state") in setOf("queued", "running", "downloaded") }
 }
 
 /** Small JSON helpers shared by the UI. */
