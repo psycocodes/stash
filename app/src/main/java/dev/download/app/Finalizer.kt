@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import org.json.JSONArray
@@ -13,6 +14,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Android finaliser: merges or re-containers downloaded streams with MediaMuxer (no re-encoding),
@@ -71,11 +73,12 @@ object Finalizer {
             }
         }
         fun publish(file: File, ext: String) {
-            validateMedia(file, removeOnError = file != media?.file)
+            // MediaExtractor cannot read GIF; the source MP4 was validated before conversion.
+            if (ext != "gif") validateMedia(file, removeOnError = file != media?.file)
             stem = destination.stem(defaultStem, ext)
             fun write(source: File) = source.inputStream().use { destination.write(ctx, folder, stem, ext, Saf.mimeFor(ext), it) }
             val cover = destination.coverUrl
-            if (cover == null) {
+            if (cover == null || ext == "gif") {
                 results += write(file)
             } else {
                 if (ext != "mp4" && ext != "m4a") throw CoreError("Cannot embed a thumbnail in .$ext")
@@ -116,6 +119,16 @@ object Finalizer {
                 throw CoreError("Could not extract audio on this device (${e.message})")
             }
             publish(target, ext)
+        } else if (media != null && out.str("convert") == "gif") {
+            validateMedia(media.file, removeOnError = false)
+            val gif = File(media.file.parentFile, "converted.gif")
+            try {
+                toGif(media.file, gif)
+            } catch (e: Exception) {
+                gif.delete()
+                throw CoreError("Could not make the GIF on this device (${e.message ?: e.javaClass.simpleName})")
+            }
+            publish(gif, "gif")
         } else if (media != null) {
             var file = media.file
             var ext = media.ext
@@ -141,6 +154,37 @@ object Finalizer {
         }
         if (results.isEmpty()) throw CoreError("Nothing was downloaded")
         return results.map { it.toString() }
+    }
+
+    /** Decode the silent MP4 frame by frame and stream it into a looping GIF (encoder in Rust). */
+    private fun toGif(src: File, out: File) {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(src.path)
+            val frames = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull()
+                ?: throw CoreError("unknown frame count")
+            val durationMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            if (frames <= 0) throw CoreError("no video frames")
+            val delayCs = if (durationMs > 0) ((durationMs / 10.0) / frames).roundToInt().coerceAtLeast(2) else 4
+            var handle = 0L
+            try {
+                for (i in 0 until frames) {
+                    val bmp = r.getFrameAtIndex(i) ?: throw CoreError("could not decode frame $i")
+                    if (handle == 0L) {
+                        handle = Core.gifBegin(out.path, bmp.width, bmp.height, delayCs)
+                        if (handle == 0L) Core.ok(Core.gifEnd(0))
+                    }
+                    val px = IntArray(bmp.width * bmp.height)
+                    bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                    bmp.recycle()
+                    Core.ok(Core.gifFrame(handle, px))
+                }
+            } finally {
+                if (handle != 0L) Core.ok(Core.gifEnd(handle))
+            }
+        } finally {
+            r.release()
+        }
     }
 
     private fun containerFor(ext: String) = when (ext) {
