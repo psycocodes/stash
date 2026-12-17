@@ -34,6 +34,7 @@
             android:name=".ShareActivity"
             android:exported="true"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:label="@string/share_label"
             android:theme="@style/AppTheme.Sheet">
             <intent-filter>

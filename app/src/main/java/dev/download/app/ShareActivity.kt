@@ -2615,8 +2615,9 @@ class ShareActivity : Activity() {
         clearPendingExpandLayout()
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
+        // NEW_TASK keeps MainActivity out of this sheet's task, which has no affinity.
         val main = Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(Intent.EXTRA_TEXT, flow.request.text)
         val noAnimation = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
         val launch = { startActivity(main, noAnimation) }
