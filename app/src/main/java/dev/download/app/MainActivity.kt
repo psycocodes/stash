@@ -272,6 +272,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateFolder()
+        ShareProbe.cleanupOrphanedDrafts(applicationContext)
         if (runCatching { Core.ok(Core.hasWork()).getBoolean("work") }.getOrDefault(false)) DownloadWorker.kick(this)
         main.post(tick)
     }

@@ -82,6 +82,28 @@ object Store {
         sharePrefs(ctx).edit().remove("job:$id").apply()
     }
 
+    internal fun recordDraftJobs(ctx: Context, requestId: String, ids: List<Long>) {
+        val edit = sharePrefs(ctx).edit()
+        if (ids.isEmpty()) edit.remove("draft:$requestId") else edit.putString("draft:$requestId", ids.joinToString(","))
+        edit.apply()
+    }
+
+    internal fun takeOrphanedDraftJobs(ctx: Context, activeIds: Set<String>): List<Long> {
+        val prefs = sharePrefs(ctx)
+        val all = prefs.all
+        val orphans = mutableListOf<Long>()
+        val edit = prefs.edit()
+        for ((key, value) in all) {
+            if (!key.startsWith("draft:")) continue
+            val reqId = key.removePrefix("draft:")
+            if (reqId in activeIds) continue
+            (value as? String)?.split(',')?.mapNotNull { it.toLongOrNull() }?.let { orphans += it }
+            edit.remove(key)
+        }
+        if (orphans.isNotEmpty()) edit.apply()
+        return orphans
+    }
+
     private fun sharePrefs(ctx: Context) = ctx.getSharedPreferences("stash", Context.MODE_PRIVATE)
 
     internal fun hasWriteGrant(ctx: Context, uri: Uri): Boolean =

@@ -72,6 +72,8 @@ class ShareActivity : Activity() {
         var waitingForFolder: Action? = null
         var waitingForNotifications: Action? = null
         var askedForNotifications = false
+        val draftLock = Any()
+        var draft = ShareProbe.DraftSession(request.id)
         var update: (() -> Unit)? = null
 
         fun accept(result: Result<ShareSnapshot>) {
@@ -164,6 +166,8 @@ class ShareActivity : Activity() {
 
         val retained = lastNonConfigurationInstance as? Flow
         flow = retained ?: Flow(ShareProbe.request(intent)).also { restore(it, savedInstanceState) }
+        ShareProbe.markFlowActive(flow.request.id)
+        ShareProbe.cleanupOrphanedDrafts(applicationContext)
         buildSheet()
         flow.update = ::render
         if (Build.VERSION.SDK_INT >= 33) {
@@ -590,6 +594,7 @@ class ShareActivity : Activity() {
         drawnThumbnail = flow.thumbnail
         card.reveal(source(data), meta(data), title(data), label, number, drawnThumbnail,
             live = data.kind == ShareKind.LIVE, file = data.kind == ShareKind.FILE, links = data.kind == ShareKind.LINKS, animate = animateReady)
+        syncDraft()
         formatRow.visibility = View.GONE
         if (stripSettings(data).isNotEmpty()) {
             val beforeHeight = sheet.height
@@ -677,7 +682,11 @@ class ShareActivity : Activity() {
     private fun retry() {
         stripAnimator?.cancel()
         stripOffset = 0f
+        ShareProbe.discardDraft(applicationContext, flow.draft)
+        ShareProbe.markFlowInactive(flow.request.id)
         flow.request = ShareProbe.request(intent)
+        flow.draft = ShareProbe.DraftSession(flow.request.id)
+        ShareProbe.markFlowActive(flow.request.id)
         flow.preview = null
         flow.started = SystemClock.elapsedRealtime()
         flow.slow = false
@@ -827,6 +836,7 @@ class ShareActivity : Activity() {
         val destinations = listOf(
             StashChoice("Downloads", null, usingDownloads) {
                 Store.useDownloads(this)
+                syncDraft()
                 render()
             },
             StashChoice(if (usingDownloads || Store.needsShareFolder(this)) "Choose a folder…" else folder,
@@ -841,10 +851,23 @@ class ShareActivity : Activity() {
 
     private fun nameable(data: ShareSnapshot) = selected.singleOrNull()?.let { data.rows[it].kind != ShareKind.PLAYLIST } == true
 
+    private fun currentDraftKey(): ShareProbe.DraftKey = ShareProbe.DraftKey(
+        settings = settings,
+        selected = selected.toSet(),
+        folder = Store.folder(this)?.toString(),
+    )
+
+    private fun syncDraft() {
+        val data = snapshot ?: return
+        if (flow.receipt != null || flow.deferred || flow.request.hasAttachments) return
+        ShareProbe.syncDraft(applicationContext, flow.draft, data, currentDraftKey())
+    }
+
     private fun setSettings(value: ShareSettings) {
         if (flow.busy) return
         flow.settings = if (value.embedThumbnail && snapshot?.canEmbedThumbnail(value) != true) value.copy(embedThumbnail = false) else value
         flow.error = null
+        syncDraft()
         render()
     }
 
@@ -879,6 +902,7 @@ class ShareActivity : Activity() {
                 if (!flow.busy) {
                     flow.selected = items
                     flow.error = null
+                    syncDraft()
                     render()
                 }
             }.also { full.body.addView(it, LinearLayout.LayoutParams(-1, -1)) }
@@ -1138,6 +1162,9 @@ class ShareActivity : Activity() {
     private fun dismissSheet() {
         if (dismissing || isDestroyed || isFinishing) return
         dismissing = true
+        if (flow.receipt == null && !flow.deferred) {
+            ShareProbe.discardDraft(applicationContext, flow.draft)
+        }
         ui.removeCallbacksAndMessages(null)
         menus.dismiss(immediate = true)
         clearPendingExpandLayout()
@@ -1279,12 +1306,11 @@ class ShareActivity : Activity() {
             return
         }
         val data = snapshot ?: return
-        val selection = selected.toSet()
-        val options = settings
+        val draftKey = currentDraftKey()
         state.busy = true
         render()
         Thread {
-            val result = runCatching { ShareProbe.stash(app, data, options, selection) }
+            val result = runCatching { ShareProbe.commitDraftOrSubmit(app, state.draft, data, draftKey) }
             Handler(Looper.getMainLooper()).post {
                 state.busy = false
                 result.fold(onSuccess = { state.receipt = it }, onFailure = { state.error = it.message ?: "Could not stash" })
@@ -1312,6 +1338,7 @@ class ShareActivity : Activity() {
             val stored = runCatching { Store.setFolder(this, uri) }
             if (stored.isSuccess) {
                 flow.error = null
+                syncDraft()
                 if (after != null) {
                     requestAction(after)
                     return
@@ -1450,6 +1477,10 @@ class ShareActivity : Activity() {
     }
 
     override fun onDestroy() {
+        ShareProbe.markFlowInactive(flow.request.id)
+        if (isFinishing && !isChangingConfigurations && flow.receipt == null && !flow.deferred) {
+            ShareProbe.discardDraft(applicationContext, flow.draft)
+        }
         flow.update = null
         ui.removeCallbacksAndMessages(null)
         menus.dismiss(immediate = true)

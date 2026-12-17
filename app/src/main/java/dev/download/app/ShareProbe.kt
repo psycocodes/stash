@@ -43,7 +43,9 @@ object ShareProbe {
     private const val RETENTION_MS = 7L * 24 * 60 * 60 * 1000
     private val coordinator = Executors.newFixedThreadPool(2)
     private val network = Executors.newFixedThreadPool(4)
+    private val draftExecutor = Executors.newSingleThreadExecutor()
     private val deferred = ConcurrentHashMap<UUID, ShareRequest>()
+    private val activeFlows = ConcurrentHashMap.newKeySet<String>()
 
     fun request(intent: Intent): ShareRequest {
         val clips = intent.clipData?.let { data -> (0 until data.itemCount).map(data::getItemAt) }.orEmpty()
@@ -118,6 +120,166 @@ object ShareProbe {
         val ids = submit(context, snapshot, settings, selected, output, automatic = false)
         if (ids.isNotEmpty()) DownloadWorker.kick(context)
         return ShareReceipt(ids.firstOrNull())
+    }
+
+    internal data class DraftKey(
+        val settings: ShareSettings,
+        val selected: Set<Int>,
+        val folder: String?,
+        val perItemSettings: Map<Int, ShareSettings> = emptyMap(),
+    )
+
+    internal class DraftSession(val requestId: UUID) {
+        @Volatile var desiredKey: DraftKey? = null
+        var syncedKey: DraftKey? = null
+        var jobIds: List<Long> = emptyList()
+        var discarded = false
+        var committed = false
+    }
+
+    internal fun markFlowActive(requestId: UUID) {
+        activeFlows += requestId.toString()
+    }
+
+    internal fun markFlowInactive(requestId: UUID) {
+        activeFlows -= requestId.toString()
+    }
+
+    internal fun cleanupOrphanedDrafts(context: Context) {
+        val ctx = context.applicationContext
+        draftExecutor.execute {
+            val orphans = Store.takeOrphanedDraftJobs(ctx, activeFlows)
+            if (orphans.isNotEmpty()) {
+                runCatching {
+                    Core.ensure(ctx)
+                    removeJobs(ctx, orphans)
+                }
+            }
+        }
+    }
+
+    internal fun syncDraft(
+        context: Context,
+        session: DraftSession,
+        snapshot: ShareSnapshot,
+        key: DraftKey,
+    ) {
+        val ctx = context.applicationContext
+        session.desiredKey = key
+        if (snapshot.rows.any { it.uri != null }) return
+        draftExecutor.execute {
+            if (session.discarded || session.committed) return@execute
+            if (session.desiredKey != key) return@execute
+            if (session.syncedKey == key && session.jobIds.isNotEmpty()) return@execute
+            runCatching {
+                Core.ensure(ctx)
+                removeDraftSessionJobs(ctx, session)
+                if (key.selected.isEmpty() || Store.needsShareFolder(ctx)) return@execute
+                val output = Store.shareOutput(ctx)
+                val ids = synchronized(Store.shareSubmission) {
+                    val submitted = submit(
+                        ctx, snapshot, key.settings, key.selected, output,
+                        automatic = false, remember = false, perItemSettings = key.perItemSettings,
+                    )
+                    submitted.forEach { id -> runCatching { Core.ok(Core.control(id, "pause")) } }
+                    submitted
+                }
+                session.jobIds = ids
+                session.syncedKey = key
+                Store.recordDraftJobs(ctx, session.requestId.toString(), ids)
+            }
+        }
+    }
+
+    internal fun commitDraftOrSubmit(
+        context: Context,
+        session: DraftSession,
+        snapshot: ShareSnapshot,
+        key: DraftKey,
+    ): ShareReceipt {
+        val ctx = context.applicationContext
+        session.desiredKey = key
+        val output = Store.shareOutput(ctx)
+        if (snapshot.rows.any { it.uri != null }) {
+            return importFiles(ctx, snapshot, key.settings, key.selected, output)
+        }
+        return draftExecutor.submit<ShareReceipt> {
+            Core.ensure(ctx)
+            val existingIds = if (session.syncedKey == key && session.jobIds.isNotEmpty()) {
+                val activeJobs = Core.ok(Core.jobs()).getJSONArray("jobs").objects().associateBy { it.getLong("id") }
+                val allPausedOrQueued = session.jobIds.all { id ->
+                    activeJobs[id]?.optString("state") in setOf("paused", "queued")
+                }
+                if (allPausedOrQueued) session.jobIds else emptyList()
+            } else emptyList()
+
+            val ids = if (existingIds.isNotEmpty()) {
+                val chosen = selectedRows(snapshot, key.settings, key.selected)
+                val single = chosen.singleOrNull()?.let { row ->
+                    val idx = key.selected.single()
+                    row.options(key.perItemSettings[idx] ?: key.settings, automatic = false)
+                }
+                if (single?.embedThumbnail == true && !snapshot.canEmbedThumbnail(single)) {
+                    throw CoreError("Choose MP4 or M4A to embed this thumbnail")
+                }
+                namedOutput(ctx, output, chosen, key.settings)
+                existingIds.forEach { id ->
+                    val st = runCatching {
+                        Core.ok(Core.jobs()).getJSONArray("jobs").objects().firstOrNull { it.getLong("id") == id }?.optString("state")
+                    }.getOrNull()
+                    if (st == "paused") Core.ok(Core.control(id, "resume"))
+                }
+                snapshot.rows.firstOrNull { it.available && !it.fixed }?.siteKey?.let {
+                    Store.rememberShare(ctx, it, key.settings)
+                }
+                existingIds
+            } else {
+                removeDraftSessionJobs(ctx, session)
+                submit(
+                    ctx, snapshot, key.settings, key.selected, output,
+                    automatic = false, remember = true, perItemSettings = key.perItemSettings,
+                )
+            }
+            session.committed = true
+            session.jobIds = emptyList()
+            session.syncedKey = null
+            Store.recordDraftJobs(ctx, session.requestId.toString(), emptyList())
+            if (ids.isNotEmpty()) DownloadWorker.kick(ctx)
+            ShareReceipt(ids.firstOrNull())
+        }.get()
+    }
+
+    internal fun discardDraft(context: Context, session: DraftSession) {
+        val ctx = context.applicationContext
+        session.discarded = true
+        draftExecutor.execute {
+            runCatching {
+                Core.ensure(ctx)
+                removeDraftSessionJobs(ctx, session)
+            }
+        }
+    }
+
+    private fun removeDraftSessionJobs(ctx: Context, session: DraftSession) {
+        if (session.jobIds.isNotEmpty()) {
+            removeJobs(ctx, session.jobIds)
+            session.jobIds = emptyList()
+        }
+        session.syncedKey = null
+        Store.recordDraftJobs(ctx, session.requestId.toString(), emptyList())
+    }
+
+    private fun removeJobs(ctx: Context, ids: List<Long>) {
+        ids.forEach { id ->
+            runCatching {
+                val res = Core.control(id, "remove")
+                if (JSONObject(res).has("error")) {
+                    Core.control(id, "pause")
+                    Core.control(id, "remove")
+                }
+            }
+            Store.forgetShareOutput(ctx, id)
+        }
     }
 
     internal fun await(context: Context, id: UUID, text: String): ShareSnapshot {
@@ -244,19 +406,31 @@ object ShareProbe {
     }
 
     internal fun submit(
-        ctx: Context, snapshot: ShareSnapshot, settings: ShareSettings, selected: Set<Int>, output: ShareOutput, automatic: Boolean,
+        ctx: Context,
+        snapshot: ShareSnapshot,
+        settings: ShareSettings,
+        selected: Set<Int>,
+        output: ShareOutput,
+        automatic: Boolean,
+        remember: Boolean = !automatic,
+        perItemSettings: Map<Int, ShareSettings> = emptyMap(),
     ): List<Long> {
         val chosen = selectedRows(snapshot, settings, selected)
-        val single = chosen.singleOrNull()?.options(settings, automatic)
+        val chosenIndexes = selected.sorted()
+        val single = chosen.singleOrNull()?.let { row ->
+            val idx = chosenIndexes.single()
+            row.options(perItemSettings[idx] ?: settings, automatic)
+        }
         val wantsCover = single?.embedThumbnail == true
         val canEmbed = single != null && snapshot.canEmbedThumbnail(single)
         if (!automatic && wantsCover && !canEmbed) throw CoreError("Choose MP4 or M4A to embed this thumbnail")
         val destination = namedOutput(ctx, output, chosen, settings).copy(
             coverUrl = snapshot.thumbnail.takeIf { wantsCover && canEmbed },
         )
-        val urls = chosen.map { row ->
+        val urls = chosenIndexes.zip(chosen).map { (idx, row) ->
             val url = row.url ?: throw CoreError("An item has no download link")
-            val opts = row.options(settings, automatic).engineOptions(
+            val itemSettings = perItemSettings[idx] ?: settings
+            val opts = row.options(itemSettings, automatic).engineOptions(
                 if (row.kind == ShareKind.PLAYLIST) true else if (snapshot.kind == ShareKind.PLAYLIST) false
                 else row.data.optJSONObject("options")?.let { if (it.isNull("playlist")) null else it.getBoolean("playlist") },
             )
@@ -271,7 +445,7 @@ object ShareProbe {
                 ids
             }
         }
-        if (!automatic) snapshot.rows.firstOrNull { it.available && !it.fixed }?.siteKey?.let {
+        if (remember) snapshot.rows.firstOrNull { it.available && !it.fixed }?.siteKey?.let {
             Store.rememberShare(ctx, it, settings)
         }
         return ids
