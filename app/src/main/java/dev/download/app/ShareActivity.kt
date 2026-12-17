@@ -1,15 +1,18 @@
 package dev.download.app
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.AlertDialog
 import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Outline
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -19,19 +22,27 @@ import android.provider.Settings
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
-import android.view.ViewGroup
+import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
-import android.view.animation.AlphaAnimation
+import android.view.animation.LinearInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /** Share entry point, with a single card from the first frame through queue hand-off. */
 class ShareActivity : Activity() {
@@ -75,26 +86,39 @@ class ShareActivity : Activity() {
         }
     }
 
+    private enum class DragMode { IDLE, FROM_COMPACT, FROM_DETAIL }
+
     private lateinit var flow: Flow
     private val ui = Handler(Looper.getMainLooper())
     private val reduceMotion get() = !ValueAnimator.areAnimatorsEnabled()
     private lateinit var root: FrameLayout
     private lateinit var host: FrameLayout
+    private lateinit var sheetShell: SheetShell
     private lateinit var sheet: ScrollView
     private lateinit var pane: LinearLayout
+    private lateinit var grab: FrameLayout
     private lateinit var card: StashCard
     private lateinit var strip: StashStrip
     private lateinit var stripFrame: FrameLayout
     private lateinit var footer: TextView
     private lateinit var customizeButton: TextView
-    private lateinit var action: TextView
+    private lateinit var actionSlot: FrameLayout
+    private lateinit var action: StashActionButton
     private lateinit var lateActions: LinearLayout
     private lateinit var menus: StashMenus
     private lateinit var scrim: View
     private var detail: StashDetail? = null
     private var chooser: StashChooser? = null
     private var customize: StashCustomize? = null
-    private var expansion: ValueAnimator? = null
+    private var expandAnimator: ValueAnimator? = null
+    private var dismissAnimator: ValueAnimator? = null
+    private var stripAnimator: ValueAnimator? = null
+    private var entryAnimator: ValueAnimator? = null
+    private var expandProgress = 0f
+    private var dismissOffset = 0f
+    private var stripOffset = 0f
+    private var dragMode = DragMode.IDLE
+    private var dismissing = false
     private var previewDrawn = false
     private var lateDrawn = false
     private var shownCompletion = false
@@ -105,6 +129,8 @@ class ShareActivity : Activity() {
     private var animateReady = false
     private var firstLayoutCompleted = false
     private var pendingReadyEntry = false
+    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+    private val flingVelocity by lazy { max(ViewConfiguration.get(this).scaledMinimumFlingVelocity * 4, dp(500)).toFloat() }
 
     private val snapshot: ShareSnapshot? get() = flow.preview?.getOrNull()
     private val settings: ShareSettings get() = flow.settings ?: ShareSettings()
@@ -115,6 +141,9 @@ class ShareActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setWindowAnimations(0)
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
         window.isNavigationBarContrastEnforced = false
         window.isStatusBarContrastEnforced = false
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false) else {
@@ -134,7 +163,7 @@ class ShareActivity : Activity() {
         if (retained == null) {
             if (intent.action == ShareProbe.READY) {
                 pendingReadyEntry = true
-                sheet.visibility = View.INVISIBLE
+                sheetShell.visibility = View.INVISIBLE
                 scrim.alpha = 0f
                 firstLayoutCompleted = true
             } else enter()
@@ -157,13 +186,12 @@ class ShareActivity : Activity() {
         host = FrameLayout(this)
         root.addView(host, FrameLayout.LayoutParams(-1, -1))
         menus = StashMenus(root)
-        pane = object : LinearLayout(this) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val capped = min(MeasureSpec.getSize(widthMeasureSpec), dp(328))
-                super.onMeasure(MeasureSpec.makeMeasureSpec(capped, MeasureSpec.EXACTLY), heightMeasureSpec)
-            }
-        }.apply { orientation = LinearLayout.VERTICAL }
-        val grab = FrameLayout(this).apply {
+        pane = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+        grab = FrameLayout(this).apply {
             addView(View(context).apply { background = Ui.rounded(context, 0xFF6A6A6A.toInt(), 2) },
                 FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER))
         }
@@ -197,24 +225,57 @@ class ShareActivity : Activity() {
             addView(footer, LinearLayout.LayoutParams(0, -2, 1f))
             addView(customizeButton, LinearLayout.LayoutParams(-2, dp(48)))
         }, LinearLayout.LayoutParams(-1, -2))
-        action = stashAction(this, "Stash") { requestAction(Action.STASH) }.apply { stashLabel("Stash", null, false) }
-        pane.addView(action, LinearLayout.LayoutParams(-1, -2))
+        action = object : StashActionButton(this, { requestAction(Action.STASH) }) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxWidth = (MeasureSpec.getSize(widthMeasureSpec) - dp(8)).coerceAtLeast(0)
+                val capped = min(maxWidth, dp(328))
+                super.onMeasure(MeasureSpec.makeMeasureSpec(capped, MeasureSpec.EXACTLY), heightMeasureSpec)
+            }
+        }.apply { setLabel("Stash", null, false) }
         lateActions = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(stashGhost(context, "Notify me") { requestAction(Action.NOTIFY) }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(stashAction(context, "Stash anyway") { requestAction(Action.ANYWAY) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
-            visibility = View.GONE
+            visibility = View.INVISIBLE
+            alpha = 0f
         }
-        pane.addView(lateActions, LinearLayout.LayoutParams(-1, -2))
+        actionSlot = FrameLayout(this).apply {
+            minimumHeight = dp(54)
+            addView(lateActions, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            addView(action, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        }
+        pane.addView(actionSlot, LinearLayout.LayoutParams(-1, -2))
         sheet = ScrollView(this).apply {
             isClickable = true
             isFillViewport = false
             isVerticalScrollBarEnabled = false
-            background = sheetBackground()
-            setPadding(dp(16), 0, dp(16), dp(16))
-            addView(pane, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL))
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(12), 0, dp(12), dp(16))
+            addView(pane, FrameLayout.LayoutParams(-1, -2))
         }
-        host.addView(sheet, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        sheetShell = SheetShell(this).apply {
+            setBackgroundColor(getColor(R.color.bg))
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                private val radius = dp(28).toFloat()
+                override fun getOutline(view: View, outline: Outline) {
+                    val w = view.width
+                    val h = view.height
+                    if (w <= 0 || h <= 0) return
+                    val top = currentSheetTop().roundToInt().coerceIn(0, h)
+                    outline.setRoundRect(0, top, w, h + dp(28), radius)
+                }
+            }
+            addView(sheet, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+                if (bottom - top != oldBottom - oldTop) applyVisualState()
+            }
+        }
+        sheet.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) applyVisualState()
+        }
+        host.addView(sheetShell, FrameLayout.LayoutParams(-1, -1))
         root.setOnApplyWindowInsetsListener { _, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -229,21 +290,15 @@ class ShareActivity : Activity() {
         root.requestApplyInsets()
     }
 
-    private fun sheetBackground(): GradientDrawable = GradientDrawable().apply {
-        setColor(getColor(R.color.bg))
-        val radius = dp(28).toFloat()
-        cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-    }
-
     private fun applyInsets(left: Int, top: Int, right: Int, bottom: Int) {
         bottomInset = bottom
         host.setPadding(left, top, right, 0)
-        sheet.setPadding(dp(16), 0, dp(16), dp(16) + bottom)
+        sheet.setPadding(dp(12), 0, dp(12), dp(16) + bottom)
         detail?.setPadding(0, 0, 0, bottom)
     }
 
     private fun enter() {
-        sheet.visibility = View.INVISIBLE
+        sheetShell.visibility = View.INVISIBLE
         scrim.alpha = 0f
         slideSheetIn {
             firstLayoutCompleted = true
@@ -254,22 +309,42 @@ class ShareActivity : Activity() {
 
     private fun slideSheetIn(onSettled: (() -> Unit)? = null) {
         val run = {
-            sheet.visibility = View.VISIBLE
+            applyVisualState()
+            sheetShell.visibility = View.VISIBLE
             if (reduceMotion) {
-                fadeIn(sheet)
-                scrim.alpha = 1f
-                fadeIn(scrim)
+                sheetShell.alpha = 0f
+                sheetShell.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+                scrim.alpha = 0f
+                scrim.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
             } else {
-                sheet.translationY = sheet.height.toFloat()
-                sheet.animate().translationY(0f).setDuration(300).setInterpolator(stashEase).start()
-                scrim.animate().alpha(1f).setDuration(300).start()
+                val startOffset = compactHeight().coerceAtLeast(dp(240).toFloat())
+                dismissOffset = startOffset
+                applyVisualState()
+                scrim.animate().cancel()
+                scrim.animate().alpha(1f).setDuration(300).setInterpolator(LinearInterpolator()).start()
+                entryAnimator?.cancel()
+                entryAnimator = ValueAnimator.ofFloat(startOffset, 0f).apply {
+                    duration = 300
+                    interpolator = stashEase
+                    addUpdateListener {
+                        dismissOffset = it.animatedValue as Float
+                        applyVisualState()
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            dismissOffset = 0f
+                            applyVisualState()
+                        }
+                    })
+                    start()
+                }
             }
             if (onSettled != null) ui.postDelayed(onSettled, if (reduceMotion) 200 else 300)
         }
-        if (sheet.height > 0) run() else sheet.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+        if (sheet.height > 0 && sheetShell.height > 0) run() else sheetShell.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(view: View, l: Int, t: Int, r: Int, b: Int, oldL: Int, oldT: Int, oldR: Int, oldB: Int) {
-                if (view.height == 0) return
-                sheet.removeOnLayoutChangeListener(this)
+                if (sheet.height == 0 || sheetShell.height == 0) return
+                sheetShell.removeOnLayoutChangeListener(this)
                 run()
             }
         })
@@ -280,7 +355,7 @@ class ShareActivity : Activity() {
             pendingReadyEntry = false
             slideSheetIn()
         } else if (detail == null) {
-            sheet.visibility = View.VISIBLE
+            sheetShell.visibility = View.VISIBLE
         }
     }
 
@@ -309,10 +384,10 @@ class ShareActivity : Activity() {
     }
 
     private fun render() {
-        if (isDestroyed || isFinishing) return
+        if (isDestroyed || isFinishing || dismissing) return
         if (!firstLayoutCompleted) return
         if (flow.deferred) {
-            finish()
+            dismissSheet()
             return
         }
         flow.receipt?.let { receipt ->
@@ -335,15 +410,14 @@ class ShareActivity : Activity() {
                 else -> "Looking at the link…"
             }
             footer.setTextColor(getColor(if (flow.error != null) R.color.error else R.color.muted))
-            action.visibility = if (late) View.GONE else View.VISIBLE
-            lateActions.visibility = if (late) View.VISIBLE else View.GONE
             if (late && !lateDrawn) {
                 lateDrawn = true
-                if (reduceMotion) fadeIn(lateActions) else {
-                    lateActions.alpha = 0f
-                    lateActions.translationY = dp(6).toFloat()
-                    lateActions.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(stashEase).start()
-                }
+                crossfadeButtons(toLate = true)
+            } else if (!late && !lateDrawn) {
+                action.visibility = View.VISIBLE
+                action.alpha = 1f
+                lateActions.visibility = View.INVISIBLE
+                lateActions.alpha = 0f
             }
             for (i in 0 until lateActions.childCount) lateActions.getChildAt(i).isEnabled = enabled
             return
@@ -371,18 +445,22 @@ class ShareActivity : Activity() {
         if (data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS) card.updateNumber(cardNumber(data))
         footer.text = flow.error ?: if (Store.needsShareFolder(this)) "Choose a folder" else "Saves to ${Store.shareFolderName(this)}"
         footer.setTextColor(getColor(if (flow.error == null) R.color.muted else R.color.error))
-        customizeButton.visibility = View.VISIBLE
+        if (customizeButton.visibility != View.VISIBLE) {
+            customizeButton.visibility = View.VISIBLE
+            if (animateReady) {
+                customizeButton.alpha = 0f
+                customizeButton.animate().cancel()
+                customizeButton.animate().alpha(1f).setDuration(200).setInterpolator(if (reduceMotion) LinearInterpolator() else stashEase).start()
+            }
+        }
         customizeButton.isEnabled = enabled
-        lateActions.visibility = View.GONE
         if (lateDrawn) {
             lateDrawn = false
-            action.visibility = View.VISIBLE
-            if (reduceMotion) fadeIn(action) else {
-                action.alpha = 0f
-                action.animate().alpha(1f).setDuration(200).start()
-            }
+            crossfadeButtons(toLate = false)
         } else {
             action.visibility = View.VISIBLE
+            lateActions.visibility = View.INVISIBLE
+            lateActions.alpha = 0f
         }
         updateAction(action, data, enabled)
         detail?.let { expanded ->
@@ -412,6 +490,29 @@ class ShareActivity : Activity() {
         }
     }
 
+    private fun crossfadeButtons(toLate: Boolean) {
+        action.animate().cancel()
+        lateActions.animate().cancel()
+        val interp = if (reduceMotion) LinearInterpolator() else stashEase
+        val shift = if (reduceMotion) 0f else dp(6).toFloat()
+        val outShift = if (reduceMotion) 0f else -dp(4).toFloat()
+        if (toLate) {
+            lateActions.visibility = View.VISIBLE
+            lateActions.alpha = 0f
+            lateActions.translationY = shift
+            lateActions.animate().alpha(1f).translationY(0f).setDuration(if (reduceMotion) 200 else 240).setInterpolator(interp).start()
+            action.animate().alpha(0f).translationY(outShift).setDuration(if (reduceMotion) 200 else 180).setInterpolator(interp)
+                .withEndAction { if (lateDrawn) action.visibility = View.INVISIBLE }.start()
+        } else {
+            action.visibility = View.VISIBLE
+            action.alpha = 0f
+            action.translationY = if (reduceMotion) 0f else dp(4).toFloat()
+            action.animate().alpha(1f).translationY(0f).setDuration(if (reduceMotion) 200 else 240).setInterpolator(interp).start()
+            lateActions.animate().alpha(0f).translationY(outShift).setDuration(if (reduceMotion) 200 else 180).setInterpolator(interp)
+                .withEndAction { if (!lateDrawn) lateActions.visibility = View.INVISIBLE }.start()
+        }
+    }
+
     private fun reveal(data: ShareSnapshot) {
         previewDrawn = true
         val (label, number) = when (data.kind) {
@@ -425,25 +526,61 @@ class ShareActivity : Activity() {
         card.reveal(source(data), meta(data), title(data), label, number, drawnThumbnail,
             live = data.kind == ShareKind.LIVE, file = data.kind == ShareKind.FILE, links = data.kind == ShareKind.LINKS, animate = animateReady)
         if (stripSettings(data).isNotEmpty()) {
+            val beforeHeight = sheet.height
             stripFrame.visibility = View.VISIBLE
-            if (animateReady && !reduceMotion) {
+            if (animateReady && !reduceMotion && beforeHeight > 0) {
                 stripFrame.alpha = 0f
-                ValueAnimator.ofInt(0, dp(72)).apply {
-                    duration = 280
-                    interpolator = stashEase
-                    addUpdateListener { setStripHeight(it.animatedValue as Int) }
-                    setStripHeight(0)
-                    start()
-                }
-                stripFrame.animate().alpha(1f).setDuration(200).setStartDelay(80).start()
-            } else if (animateReady) fadeIn(stripFrame)
+                sheetShell.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        sheetShell.viewTreeObserver.removeOnPreDrawListener(this)
+                        val delta = (sheet.height - beforeHeight).toFloat()
+                        if (delta > 0f && !dismissing && expandProgress == 0f) {
+                            stripAnimator?.cancel()
+                            stripOffset = delta
+                            applyVisualState()
+                            stripAnimator = ValueAnimator.ofFloat(delta, 0f).apply {
+                                duration = 280
+                                interpolator = stashEase
+                                addUpdateListener {
+                                    stripOffset = it.animatedValue as Float
+                                    applyVisualState()
+                                }
+                                addListener(object : AnimatorListenerAdapter() {
+                                    override fun onAnimationEnd(animation: Animator) {
+                                        stripOffset = 0f
+                                        applyVisualState()
+                                    }
+                                })
+                                start()
+                            }
+                            stripFrame.animate().cancel()
+                            stripFrame.animate().alpha(1f).setStartDelay(80).setDuration(200).setInterpolator(stashEase).start()
+                        } else {
+                            stripFrame.alpha = 1f
+                        }
+                        return true
+                    }
+                })
+            } else if (animateReady) {
+                stripFrame.alpha = 0f
+                stripFrame.animate().cancel()
+                stripFrame.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+            } else {
+                stripFrame.alpha = 1f
+            }
         }
     }
 
     private fun renderProbeError(failure: Throwable) {
         showPendingReadySheet()
-        lateActions.visibility = View.GONE
-        action.visibility = View.VISIBLE
+        if (lateDrawn) {
+            lateDrawn = false
+            crossfadeButtons(toLate = false)
+        } else {
+            lateActions.visibility = View.INVISIBLE
+            lateActions.alpha = 0f
+            action.visibility = View.VISIBLE
+        }
         if (!previewDrawn) {
             previewDrawn = true
             val subject = if (flow.request.hasAttachments) "Shared file" else "Shared link"
@@ -454,10 +591,13 @@ class ShareActivity : Activity() {
         val retryable = intent.action != ShareProbe.READY && (flow.request.hasAttachments || flow.request.text.isNotBlank())
         customizeButton.text = if (retryable) "Try again" else "Close"
         customizeButton.visibility = View.VISIBLE
-        customizeButton.setOnClickListener { if (retryable) retry() else finish() }
+        customizeButton.alpha = 1f
+        customizeButton.setOnClickListener { if (retryable) retry() else dismissSheet() }
     }
 
     private fun retry() {
+        stripAnimator?.cancel()
+        stripOffset = 0f
         flow.request = ShareProbe.request(intent)
         flow.preview = null
         flow.started = SystemClock.elapsedRealtime()
@@ -466,13 +606,21 @@ class ShareActivity : Activity() {
         lateDrawn = false
         waitForThumbnailUntil = 0L
         previewDrawn = false
+        stripFrame.animate().cancel()
         stripFrame.visibility = View.GONE
-        action.stashLabel("Stash", null, false)
+        action.animate().cancel()
+        lateActions.animate().cancel()
+        action.visibility = View.VISIBLE
+        action.translationY = 0f
+        action.setLabel("Stash", null, false)
+        lateActions.visibility = View.INVISIBLE
+        lateActions.alpha = 0f
+        customizeButton.animate().cancel()
         customizeButton.text = "Customize ›"
         customizeButton.visibility = View.GONE
         customizeButton.setOnClickListener { showDetail(Page.CUSTOMIZE) }
-        pane.removeView(card)
-        card = StashCard(this).also { pane.addView(it, 1, LinearLayout.LayoutParams(-1, -2)) }
+        card.reset()
+        applyVisualState()
         render()
         scheduleSlowState()
         startProbe(flow)
@@ -482,10 +630,6 @@ class ShareActivity : Activity() {
         if (data.kind != ShareKind.LINKS) return data.title
         val titles = data.items.take(2).joinToString(", ") { it.title }
         return if (data.items.size <= 2) titles else "$titles and ${data.items.size - 2} more"
-    }
-
-    private fun setStripHeight(height: Int) {
-        stripFrame.layoutParams = stripFrame.layoutParams.apply { this.height = height }
     }
 
     private fun source(data: ShareSnapshot): String = when (data.kind) {
@@ -506,7 +650,7 @@ class ShareActivity : Activity() {
 
     private fun cardNumber(data: ShareSnapshot) = if (selected == data.selected) "${data.items.size}" else "${selected.size}/${data.items.size}"
 
-    private fun updateAction(button: TextView, data: ShareSnapshot, enabled: Boolean) {
+    private fun updateAction(button: StashActionButton, data: ShareSnapshot, enabled: Boolean) {
         val size = stashSize(data.bytes(settings, selected))
         val n = selected.size
         val label = when {
@@ -517,7 +661,7 @@ class ShareActivity : Activity() {
             data.kind == ShareKind.LIVE -> "Stash live"
             else -> "Stash"
         }
-        button.stashLabel(label, size.takeUnless { flow.busy }, enabled && n > 0, live = data.kind == ShareKind.LIVE && !flow.busy)
+        button.setLabel(label, size.takeUnless { flow.busy }, enabled && n > 0, live = data.kind == ShareKind.LIVE && !flow.busy)
     }
 
     private fun stripSettings(data: ShareSnapshot): List<StashSetting> = when (data.kind) {
@@ -622,11 +766,16 @@ class ShareActivity : Activity() {
         render()
     }
 
-    private fun showDetail(page: Page, animate: Boolean = true) {
-        val data = snapshot ?: return
-        if (flow.busy || flow.receipt != null || detail != null) return
-        menus.dismiss()
-        flow.page = page
+    private fun canExpandToCustomize() = snapshot != null && !flow.busy && flow.receipt == null
+
+    private fun prepareDetail(page: Page): StashDetail {
+        val data = checkNotNull(snapshot)
+        detail?.let { existing ->
+            if (existing.parent === sheetShell) sheetShell.removeView(existing)
+            detail = null
+            chooser = null
+            customize = null
+        }
         val full = StashDetail(this, when {
             page == Page.CUSTOMIZE -> "Customize"
             data.kind == ShareKind.PLAYLIST -> "Choose videos"
@@ -634,7 +783,7 @@ class ShareActivity : Activity() {
             else -> "Choose links"
         }, back = ::back) { requestAction(Action.STASH) }.apply {
             setPadding(0, 0, 0, bottomInset)
-            background = sheetBackground()
+            alpha = 0f
         }
         detail = full
         if (page == Page.CUSTOMIZE) {
@@ -651,31 +800,135 @@ class ShareActivity : Activity() {
                 }
             }.also { full.body.addView(it, LinearLayout.LayoutParams(-1, -1)) }
         }
-        host.addView(full, FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM))
-        sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        if (animate && !reduceMotion) {
-            animateDetail(full, sheet.height, host.height - host.paddingTop) { sheet.visibility = View.INVISIBLE }
-        } else {
-            sheet.visibility = View.INVISIBLE
-            if (animate) fadeIn(full)
-        }
+        sheetShell.addView(full, FrameLayout.LayoutParams(-1, -1))
+        applyVisualState()
+        return full
+    }
+
+    private fun ensureCustomizePrepared() {
+        if (detail != null || !canExpandToCustomize()) return
+        prepareDetail(Page.CUSTOMIZE)
         render()
     }
 
-    private fun animateDetail(full: View, from: Int, to: Int, end: () -> Unit) {
-        expansion?.cancel()
-        full.layoutParams = full.layoutParams.apply { height = from }
-        expansion = ValueAnimator.ofInt(from, to).apply {
-            duration = 300
+    private fun showDetail(page: Page, animate: Boolean = true) {
+        if (snapshot == null || flow.busy || flow.receipt != null || dismissing) return
+        if (detail != null && flow.page == page && expandProgress > 0.5f) return
+        menus.dismiss()
+        expandAnimator?.cancel()
+        val full = if (detail != null && flow.page == page) detail!! else prepareDetail(page)
+        flow.page = page
+        sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        render()
+        if (!animate) {
+            expandProgress = 1f
+            applyVisualState()
+            return
+        }
+        if (reduceMotion) {
+            expandProgress = 1f
+            applyVisualState(syncAlpha = false)
+            sheet.animate().cancel()
+            full.animate().cancel()
+            sheet.alpha = 0f
+            full.alpha = 0f
+            full.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+        } else if (sheetShell.height > 0) {
+            animateExpandTo(1f, 300L)
+        } else {
+            sheetShell.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                    if (sheetShell.height == 0) return
+                    sheetShell.removeOnLayoutChangeListener(this)
+                    animateExpandTo(1f, 300L)
+                }
+            })
+        }
+    }
+
+    private fun closeDetail(animate: Boolean = true) {
+        val full = detail ?: return
+        menus.dismiss()
+        expandAnimator?.cancel()
+        flow.page = Page.SHEET
+        sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        if (!animate) {
+            expandProgress = 0f
+            removeDetailView()
+            applyVisualState()
+            return
+        }
+        if (reduceMotion) {
+            expandProgress = 0f
+            applyVisualState(syncAlpha = false)
+            sheet.animate().cancel()
+            full.animate().cancel()
+            sheet.alpha = 0f
+            sheet.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+            full.animate().alpha(0f).setDuration(200).setInterpolator(LinearInterpolator())
+                .withEndAction { removeDetailIfSettled() }.start()
+        } else {
+            animateExpandTo(0f, 300L) { removeDetailIfSettled() }
+        }
+    }
+
+    private fun settleToExpanded() {
+        val data = snapshot ?: return
+        if (detail == null) {
+            prepareDetail(Page.CUSTOMIZE)
+            flow.page = Page.CUSTOMIZE
+            render()
+        } else if (flow.page == Page.SHEET) {
+            flow.page = if (chooser != null) Page.CHOOSER else Page.CUSTOMIZE
+            render()
+        }
+        sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS) card.updateNumber(cardNumber(data))
+        val remaining = (1f - expandProgress).coerceIn(0.25f, 1f)
+        animateExpandTo(1f, (280L * remaining).roundToLong().coerceIn(140L, 280L))
+    }
+
+    private fun springToCompact() {
+        expandAnimator?.cancel()
+        dismissAnimator?.cancel()
+        val hasExpand = expandProgress > 0f
+        val hasDismiss = dismissOffset > 0f
+        if (!hasExpand && !hasDismiss) {
+            scrim.alpha = 1f
+            removeDetailIfSettled()
+            return
+        }
+        if (reduceMotion) {
+            expandProgress = 0f
+            dismissOffset = 0f
+            scrim.alpha = 1f
+            removeDetailIfSettled()
+            applyVisualState()
+            return
+        }
+        val startExpand = expandProgress
+        val startDismiss = dismissOffset
+        val startScrim = scrim.alpha
+        expandAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260
             interpolator = stashEase
-            addUpdateListener { anim -> full.layoutParams = full.layoutParams.apply { height = anim.animatedValue as Int } }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                expandProgress = startExpand * (1f - t)
+                dismissOffset = startDismiss * (1f - t)
+                scrim.alpha = startScrim + (1f - startScrim) * t
+                applyVisualState()
+            }
+            addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
-                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
-                override fun onAnimationEnd(animation: android.animation.Animator) {
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
                     if (!cancelled) {
-                        full.layoutParams = full.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
-                        end()
+                        expandProgress = 0f
+                        dismissOffset = 0f
+                        scrim.alpha = 1f
+                        removeDetailIfSettled()
+                        applyVisualState()
                     }
                 }
             })
@@ -683,19 +936,120 @@ class ShareActivity : Activity() {
         }
     }
 
-    private fun closeDetail(animate: Boolean = true) {
-        val full = detail ?: return
-        menus.dismiss()
-        flow.page = Page.SHEET
+    private fun animateExpandTo(target: Float, durationMs: Long, onEnd: (() -> Unit)? = null) {
+        expandAnimator?.cancel()
+        val start = expandProgress
+        if (start == target) {
+            applyVisualState()
+            onEnd?.invoke()
+            return
+        }
+        expandAnimator = ValueAnimator.ofFloat(start, target).apply {
+            duration = durationMs
+            interpolator = stashEase
+            addUpdateListener { anim ->
+                expandProgress = anim.animatedValue as Float
+                applyVisualState()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled) {
+                        expandProgress = target
+                        applyVisualState()
+                        onEnd?.invoke()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun removeDetailIfSettled() {
+        if (expandProgress == 0f && dragMode == DragMode.IDLE && flow.page == Page.SHEET) {
+            removeDetailView()
+        }
+    }
+
+    private fun removeDetailView() {
+        detail?.let { if (it.parent === sheetShell) sheetShell.removeView(it) }
         detail = null
         chooser = null
         customize = null
-        sheet.visibility = View.VISIBLE
-        sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        if (animate && !reduceMotion) animateDetail(full, full.height, sheet.height) { host.removeView(full) } else {
-            expansion?.cancel()
-            host.removeView(full)
-            if (animate) fadeIn(sheet)
+    }
+
+    private fun compactHeight(): Float {
+        val h = (sheet.height - stripOffset).coerceAtLeast(0f)
+        val full = sheetShell.height.toFloat()
+        return if (full > 0f) min(h, full) else h
+    }
+
+    private fun visibleSheetHeight(): Float {
+        val full = sheetShell.height.toFloat()
+        val compact = compactHeight()
+        return if (full > 0f) compact + (full - compact) * expandProgress else compact
+    }
+
+    private fun currentSheetTop(): Float {
+        val full = sheetShell.height.toFloat()
+        if (full <= 0f) return 0f
+        return (full - visibleSheetHeight()).coerceIn(0f, full)
+    }
+
+    private fun applyVisualState(syncAlpha: Boolean = true) {
+        if (!::sheetShell.isInitialized) return
+        grab.translationY = stripOffset
+        card.translationY = stripOffset
+        val top = currentSheetTop()
+        sheetShell.translationY = dismissOffset
+        sheetShell.invalidateOutline()
+        if (syncAlpha) {
+            sheet.alpha = (1f - expandProgress * 2.2f).coerceIn(0f, 1f)
+            sheet.translationY = -expandProgress * dp(24)
+        }
+        detail?.let { expanded ->
+            if (syncAlpha) expanded.alpha = ((expandProgress - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            expanded.translationY = top
+            expanded.bottomBar.translationY = -top
+        }
+    }
+
+    private fun dismissSheet() {
+        if (dismissing || isDestroyed || isFinishing) return
+        dismissing = true
+        ui.removeCallbacksAndMessages(null)
+        menus.dismiss(immediate = true)
+        entryAnimator?.cancel()
+        expandAnimator?.cancel()
+        dismissAnimator?.cancel()
+        stripAnimator?.cancel()
+        scrim.animate().cancel()
+        sheetShell.animate().cancel()
+        if (reduceMotion) {
+            scrim.animate().alpha(0f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+            sheetShell.animate().alpha(0f).setDuration(200).setInterpolator(LinearInterpolator())
+                .withEndAction { finish() }.start()
+            return
+        }
+        val travel = visibleSheetHeight().coerceAtLeast(dp(240).toFloat())
+        val startOffset = dismissOffset
+        val remaining = ((travel - startOffset) / travel).coerceIn(0.25f, 1f)
+        val dur = (260L * remaining).roundToLong().coerceIn(140L, 260L)
+        scrim.animate().alpha(0f).setDuration(dur).setInterpolator(LinearInterpolator()).start()
+        dismissAnimator = ValueAnimator.ofFloat(startOffset, travel).apply {
+            duration = dur
+            interpolator = stashEase
+            addUpdateListener { anim ->
+                dismissOffset = anim.animatedValue as Float
+                applyVisualState(syncAlpha = false)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    finish()
+                }
+            })
+            start()
         }
     }
 
@@ -851,7 +1205,7 @@ class ShareActivity : Activity() {
         if (data != null && !previewDrawn) reveal(data)
         closeDetail(animate = false)
         val attachments = flow.request.hasAttachments
-        action.stashLabel(if (attachments && receipt.failed == 0) "Stashed" else if (attachments) "Stash" else "Stashing…", null, false)
+        action.setLabel(if (attachments && receipt.failed == 0) "Stashed" else if (attachments) "Stash" else "Stashing…", null, false)
         footer.text = when {
             !attachments -> "Added to queue"
             receipt.failed == 0 -> "Saved to ${Store.shareFolderName(this)}"
@@ -865,7 +1219,7 @@ class ShareActivity : Activity() {
         customizeButton.setOnClickListener { viewQueue() }
         val accessibility = getSystemService(AccessibilityManager::class.java)
         val timeout = accessibility.getRecommendedTimeoutMillis(4200, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
-        ui.postDelayed({ if (!handoff) finish() }, timeout.toLong())
+        ui.postDelayed({ if (!handoff) dismissSheet() }, timeout.toLong())
     }
 
     private fun viewQueue() {
@@ -885,15 +1239,23 @@ class ShareActivity : Activity() {
         }
     }
 
-    private fun fadeIn(view: View) {
-        view.startAnimation(AlphaAnimation(0f, 1f).apply { duration = 200 })
-    }
-
     private fun back() {
         when {
+            menus.isShowing -> menus.dismiss()
             flow.busy -> Unit
             detail != null -> closeDetail()
-            else -> finish()
+            else -> dismissSheet()
+        }
+    }
+
+    override fun finish() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
+        super.finish()
+        if (Build.VERSION.SDK_INT < 34) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
         }
     }
 
@@ -942,9 +1304,200 @@ class ShareActivity : Activity() {
     override fun onDestroy() {
         flow.update = null
         ui.removeCallbacksAndMessages(null)
-        menus.dismiss()
-        expansion?.cancel()
+        menus.dismiss(immediate = true)
+        entryAnimator?.cancel()
+        expandAnimator?.cancel()
+        dismissAnimator?.cancel()
+        stripAnimator?.cancel()
         super.onDestroy()
+    }
+
+    private inner class SheetShell(ctx: Context) : FrameLayout(ctx) {
+        private var activePointerId = MotionEvent.INVALID_POINTER_ID
+        private var downX = 0f
+        private var downY = 0f
+        private var dragAnchorRawY = 0f
+        private var dragStartExpand = 0f
+        private var dragStartDismiss = 0f
+        private var touchInGrab = false
+        private var tracker: VelocityTracker? = null
+
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (dismissing) return true
+            if (dragMode == DragMode.IDLE && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                val top = currentSheetTop() + translationY
+                if (ev.y < top) return false
+            }
+            return super.dispatchTouchEvent(ev)
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (dismissing || menus.isShowing || flow.busy) return false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragMode = DragMode.IDLE
+                    activePointerId = ev.getPointerId(0)
+                    downX = ev.rawX
+                    downY = ev.rawY
+                    touchInGrab = detail == null && isInDragHandle(ev)
+                    recycleTracker()
+                    tracker = VelocityTracker.obtain().apply { addMovement(ev) }
+                    return false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (activePointerId == MotionEvent.INVALID_POINTER_ID) return false
+                    tracker?.addMovement(ev)
+                    val dx = ev.rawX - downX
+                    val dy = ev.rawY - downY
+                    if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                        if (detail == null || expandProgress < 0.5f) {
+                            val canDragDown = dy > 0f && (touchInGrab || !sheet.canScrollVertically(-1))
+                            val canDragUp = dy < 0f && (touchInGrab || !sheet.canScrollVertically(1))
+                            if (canDragDown || canDragUp) {
+                                beginDrag(DragMode.FROM_COMPACT, ev)
+                                if (canDragUp) ensureCustomizePrepared()
+                                return true
+                            }
+                        } else if (dy > 0f && (isInDetailHeader(ev) || !canDetailScrollUp())) {
+                            beginDrag(DragMode.FROM_DETAIL, ev)
+                            return true
+                        }
+                    }
+                    return false
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    recycleTracker()
+                    return false
+                }
+            }
+            return false
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (dismissing) return true
+            if (dragMode == DragMode.IDLE) {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    activePointerId = ev.getPointerId(0)
+                    downX = ev.rawX
+                    downY = ev.rawY
+                    recycleTracker()
+                    tracker = VelocityTracker.obtain().apply { addMovement(ev) }
+                    return true
+                }
+                return super.onTouchEvent(ev)
+            }
+            tracker?.addMovement(ev)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_POINTER_UP -> {
+                    val liftedIndex = ev.actionIndex
+                    if (ev.getPointerId(liftedIndex) == activePointerId) {
+                        val nextIndex = if (liftedIndex == 0) 1 else 0
+                        if (nextIndex < ev.pointerCount) {
+                            activePointerId = ev.getPointerId(nextIndex)
+                            dragStartExpand = expandProgress
+                            dragStartDismiss = dismissOffset
+                            dragAnchorRawY = ev.rawY
+                        }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = ev.rawY - dragAnchorRawY
+                    val compact = compactHeight().coerceAtLeast(1f)
+                    val full = height.toFloat().coerceAtLeast(compact)
+                    val expandRange = (full - compact).coerceAtLeast(1f)
+                    if (dragMode == DragMode.FROM_COMPACT) {
+                        val startDelta = dragStartExpand * expandRange - dragStartDismiss
+                        val targetDelta = startDelta - dy
+                        if (targetDelta >= 0f) {
+                            dismissOffset = 0f
+                            scrim.alpha = 1f
+                            if (canExpandToCustomize()) {
+                                ensureCustomizePrepared()
+                                expandProgress = (targetDelta / expandRange).coerceIn(0f, 1f)
+                            } else {
+                                expandProgress = 0f
+                                dismissOffset = 0f
+                            }
+                        } else {
+                            expandProgress = 0f
+                            dismissOffset = -targetDelta
+                            scrim.alpha = (1f - dismissOffset / compact).coerceIn(0f, 1f)
+                        }
+                    } else {
+                        expandProgress = (dragStartExpand - dy / expandRange).coerceIn(0f, 1f)
+                        dismissOffset = 0f
+                        scrim.alpha = 1f
+                    }
+                    applyVisualState()
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    tracker?.computeCurrentVelocity(1000)
+                    val vy = tracker?.yVelocity ?: 0f
+                    recycleTracker()
+                    val mode = dragMode
+                    dragMode = DragMode.IDLE
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        if (mode == DragMode.FROM_DETAIL) settleToExpanded() else springToCompact()
+                        return true
+                    }
+                    if (mode == DragMode.FROM_COMPACT) {
+                        val compact = compactHeight().coerceAtLeast(1f)
+                        when {
+                            dismissOffset > compact * 0.30f || (dismissOffset > 0f && vy > flingVelocity) -> dismissSheet()
+                            expandProgress > 0.30f || (expandProgress > 0f && vy < -flingVelocity) -> settleToExpanded()
+                            else -> springToCompact()
+                        }
+                    } else {
+                        if (expandProgress < 0.70f || vy > flingVelocity) collapseDetailAfterDrag()
+                        else settleToExpanded()
+                    }
+                    return true
+                }
+            }
+            return true
+        }
+
+        private fun beginDrag(mode: DragMode, ev: MotionEvent) {
+            entryAnimator?.cancel()
+            expandAnimator?.cancel()
+            dismissAnimator?.cancel()
+            dragMode = mode
+            dragStartExpand = expandProgress
+            dragStartDismiss = dismissOffset
+            dragAnchorRawY = ev.rawY
+        }
+
+        private fun isInDragHandle(ev: MotionEvent): Boolean {
+            val top = currentSheetTop()
+            return ev.y >= top && ev.y <= top + dp(40)
+        }
+
+        private fun isInDetailHeader(ev: MotionEvent): Boolean {
+            val expanded = detail ?: return false
+            return ev.y <= expanded.translationY + expanded.header.bottom
+        }
+
+        private fun canDetailScrollUp(): Boolean = when (flow.page) {
+            Page.CUSTOMIZE -> customize?.canScrollVertically(-1) == true
+            Page.CHOOSER -> chooser?.list?.canScrollVertically(-1) == true
+            else -> false
+        }
+
+        private fun recycleTracker() {
+            tracker?.recycle()
+            tracker = null
+        }
+    }
+
+    private fun collapseDetailAfterDrag() {
+        flow.page = Page.SHEET
+        sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        val remaining = expandProgress.coerceIn(0.25f, 1f)
+        animateExpandTo(0f, (280L * remaining).roundToLong().coerceIn(140L, 280L)) { removeDetailIfSettled() }
     }
 
     private companion object {

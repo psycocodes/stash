@@ -49,31 +49,36 @@ internal class StashDetail(ctx: Context, title: String, back: () -> Unit, stash:
         ellipsize = TextUtils.TruncateAt.END
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
+    val header = LinearLayout(ctx).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(18), ctx.dp(8))
+        addView(FrameLayout(ctx).apply {
+            contentDescription = "Back"
+            isFocusable = true
+            background = Ui.ripple(ctx, null, 22)
+            setOnClickListener { back() }
+            addView(StashGlyph(ctx, StashGlyph.Kind.BACK, R.color.text), FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.CENTER))
+        }, LayoutParams(ctx.dp(44), ctx.dp(44)))
+        addView(stashText(ctx, title, 18, weight = 600).apply { isAccessibilityHeading = true }, LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(4) })
+        addView(count, LayoutParams(-2, -2))
+    }
     val body = LinearLayout(ctx).apply { orientation = VERTICAL }
-
-    init {
+    val bottomBar = LinearLayout(ctx).apply {
         orientation = VERTICAL
-        isClickable = true
-        addView(LinearLayout(ctx).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(18), ctx.dp(8))
-            addView(FrameLayout(ctx).apply {
-                contentDescription = "Back"
-                isFocusable = true
-                background = Ui.ripple(ctx, null, 22)
-                setOnClickListener { back() }
-                addView(StashGlyph(ctx, StashGlyph.Kind.BACK, R.color.text), FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.CENTER))
-            }, LayoutParams(ctx.dp(44), ctx.dp(44)))
-            addView(stashText(ctx, title, 18, weight = 600).apply { isAccessibilityHeading = true }, LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(4) })
-            addView(count, LayoutParams(-2, -2))
-        }, LayoutParams(-1, -2))
-        addView(body, LayoutParams(-1, 0, 1f))
+        setBackgroundColor(ctx.getColor(R.color.bg))
         addView(status, LayoutParams(-1, -2).apply { setMargins(ctx.dp(16), ctx.dp(6), ctx.dp(16), 0) })
         addView(action, LayoutParams(-1, -2).apply {
             setMargins(ctx.dp(16), ctx.dp(10), ctx.dp(16), ctx.dp(16))
         })
     }
 
+    init {
+        orientation = VERTICAL
+        isClickable = true
+        addView(header, LayoutParams(-1, -2))
+        addView(body, LayoutParams(-1, 0, 1f))
+        addView(bottomBar, LayoutParams(-1, -2))
+    }
 }
 
 internal class StashCustomize(ctx: Context, private val menus: StashMenus) : ScrollView(ctx) {
@@ -234,19 +239,20 @@ internal class StashChooser(
         }
     }
 
+    val list = ListView(ctx).apply {
+        divider = null
+        dividerHeight = 0
+        setSelector(android.R.color.transparent)
+        setPadding(ctx.dp(8), 0, ctx.dp(8), 0)
+        isVerticalScrollBarEnabled = false
+        adapter = rows
+        setOnItemClickListener { _, _, index, _ ->
+            choose(if (index in selected) selected - index else selected + index)
+        }
+    }
+
     init {
         orientation = VERTICAL
-        val list = ListView(ctx).apply {
-            divider = null
-            dividerHeight = 0
-            setSelector(android.R.color.transparent)
-            setPadding(ctx.dp(8), 0, ctx.dp(8), 0)
-            isVerticalScrollBarEnabled = false
-            adapter = rows
-            setOnItemClickListener { _, _, index, _ ->
-                choose(if (index in selected) selected - index else selected + index)
-            }
-        }
         val quick = LinearLayout(ctx).apply {
             setPadding(ctx.dp(16), 0, ctx.dp(16), ctx.dp(10))
             listOf("All" to available, "None" to emptyList(), "First 10" to available.take(10), "Last 10" to available.takeLast(10)).forEachIndexed { index, (label, selection) ->
@@ -309,8 +315,9 @@ internal class StashChooser(
             meta.text = detail
             meta.visibility = if (detail.isEmpty()) GONE else VISIBLE
             contentDescription = listOfNotNull(name.text, detail.takeIf { it.isNotEmpty() }).joinToString(", ")
-            cover.visibility = if (item.thumbnail != null || (!item.available && hasThumbnails)) VISIBLE else GONE
+            cover.visibility = if (hasThumbnails) VISIBLE else GONE
             cover.alpha = if (checked || !item.available) 1f else .45f
+            cover.background = Ui.rounded(context, if (item.available) 0xFF26262A.toInt() else 0xFF1A1A1D.toInt(), 7)
             if (imageUrl == item.thumbnail) return
             imageUrl = item.thumbnail
             cover.setImageDrawable(null)

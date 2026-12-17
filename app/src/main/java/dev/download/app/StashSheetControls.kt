@@ -1,12 +1,11 @@
 package dev.download.app
 
 import android.animation.ValueAnimator
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.drawable.ColorDrawable
-import android.content.Context
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
@@ -15,12 +14,15 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.max
@@ -53,12 +55,116 @@ internal fun stashLabel(ctx: Context, label: String) = stashText(ctx, label, 11,
     maxLines = 1
 }
 
-internal fun stashAction(ctx: Context, label: String, click: () -> Unit) = Ui.primary(ctx, label).apply {
-    typeface = Ui.font(ctx, 600)
-    includeFontPadding = false
-    minHeight = ctx.dp(54)
-    setOnClickListener { click() }
+internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLayout(ctx) {
+    private val current = labelView(ctx)
+    private val outgoing = labelView(ctx).apply {
+        visibility = INVISIBLE
+        alpha = 0f
+    }
+    private var lastKey: Triple<String, Boolean, Boolean>? = null
+    private var lastAlpha: Float? = null
+    private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
+
+    init {
+        background = Ui.ripple(ctx, Ui.rounded(ctx, Ui.color(ctx, R.color.accent), 27), 27)
+        minimumHeight = ctx.dp(54)
+        isClickable = true
+        isFocusable = true
+        addView(outgoing, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        addView(current, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        setOnClickListener { click() }
+    }
+
+    private fun labelView(ctx: Context) = TextView(ctx).apply {
+        textSize = 16f
+        typeface = Ui.font(ctx, 600)
+        setTextColor(Ui.color(ctx, R.color.on_accent))
+        includeFontPadding = false
+        gravity = Gravity.CENTER
+        setPadding(ctx.dp(20), 0, ctx.dp(20), 0)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = "android.widget.Button"
+    }
+
+    fun setLabel(label: String, size: String?, enabled: Boolean, live: Boolean = false) {
+        val ctx = context
+        val content = SpannableStringBuilder()
+        if (live) {
+            content.append("  ").setSpan(object : ReplacementSpan() {
+                override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?) = ctx.dp(18)
+                override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+                    val oldColor = paint.color
+                    paint.color = ctx.getColor(R.color.recording)
+                    canvas.drawCircle(x + ctx.dp(5), (top + bottom) / 2f, ctx.dp(5).toFloat(), paint)
+                    paint.color = oldColor
+                }
+            }, 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        content.append(label)
+        if (size != null) {
+            content.append('\u2002')
+            val start = content.length
+            content.append(size)
+            content.setSpan(object : MetricAffectingSpan() {
+                override fun updateDrawState(paint: TextPaint) = updateMeasureState(paint)
+                override fun updateMeasureState(paint: TextPaint) {
+                    paint.typeface = Ui.font(ctx, 500, true)
+                    paint.textSize *= 13f / 16f
+                }
+            }, start, content.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            content.setSpan(ForegroundColorSpan(0x8C0A0A0A.toInt()), start, content.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val desc = listOfNotNull(label, size).joinToString(" ")
+        contentDescription = desc
+        isEnabled = enabled
+
+        val targetAlpha = if (enabled) 1f else .35f
+        if (lastAlpha != targetAlpha) {
+            lastAlpha = targetAlpha
+            animate().cancel()
+            if (isLaidOut) {
+                animate().alpha(targetAlpha).setDuration(if (reducedMotion) 200L else 180L)
+                    .setInterpolator(if (reducedMotion) LinearInterpolator() else stashEase).start()
+            } else {
+                alpha = targetAlpha
+            }
+        }
+
+        val key = Triple(desc, live, size != null)
+        if (lastKey == key) return
+        val hadContent = lastKey != null
+        lastKey = key
+        current.animate().cancel()
+        outgoing.animate().cancel()
+        if (isLaidOut && hadContent) {
+            outgoing.text = current.text
+            outgoing.visibility = VISIBLE
+            outgoing.alpha = 1f
+            outgoing.translationY = 0f
+            current.text = content
+            current.alpha = 0f
+            val shift = if (reducedMotion) 0f else ctx.dp(4).toFloat()
+            current.translationY = shift
+            val dur = if (reducedMotion) 200L else 180L
+            val interp = if (reducedMotion) LinearInterpolator() else stashEase
+            outgoing.animate().alpha(0f).translationY(-shift).setDuration(dur).setInterpolator(interp)
+                .withEndAction { outgoing.visibility = INVISIBLE }.start()
+            current.animate().alpha(1f).translationY(0f).setDuration(dur).setInterpolator(interp).start()
+        } else {
+            current.text = content
+            current.alpha = 1f
+            current.translationY = 0f
+            outgoing.visibility = INVISIBLE
+        }
+    }
 }
+
+internal fun stashAction(ctx: Context, label: String, click: () -> Unit) =
+    StashActionButton(ctx, click).apply { setLabel(label, null, true) }
 
 internal fun stashGhost(ctx: Context, label: String, click: () -> Unit) = stashText(ctx, label, 16, weight = 600).apply {
     gravity = Gravity.CENTER
@@ -66,40 +172,6 @@ internal fun stashGhost(ctx: Context, label: String, click: () -> Unit) = stashT
     minHeight = ctx.dp(54)
     isFocusable = true
     setOnClickListener { click() }
-}
-
-internal fun TextView.stashLabel(label: String, size: String?, enabled: Boolean, live: Boolean = false) {
-    val ctx = context
-    val content = SpannableStringBuilder()
-    if (live) {
-        content.append("  ").setSpan(object : ReplacementSpan() {
-            override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?) = ctx.dp(18)
-            override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
-                val oldColor = paint.color
-                paint.color = ctx.getColor(R.color.recording)
-                canvas.drawCircle(x + ctx.dp(5), (top + bottom) / 2f, ctx.dp(5).toFloat(), paint)
-                paint.color = oldColor
-            }
-        }, 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
-    content.append(label)
-    if (size != null) {
-        content.append('\u2002')
-        val start = content.length
-        content.append(size)
-        content.setSpan(object : MetricAffectingSpan() {
-            override fun updateDrawState(paint: TextPaint) = updateMeasureState(paint)
-            override fun updateMeasureState(paint: TextPaint) {
-                paint.typeface = Ui.font(ctx, 500, true)
-                paint.textSize *= 13f / 16f
-            }
-        }, start, content.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        content.setSpan(ForegroundColorSpan(0x8C0A0A0A.toInt()), start, content.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    }
-    text = content
-    contentDescription = listOfNotNull(label, size).joinToString(" ")
-    isEnabled = enabled
-    alpha = if (enabled) 1f else .35f
 }
 
 internal data class StashChoice(val label: String, val detail: String?, val selected: Boolean, val choose: () -> Unit)
@@ -113,20 +185,64 @@ internal data class StashSetting(
 }
 
 internal class StashMenus(private val root: ViewGroup) {
-    private var popup: PopupWindow? = null
+    private class ActiveMenu(
+        val overlay: FrameLayout,
+        val dim: View,
+        val content: View,
+        val caret: View?,
+        val attachAbove: Boolean,
+        var dismissing: Boolean = false,
+    )
+
+    private var active: ActiveMenu? = null
     private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
 
-    fun dismiss() = popup?.dismiss()
+    val isShowing: Boolean get() = active != null
+
+    fun dismiss(immediate: Boolean = false) {
+        val menu = active ?: return
+        if (immediate) {
+            removeMenu(menu)
+            return
+        }
+        if (menu.dismissing) return
+        menu.dismissing = true
+        menu.dim.animate().cancel()
+        menu.content.animate().cancel()
+        rotateCaret(menu.caret, 0f)
+        if (reducedMotion) {
+            menu.dim.animate().alpha(0f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+            menu.content.animate().alpha(0f).setDuration(200).setInterpolator(LinearInterpolator())
+                .withEndAction { removeMenu(menu) }.start()
+        } else {
+            val shift = (if (menu.attachAbove) root.context.dp(6) else -root.context.dp(6)).toFloat()
+            menu.dim.animate().alpha(0f).setDuration(170).setInterpolator(stashEase).start()
+            menu.content.animate().alpha(0f).scaleX(0.95f).scaleY(0.95f).translationY(shift)
+                .setDuration(170).setInterpolator(stashEase)
+                .withEndAction { removeMenu(menu) }.start()
+        }
+    }
+
+    private fun removeMenu(menu: ActiveMenu) {
+        menu.dim.animate().cancel()
+        menu.content.animate().cancel()
+        if (menu.overlay.parent === root) root.removeView(menu.overlay)
+        if (active === menu) active = null
+    }
 
     fun show(anchor: View, setting: StashSetting, caret: View? = null) {
-        dismiss()
+        dismiss(immediate = true)
         val ctx = root.context
         val items = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ctx.dp(6), ctx.dp(6), ctx.dp(6), ctx.dp(6))
             addView(stashLabel(ctx, setting.label).apply { setPadding(ctx.dp(12), ctx.dp(8), ctx.dp(12), ctx.dp(6)) })
         }
-        val dim = View(ctx).apply { setBackgroundColor(0x66000000) }
+        val dim = View(ctx).apply {
+            setBackgroundColor(0x66000000)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnClickListener { dismiss() }
+        }
         setting.choices.forEach { choice ->
             val row = object : LinearLayout(ctx) {
                 override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -156,40 +272,70 @@ internal class StashMenus(private val root: ViewGroup) {
         val bounds = Rect()
         root.getWindowVisibleDisplayFrame(bounds)
         if (bounds.isEmpty) return
-        val position = IntArray(2)
-        anchor.getLocationOnScreen(position)
+        val rootPos = IntArray(2)
+        val anchorPos = IntArray(2)
+        root.getLocationOnScreen(rootPos)
+        anchor.getLocationOnScreen(anchorPos)
         val margin = ctx.dp(12)
         val gap = ctx.dp(6)
         val width = min(ctx.dp(236), bounds.width() - 2 * margin).coerceAtLeast(1)
-        val above = position[1] - bounds.top - gap
-        val below = bounds.bottom - position[1] - anchor.height - gap
+        val above = anchorPos[1] - bounds.top - gap
+        val below = bounds.bottom - anchorPos[1] - anchor.height - gap
         val menuContent = ScrollView(ctx).apply {
             isVerticalScrollBarEnabled = false
             clipToOutline = true
+            elevation = ctx.dp(24).toFloat()
             background = Ui.rounded(ctx, ctx.getColor(R.color.menu), 18, ctx.getColor(R.color.outline))
+            isClickable = true
             addView(items)
         }
         items.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         val attachAbove = items.measuredHeight <= above || above >= below
         val height = min(items.measuredHeight, if (attachAbove) above else below).coerceAtLeast(1)
-        val left = position[0].coerceIn(bounds.left + margin, max(bounds.left + margin, bounds.right - width - margin))
-        val top = if (attachAbove) position[1] - height - gap else position[1] + anchor.height + gap
-        popup = PopupWindow(menuContent, width, height, true).apply {
-            isOutsideTouchable = true
-            elevation = ctx.dp(24).toFloat()
-            setBackgroundDrawable(ColorDrawable(0))
-            setIsLaidOutInScreen(true)
-            animationStyle = 0
-            inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
-            setOnDismissListener {
-                root.removeView(dim)
-                rotateCaret(caret, 0f)
-                popup = null
+        val minLeft = bounds.left - rootPos[0] + margin
+        val maxLeft = max(minLeft, bounds.right - rootPos[0] - width - margin)
+        val left = (anchorPos[0] - rootPos[0]).coerceIn(minLeft, maxLeft)
+        val anchorTop = anchorPos[1] - rootPos[1]
+        val top = if (attachAbove) anchorTop - height - gap else anchorTop + anchor.height + gap
+        val overlay = FrameLayout(ctx).apply {
+            isClickable = true
+            isFocusableInTouchMode = true
+            setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    dismiss()
+                    true
+                } else false
             }
+            addView(dim, FrameLayout.LayoutParams(-1, -1))
+            addView(menuContent, FrameLayout.LayoutParams(width, height).apply {
+                leftMargin = left
+                topMargin = top
+            })
         }
-        root.addView(dim, ViewGroup.LayoutParams(-1, -1))
+        val menu = ActiveMenu(overlay, dim, menuContent, caret, attachAbove)
+        active = menu
+        root.addView(overlay, ViewGroup.LayoutParams(-1, -1))
+        overlay.requestFocus()
         rotateCaret(caret, 180f)
-        popup?.showAtLocation(root, Gravity.TOP or Gravity.LEFT, left, top)
+        if (reducedMotion) {
+            dim.alpha = 0f
+            dim.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+            menuContent.alpha = 0f
+            menuContent.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+        } else {
+            dim.alpha = 0f
+            dim.animate().alpha(1f).setDuration(220).setInterpolator(stashEase).start()
+            val anchorCenterX = (anchorPos[0] - rootPos[0]) + anchor.width / 2f
+            menuContent.pivotX = (anchorCenterX - left).coerceIn(0f, width.toFloat())
+            menuContent.pivotY = if (attachAbove) height.toFloat() else 0f
+            menuContent.alpha = 0f
+            menuContent.scaleX = 0.94f
+            menuContent.scaleY = 0.94f
+            menuContent.translationY = (if (attachAbove) ctx.dp(8) else -ctx.dp(8)).toFloat()
+            menuContent.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                .setDuration(220).setInterpolator(stashEase).start()
+        }
+        menuContent.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
     }
 
     private fun rotateCaret(caret: View?, rotation: Float) {

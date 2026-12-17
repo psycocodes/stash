@@ -279,7 +279,17 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         main.removeCallbacks(tick)
-        menus.dismiss()
+        menus.dismiss(immediate = true)
+    }
+
+    @Deprecated("Platform Back API on Android 12 and below")
+    override fun onBackPressed() {
+        if (menus.isShowing) {
+            menus.dismiss()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     private fun updateHint() {
