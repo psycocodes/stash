@@ -218,4 +218,36 @@ class ShareSnapshotTest {
         assertEquals(2, segs.count { it.color == 0xFFF2766B.toInt() })
         assertEquals(26, segs.count { it.color == 0xFF3A3A3C.toInt() })
     }
+
+    @Test fun customAggregateLabelsAndOverrides() {
+        val def = ShareSettings(mode = "video", maxHeight = 1080, compat = false, subtitles = false)
+        val same = ShareSettings(mode = "video", maxHeight = 1080, compat = false, subtitles = false)
+        val audio = ShareSettings(mode = "audio", maxHeight = null, compat = false, subtitles = false)
+        val hd = ShareSettings(mode = "video", maxHeight = 720, compat = false, subtitles = false)
+        val sub = ShareSettings(mode = "video", maxHeight = 1080, compat = false, subtitles = true)
+
+        assertEquals("Video", computeAggregateFormatLabel(listOf(def, same)))
+        assertEquals("Custom", computeAggregateFormatLabel(listOf(def, audio)))
+        assertEquals("1080p", computeAggregateQualityLabel(listOf(def, same)))
+        assertEquals("Custom", computeAggregateQualityLabel(listOf(def, hd)))
+        assertEquals("1080p", computeAggregateQualityLabel(listOf(def, audio)))
+        assertEquals("Off", computeAggregateSubtitlesLabel(listOf(def, same), supported = true))
+        assertEquals("Custom", computeAggregateSubtitlesLabel(listOf(def, sub), supported = true))
+
+        val overrides = mapOf(1 to hd, 2 to audio)
+        assertTrue(isItemCustomized(1, def, overrides))
+        assertFalse(isItemCustomized(0, def, overrides))
+
+        val (newDefault, updatedOverrides) = updateAllOverrides(def, overrides) { it.copy(subtitles = true) }
+        assertTrue(newDefault.subtitles)
+        assertEquals(720, updatedOverrides[1]?.maxHeight)
+        assertEquals("audio", updatedOverrides[2]?.mode)
+    }
+
+    @Test fun differentSitesAndMixedMediaDetection() {
+        assertTrue(hasDifferentHostNames(listOf("x.com", "instagram.com")))
+        assertFalse(hasDifferentHostNames(listOf("x.com", "x.com", null, "")))
+        assertTrue(hasMixedMediaKinds(listOf(ShareMediaKind.VIDEO, ShareMediaKind.PHOTO)))
+        assertFalse(hasMixedMediaKinds(listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO)))
+    }
 }

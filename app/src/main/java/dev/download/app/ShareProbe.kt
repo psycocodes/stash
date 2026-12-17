@@ -424,13 +424,20 @@ object ShareProbe {
         val wantsCover = single?.embedThumbnail == true
         val canEmbed = single != null && snapshot.canEmbedThumbnail(single)
         if (!automatic && wantsCover && !canEmbed) throw CoreError("Choose MP4 or M4A to embed this thumbnail")
+        val playlistSubfolder = if (snapshot.kind == ShareKind.PLAYLIST && settings.playlistFolder) {
+            Core.ensure(ctx)
+            Core.safeName(snapshot.title).takeIf { it.isNotBlank() }
+        } else null
         val destination = namedOutput(ctx, output, chosen, settings).copy(
             coverUrl = snapshot.thumbnail.takeIf { wantsCover && canEmbed },
+            subfolder = playlistSubfolder,
         )
+        val multiSites = snapshot.hasDifferentSites()
         val urls = chosenIndexes.zip(chosen).map { (idx, row) ->
             val url = row.url ?: throw CoreError("An item has no download link")
             val itemSettings = perItemSettings[idx] ?: settings
-            val opts = row.options(itemSettings, automatic).engineOptions(
+            val allowClosest = multiSites && idx !in perItemSettings
+            val opts = row.options(itemSettings, automatic, allowClosest).engineOptions(
                 if (row.kind == ShareKind.PLAYLIST) true else if (snapshot.kind == ShareKind.PLAYLIST) false
                 else row.data.optJSONObject("options")?.let { if (it.isNull("playlist")) null else it.getBoolean("playlist") },
             )

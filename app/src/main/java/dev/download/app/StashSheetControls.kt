@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -638,6 +639,106 @@ internal class StashFlyPillView(
     }
 }
 
+/** P1/M2 morph proxy: shrinks the big card into the small Customize preview row/chip. */
+internal class StashMorphProxyView(ctx: Context) : View(ctx) {
+    private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ctx.getColor(R.color.surface) }
+    private val picBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF26262A.toInt() }
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ctx.getColor(R.color.text)
+        typeface = Ui.font(ctx, 500)
+        textSize = Ui.sp(ctx, 13.5f)
+    }
+    private val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ctx.getColor(R.color.muted)
+        typeface = Ui.font(ctx, 400)
+        textSize = Ui.sp(ctx, 12f)
+    }
+    private val cardClip = Path()
+    private val picClip = Path()
+    private val cardRect = android.graphics.RectF()
+    private val picRect = android.graphics.RectF()
+    private val srcRect = android.graphics.Rect()
+    private val dstRect = android.graphics.RectF()
+
+    var startCard = android.graphics.RectF()
+    var endCard = android.graphics.RectF()
+    var startPic = android.graphics.RectF()
+    var endPic = android.graphics.RectF()
+    var startCardRadius = 0f
+    var endCardRadius = 0f
+    var startPicRadius = 0f
+    var endPicRadius = 0f
+    var bitmap: Bitmap? = null
+    var title: String = ""
+    var meta: String = ""
+    var progress: Float = 0f
+        set(value) {
+            field = value.coerceIn(0f, 1f)
+            invalidate()
+        }
+
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+    private fun lerpRect(out: android.graphics.RectF, a: android.graphics.RectF, b: android.graphics.RectF, t: Float) {
+        out.set(lerp(a.left, b.left, t), lerp(a.top, b.top, t), lerp(a.right, b.right, t), lerp(a.bottom, b.bottom, t))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (startCard.isEmpty || endCard.isEmpty) return
+        val t = progress
+        lerpRect(cardRect, startCard, endCard, t)
+        lerpRect(picRect, startPic, endPic, t)
+        val cardR = lerp(startCardRadius, endCardRadius, t)
+        val picR = lerp(startPicRadius, endPicRadius, t)
+
+        canvas.drawRoundRect(cardRect, cardR, cardR, cardPaint)
+        val savedCard = canvas.save()
+        cardClip.rewind()
+        cardClip.addRoundRect(cardRect, cardR, cardR, Path.Direction.CW)
+        canvas.clipPath(cardClip)
+
+        val savedPic = canvas.save()
+        picClip.rewind()
+        picClip.addRoundRect(picRect, picR, picR, Path.Direction.CW)
+        canvas.clipPath(picClip)
+        val bmp = bitmap
+        if (bmp != null) {
+            // Darken slightly at t=0, brighten to full unblurred thumbnail as t -> 1
+            val scale = kotlin.math.max(picRect.width() / bmp.width, picRect.height() / bmp.height)
+            val dw = bmp.width * scale
+            val dh = bmp.height * scale
+            val dx = picRect.centerX() - dw / 2f
+            val dy = picRect.centerY() - dh / 2f
+            srcRect.set(0, 0, bmp.width, bmp.height)
+            dstRect.set(dx, dy, dx + dw, dy + dh)
+            bitmapPaint.alpha = (255 * lerp(0.55f, 1f, t)).roundToInt()
+            canvas.drawBitmap(bmp, srcRect, dstRect, bitmapPaint)
+        } else {
+            canvas.drawRect(picRect, picBgPaint)
+        }
+        canvas.restoreToCount(savedPic)
+
+        val textFrac = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        if (textFrac > 0f && cardRect.right > picRect.right + context.dp(24)) {
+            val textLeft = picRect.right + context.dp(10)
+            val availW = (cardRect.right - context.dp(10) - textLeft).coerceAtLeast(0f)
+            if (availW > 0f) {
+                titlePaint.alpha = (textFrac * 255).roundToInt()
+                metaPaint.alpha = (textFrac * 255).roundToInt()
+                val tText = TextUtils.ellipsize(title, titlePaint, availW, TextUtils.TruncateAt.END).toString()
+                val mText = TextUtils.ellipsize(meta, metaPaint, availW, TextUtils.TruncateAt.END).toString()
+                val cy = cardRect.centerY()
+                val titleBase = cy - context.dp(3)
+                val metaBase = cy + context.dp(14)
+                canvas.drawText(tText, textLeft, titleBase, titlePaint)
+                if (mText.isNotEmpty()) canvas.drawText(mText, textLeft, metaBase, metaPaint)
+            }
+        }
+        canvas.restoreToCount(savedCard)
+    }
+}
+
 internal data class StashChoice(val label: String, val detail: String?, val selected: Boolean, val choose: () -> Unit)
 internal data class StashSetting(
     val label: String,
@@ -856,8 +957,13 @@ internal class StashStrip(ctx: Context, private val menus: StashMenus) : LinearL
         fun bind(setting: StashSetting) {
             label.text = setting.label
             value.text = setting.value
-            value.setTextColor(context.getColor(if (setting.enabled) R.color.text else R.color.muted))
-            value.typeface = Ui.font(context, if (setting.enabled) 500 else 400)
+            val isCustom = setting.value == "Custom"
+            value.setTextColor(context.getColor(if (setting.enabled || isCustom) R.color.text else R.color.muted))
+            value.typeface = Ui.font(context, when {
+                isCustom -> 600
+                setting.enabled -> 500
+                else -> 400
+            })
             caret.visibility = if (setting.enabled) VISIBLE else GONE
             background = if (setting.enabled) Ui.ripple(context, null, 0) else null
             isFocusable = setting.enabled

@@ -11,11 +11,14 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -51,7 +54,7 @@ import kotlin.math.roundToLong
 
 /** Share entry point, with a single card from the first frame through queue hand-off. */
 class ShareActivity : Activity() {
-    private enum class Page { SHEET, CUSTOMIZE, CHOOSER }
+    private enum class Page { SHEET, CUSTOMIZE, CHOOSER, ONE_ITEM }
     private enum class Action { STASH, ANYWAY, NOTIFY }
 
     private class Flow(var request: ShareRequest) {
@@ -60,6 +63,10 @@ class ShareActivity : Activity() {
         var settings: ShareSettings? = null
         var selected: Set<Int>? = null
         var page = Page.SHEET
+        var chooserReturnPage = Page.SHEET
+        var oneItemIndex: Int? = null
+        var landscapeTab = StashLandscapeT4.Tab.DOWNLOAD
+        val itemOverrides = mutableMapOf<Int, ShareSettings>()
         var slow = false
         var busy = false
         var error: String? = null
@@ -77,6 +84,8 @@ class ShareActivity : Activity() {
         val draftLock = Any()
         var draft = ShareProbe.DraftSession(request.id)
         var update: (() -> Unit)? = null
+
+        fun itemSettings(index: Int): ShareSettings = itemOverrides[index] ?: (settings ?: ShareSettings())
 
         fun accept(result: Result<ShareSnapshot>) {
             if (preview != null) return
@@ -102,6 +111,9 @@ class ShareActivity : Activity() {
     private lateinit var flow: Flow
     private val ui = Handler(Looper.getMainLooper())
     private val reduceMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private val isLandscape: Boolean
+        get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+            resources.configuration.screenWidthDp >= 560
     private lateinit var root: FrameLayout
     private lateinit var host: SheetHost
     private lateinit var sheetShell: SheetShell
@@ -109,7 +121,8 @@ class ShareActivity : Activity() {
     private lateinit var pane: LinearLayout
     private lateinit var grab: FrameLayout
     private lateinit var card: StashCard
-    private lateinit var strip: StashStrip
+    private var strip: StashStrip? = null
+    private var landscapeStrip: StashLandscapeStrip? = null
     private lateinit var formatRow: StashFormatRow
     private lateinit var stripFrame: FrameLayout
     private lateinit var footerRow: LinearLayout
@@ -120,9 +133,13 @@ class ShareActivity : Activity() {
     private val action: StashActionButton get() = actionBar.single
     private lateinit var menus: StashMenus
     private lateinit var scrim: View
+    private lateinit var morphProxy: StashMorphProxyView
     private var detail: StashDetail? = null
     private var chooser: StashChooser? = null
     private var customize: StashCustomize? = null
+    private var oneItem: StashOneItem? = null
+    private var landscapeT4: StashLandscapeT4? = null
+    private var morphActive = false
     private var expandAnimator: ValueAnimator? = null
     private var dismissAnimator: ValueAnimator? = null
     private var stripAnimator: ValueAnimator? = null
@@ -195,6 +212,7 @@ class ShareActivity : Activity() {
     }
 
     private fun buildSheet() {
+        val landscape = isLandscape
         root = FrameLayout(this)
         scrim = View(this).apply {
             setBackgroundColor(0x9E000000.toInt())
@@ -214,67 +232,121 @@ class ShareActivity : Activity() {
             addView(View(context).apply { background = Ui.rounded(context, 0xFF6A6A6A.toInt(), 2) },
                 FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER))
         }
-        pane.addView(grab, LinearLayout.LayoutParams(-1, dp(34)))
-        card = StashCard(this)
-        pane.addView(card, LinearLayout.LayoutParams(-1, -2))
-        strip = StashStrip(this, menus)
+        card = StashCard(this).apply {
+            compactLandscape = landscape
+            deck = if (flow.request.hasAttachments) flow.request.attachments.size > 1
+                else flow.loadingUrls.size > 1 || flow.loadingLooksPlaylist
+        }
         formatRow = StashFormatRow(this) { preset ->
             flow.loadingFormat = preset
         }.apply {
             setPreset(flow.loadingFormat)
             visibility = View.GONE
         }
-        stripFrame = FrameLayout(this).apply {
-            clipChildren = true
-            visibility = View.GONE
-            addView(strip, FrameLayout.LayoutParams(-1, dp(60), Gravity.BOTTOM))
-            addView(formatRow, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        }
-        pane.addView(stripFrame, LinearLayout.LayoutParams(-1, dp(72)))
-        footer = stashText(this, "Looking at the link…", 13, R.color.muted).apply {
+        footer = stashText(this, "Looking at the link…", if (landscape) 12 else 13, R.color.muted).apply {
             gravity = Gravity.CENTER_VERTICAL
-            maxLines = 3
+            maxLines = if (landscape) 1 else 3
             ellipsize = TextUtils.TruncateAt.END
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        customizeButton = stashText(this, "Customize ›", 14, weight = 500).apply {
+        customizeButton = stashText(this, "Customize ›", if (landscape) 13 else 14, weight = 500).apply {
             setPadding(dp(8), 0, 0, 0)
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
             visibility = View.GONE
-            setOnClickListener { showDetail(Page.CUSTOMIZE) }
+            setOnClickListener { openCustomizeOrItemsFromFooter() }
         }
         footerRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(48)
+            minimumHeight = dp(if (landscape) 28 else 48)
             setPadding(dp(4), 0, dp(4), 0)
             addView(footer, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(customizeButton, LinearLayout.LayoutParams(-2, dp(48)))
+            addView(customizeButton, LinearLayout.LayoutParams(-2, dp(if (landscape) 32 else 48)))
         }
-        pane.addView(footerRow, LinearLayout.LayoutParams(-1, -2))
         actionBar = StashSplitActionBar(
             this,
             onSingle = { requestAction(Action.STASH) },
             onLeft = { requestAction(Action.NOTIFY) },
             onRight = { requestAction(Action.ANYWAY) },
-        )
-        actionSlot = FrameLayout(this).apply {
-            minimumHeight = dp(54)
-            clipChildren = false
-            clipToPadding = false
-            setBackgroundColor(getColor(R.color.bg))
-            setPadding(dp(12), 0, dp(12), dp(16))
-            addView(actionBar, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        ).apply {
+            maxWidthDp = if (landscape) 206 else 328
         }
-        sheet = ScrollView(this).apply {
-            isClickable = true
-            isFillViewport = false
-            isVerticalScrollBarEnabled = false
-            clipChildren = false
-            clipToPadding = true
-            setPadding(dp(12), 0, dp(12), dp(70))
-            addView(pane, FrameLayout.LayoutParams(-1, -2))
+        if (landscape) {
+            strip = null
+            landscapeStrip = StashLandscapeStrip(this, menus)
+            stripFrame = FrameLayout(this).apply {
+                clipChildren = true
+                visibility = View.GONE
+                addView(landscapeStrip, FrameLayout.LayoutParams(-1, -2))
+                addView(formatRow, FrameLayout.LayoutParams(-1, -2))
+            }
+            pane.addView(grab, LinearLayout.LayoutParams(-1, dp(24)))
+            val cols = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
+                setPadding(dp(16), 0, dp(16), dp(16))
+            }
+            cols.addView(card, LinearLayout.LayoutParams(dp(206), dp(222)))
+            val rightCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                clipChildren = false
+                addView(stripFrame, LinearLayout.LayoutParams(-1, -2))
+                addView(footerRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(View(context), LinearLayout.LayoutParams(-1, dp(52)))
+            }
+            cols.addView(rightCol, LinearLayout.LayoutParams(dp(206), dp(222)).apply { marginStart = dp(16) })
+            pane.addView(cols, LinearLayout.LayoutParams(-1, -2))
+            actionSlot = FrameLayout(this).apply {
+                minimumHeight = dp(52)
+                clipChildren = false
+                clipToPadding = false
+                setBackgroundColor(Color.TRANSPARENT)
+                setPadding(dp(12), 0, dp(16), dp(16))
+                addView(actionBar, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            }
+            sheet = ScrollView(this).apply {
+                isClickable = true
+                isFillViewport = false
+                isVerticalScrollBarEnabled = false
+                clipChildren = false
+                clipToPadding = true
+                setPadding(0, 0, 0, 0)
+                addView(pane, FrameLayout.LayoutParams(-1, -2))
+            }
+        } else {
+            landscapeStrip = null
+            strip = StashStrip(this, menus)
+            stripFrame = FrameLayout(this).apply {
+                clipChildren = true
+                visibility = View.GONE
+                addView(strip, FrameLayout.LayoutParams(-1, dp(60), Gravity.BOTTOM))
+                addView(formatRow, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            }
+            pane.addView(grab, LinearLayout.LayoutParams(-1, dp(34)))
+            pane.addView(card, LinearLayout.LayoutParams(-1, -2))
+            pane.addView(stripFrame, LinearLayout.LayoutParams(-1, dp(72)))
+            pane.addView(footerRow, LinearLayout.LayoutParams(-1, -2))
+            actionSlot = FrameLayout(this).apply {
+                minimumHeight = dp(54)
+                clipChildren = false
+                clipToPadding = false
+                setBackgroundColor(getColor(R.color.bg))
+                setPadding(dp(12), 0, dp(12), dp(16))
+                addView(actionBar, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            }
+            sheet = ScrollView(this).apply {
+                isClickable = true
+                isFillViewport = false
+                isVerticalScrollBarEnabled = false
+                clipChildren = false
+                clipToPadding = true
+                setPadding(dp(12), 0, dp(12), dp(70))
+                addView(pane, FrameLayout.LayoutParams(-1, -2))
+            }
         }
+        morphProxy = StashMorphProxyView(this).apply { visibility = View.GONE }
         sheetShell = SheetShell(this).apply {
             setBackgroundColor(getColor(R.color.bg))
             clipToOutline = true
@@ -289,7 +361,12 @@ class ShareActivity : Activity() {
                 }
             }
             addView(sheet, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-            addView(actionSlot, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            addView(morphProxy, FrameLayout.LayoutParams(-1, -1))
+            if (landscape) {
+                addView(actionSlot, FrameLayout.LayoutParams(dp(234), -2, Gravity.BOTTOM or Gravity.END))
+            } else {
+                addView(actionSlot, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            }
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 if (bottom - top != oldBottom - oldTop) applyVisualState()
             }
@@ -307,7 +384,7 @@ class ShareActivity : Activity() {
             if (bottom - top != oldBottom - oldTop) updateCardMaxHeight()
             if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) host.invalidate()
         }
-        host.addView(sheetShell, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL))
+        host.addView(sheetShell, FrameLayout.LayoutParams(-1, if (landscape) dp(262) else -1, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         root.setOnApplyWindowInsetsListener { _, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -326,8 +403,15 @@ class ShareActivity : Activity() {
         topInset = top
         bottomInset = bottom
         host.setPadding(left, top, right, 0)
-        actionSlot.setPadding(dp(12), 0, dp(12), dp(16) + bottom)
-        detail?.setPadding(0, 0, 0, bottom)
+        if (isLandscape) {
+            actionSlot.setPadding(dp(12), 0, dp(16), dp(16) + bottom)
+            sheet.setPadding(0, 0, 0, bottom)
+            (sheetShell.layoutParams as? FrameLayout.LayoutParams)?.height = dp(262) + bottom
+            landscapeT4?.setPadding(0, 0, 0, bottom)
+        } else {
+            actionSlot.setPadding(dp(12), 0, dp(12), dp(16) + bottom)
+            detail?.setPadding(0, 0, 0, bottom)
+        }
         syncActionSlotSpace()
     }
 
@@ -336,13 +420,19 @@ class ShareActivity : Activity() {
     private fun syncActionSlotSpace() {
         if (!::sheet.isInitialized || !::actionSlot.isInitialized) return
         val actionSpace = actionSlotHeight()
-        sheet.setPadding(dp(12), 0, dp(12), actionSpace)
+        if (!isLandscape) {
+            sheet.setPadding(dp(12), 0, dp(12), actionSpace)
+        }
         detail?.bottomBar?.setPadding(0, 0, 0, max(dp(80), actionSpace - bottomInset))
         updateCardMaxHeight()
     }
 
     private fun updateCardMaxHeight() {
         if (!::host.isInitialized || !::card.isInitialized) return
+        if (isLandscape) {
+            card.maxPictureHeight = dp(222)
+            return
+        }
         val hostH = if (host.height > 0) host.height else resources.displayMetrics.heightPixels
         val usable = (hostH - host.paddingTop - host.paddingBottom).coerceAtLeast(0)
         if (usable == 0) return
@@ -464,6 +554,7 @@ class ShareActivity : Activity() {
                 val hosts = urls.mapNotNull { u ->
                     Uri.parse(u).host?.lowercase(java.util.Locale.ROOT)?.removePrefix("www.")?.takeIf(String::isNotBlank)
                 }.distinct()
+                card.deck = flow.loadingUrls.size > 1 || flow.loadingLooksPlaylist
                 when {
                     urls.size > 1 -> card.setLoadingInfo(
                         "Reading ${urls.size} links…",
@@ -483,16 +574,19 @@ class ShareActivity : Activity() {
                 if (stripFrame.visibility != View.VISIBLE || formatRow.visibility != View.VISIBLE) {
                     stripFrame.visibility = View.VISIBLE
                     formatRow.visibility = View.VISIBLE
-                    strip.visibility = View.GONE
+                    strip?.visibility = View.GONE
+                    landscapeStrip?.visibility = View.GONE
                     formatRow.setPreset(flow.loadingFormat)
                     updateCardMaxHeight()
                 }
             } else {
+                card.deck = flow.request.attachments.size > 1
                 card.setLoadingInfo("Reading the file…", "")
                 if (stripFrame.visibility == View.VISIBLE) {
                     stripFrame.visibility = View.GONE
                     formatRow.visibility = View.GONE
-                    strip.visibility = View.GONE
+                    strip?.visibility = View.GONE
+                    landscapeStrip?.visibility = View.GONE
                     updateCardMaxHeight()
                 }
             }
@@ -534,7 +628,7 @@ class ShareActivity : Activity() {
             }
             if (SystemClock.elapsedRealtime() < waitForThumbnailUntil) return
         }
-        if (detail == null) showPendingReadySheet()
+        if (detail == null && landscapeT4 == null) showPendingReadySheet()
         if (settings.embedThumbnail && !data.canEmbedThumbnail(settings)) flow.settings = settings.copy(embedThumbnail = false)
         if (settings.fileName != null && !nameable(data)) flow.settings = settings.copy(fileName = null)
         if (!previewDrawn) reveal(data)
@@ -542,10 +636,14 @@ class ShareActivity : Activity() {
             drawnThumbnail = flow.thumbnail
             drawnThumbnail?.let(card::updateThumbnail)
             customize?.preview(title(data), miniMeta(data), drawnThumbnail)
+            landscapeT4?.setPreview(title(data), miniMeta(data), drawnThumbnail)
         }
-        if (flow.page != Page.SHEET && detail == null) showDetail(flow.page, animate = false)
+        if (flow.page != Page.SHEET && detail == null && landscapeT4 == null) showDetail(flow.page, animate = false)
         val visibleSettings = stripSettings(data)
-        if (visibleSettings.isNotEmpty()) strip.setSettings(visibleSettings)
+        if (visibleSettings.isNotEmpty()) {
+            strip?.setSettings(visibleSettings)
+            landscapeStrip?.setSettings(visibleSettings)
+        }
         when (data.kind) {
             ShareKind.PLAYLIST -> card.updateNumber(cardNumber(data), data.playlistLabels(selected).cardLabel)
             ShareKind.LINKS -> card.updateNumber(cardNumber(data))
@@ -553,6 +651,8 @@ class ShareActivity : Activity() {
         }
         footer.text = flow.error ?: if (Store.needsShareFolder(this)) "Choose a folder" else "Saves to ${Store.shareFolderName(this)}"
         footer.setTextColor(getColor(if (flow.error == null) R.color.muted else R.color.error))
+        customizeButton.text = if (data.kind == ShareKind.LINKS) "Items ›" else "Customize ›"
+        customizeButton.setOnClickListener { openCustomizeOrItemsFromFooter() }
         if (customizeButton.visibility != View.VISIBLE) {
             customizeButton.visibility = View.VISIBLE
             if (animateReady) {
@@ -570,28 +670,176 @@ class ShareActivity : Activity() {
                 actionBar.setSplit(false, animate = !reduceMotion)
             }
         }
+        renderDetailViews(data)
+    }
+
+    private fun openCustomizeOrItemsFromFooter() {
+        val data = snapshot ?: return
+        if (data.kind == ShareKind.LINKS) {
+            flow.chooserReturnPage = Page.SHEET
+            flow.landscapeTab = StashLandscapeT4.Tab.ITEMS
+            showDetail(Page.CHOOSER)
+        } else {
+            flow.landscapeTab = StashLandscapeT4.Tab.DOWNLOAD
+            showDetail(Page.CUSTOMIZE)
+        }
+    }
+
+    private fun renderDetailViews(data: ShareSnapshot) {
+        val totalCount = if (data.kind == ShareKind.PLAYLIST) data.selected.size else data.items.size
+        val hasItems = data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS
+        val mixed = data.hasMixedMedia(selected)
+        val download = downloadSettings(data)
+        val embed = when {
+            data.canEmbedThumbnail(settings) -> StashToggle("Embed thumbnail", settings.embedThumbnail) {
+                setSettings(settings.copy(embedThumbnail = it))
+            }
+            download.isNotEmpty() && data.kind != ShareKind.LIVE -> StashToggle(
+                "Embed thumbnail", false,
+                if (isLandscape) null else "Available for one video with a thumbnail in MP4 or M4A",
+            )
+            else -> null
+        }
+        val playlistFolderToggle = if (data.kind == ShareKind.PLAYLIST) {
+            StashToggle("Folder for the playlist", settings.playlistFolder) {
+                setSettings(settings.copy(playlistFolder = it))
+            }
+        } else null
+        val rememberHost = data.rows.firstOrNull { it.available && !it.fixed }?.data?.str("host") ?: data.host
+        val rememberToggle = rememberHost.takeIf { it.isNotBlank() && download.isNotEmpty() && data.kind != ShareKind.LIVE }
+            ?.let { host -> StashToggle("Remember for $host", settings.remember) { setSettings(settings.copy(remember = it)) } }
+
         detail?.let { expanded ->
             expanded.status.text = flow.error.orEmpty()
             expanded.status.visibility = if (flow.error != null) View.VISIBLE else View.GONE
-            if (flow.page == Page.CHOOSER) {
-                val total = if (data.kind == ShareKind.PLAYLIST) data.selected.size else data.items.size
-                expanded.count.text = "${selected.size} of $total"
-                chooser?.update(selected)
-            } else {
-                val download = downloadSettings(data)
-                val embed = when {
-                    data.canEmbedThumbnail(settings) -> StashToggle("Embed thumbnail", settings.embedThumbnail) {
-                        setSettings(settings.copy(embedThumbnail = it))
+            when (flow.page) {
+                Page.CHOOSER -> {
+                    expanded.titleView.text = when {
+                        data.kind == ShareKind.PLAYLIST -> data.playlistLabels(selected).chooserTitle
+                        flow.request.hasAttachments -> "Choose files"
+                        else -> "Items"
                     }
-                    download.isNotEmpty() && data.kind != ShareKind.LIVE -> StashToggle("Embed thumbnail", false,
-                        "Available for one video with a thumbnail in MP4 or M4A")
-                    else -> null
+                    expanded.count.text = "${selected.size} of $totalCount"
+                    chooser?.update(selected)
                 }
-                val rememberHost = data.rows.firstOrNull { it.available && !it.fixed }?.data?.str("host") ?: data.host
-                customize?.update(download, savingSettings(data),
-                    embed = embed,
-                    remember = rememberHost.takeIf { it.isNotBlank() && download.isNotEmpty() && data.kind != ShareKind.LIVE }
-                        ?.let { host -> StashToggle("Remember for $host", settings.remember) { setSettings(settings.copy(remember = it)) } })
+                Page.ONE_ITEM -> {
+                    val idx = flow.oneItemIndex ?: 0
+                    val item = data.items.getOrNull(idx) ?: return@let
+                    expanded.titleView.text = item.title
+                    expanded.count.text = "${idx + 1} of ${data.items.size}"
+                    val row = data.rows[idx]
+                    val sectionLabel = when (row.mediaKind) {
+                        ShareMediaKind.PHOTO -> "Just this photo"
+                        ShareMediaKind.AUDIO -> "Just this audio"
+                        else -> "Just this video"
+                    }
+                    oneItem?.bind(
+                        thumbnailUrl = item.thumbnail,
+                        fallbackBitmap = drawnThumbnail,
+                        duration = item.duration,
+                        sectionTitle = sectionLabel,
+                        settings = oneItemSettings(data, idx),
+                        customized = isItemCustomized(idx, settings, flow.itemOverrides),
+                    )
+                }
+                else -> {
+                    expanded.titleView.text = "Customize"
+                    expanded.count.text = ""
+                    customize?.preview(title(data), miniMeta(data), drawnThumbnail)
+                    val sections = mutableListOf<StashSection>()
+                    if (mixed) {
+                        if (download.isNotEmpty()) sections += StashSection("Videos", download)
+                        sections += StashSection("Photos", listOf(StashSetting("Format", "Original")))
+                    } else if (download.isNotEmpty()) {
+                        sections += StashSection("Download", download)
+                    }
+                    val savingList = savingSettings(data).toMutableList()
+                    val toggles = mutableListOf<StashToggle>()
+                    playlistFolderToggle?.let { toggles += it }
+                    if (hasItems) {
+                        val itemsLabel = if (selected.size == totalCount) "All $totalCount" else "${selected.size} of $totalCount"
+                        savingList += StashSetting("Items", itemsLabel, open = {
+                            flow.chooserReturnPage = Page.CUSTOMIZE
+                            showDetail(Page.CHOOSER, animate = false)
+                        })
+                    }
+                    embed?.let { toggles += it }
+                    rememberToggle?.let { toggles += it }
+                    sections += StashSection("Saving", savingList, toggles)
+                    customize?.update(sections)
+                }
+            }
+        }
+
+        landscapeT4?.let { t4 ->
+            t4.setPreview(title(data), miniMeta(data), drawnThumbnail)
+            t4.setError(flow.error)
+            if (flow.page == Page.ONE_ITEM) {
+                val idx = flow.oneItemIndex ?: 0
+                val item = data.items.getOrNull(idx)
+                if (item != null) {
+                    t4.bindOneItem(
+                        index = idx,
+                        total = data.items.size,
+                        item = item,
+                        fallbackBitmap = drawnThumbnail,
+                        settings = oneItemSettings(data, idx),
+                        customized = isItemCustomized(idx, settings, flow.itemOverrides),
+                        onReset = { resetOneItem(idx) },
+                    )
+                    return@let
+                }
+            }
+            val downloadTiles = buildList {
+                if (mixed) {
+                    download.take(2).forEach { add(StashLandscapeT4.TileSpec(setting = it)) }
+                    add(StashLandscapeT4.TileSpec(setting = StashSetting("Photos", "Original")))
+                    if (playlistFolderToggle != null) add(StashLandscapeT4.TileSpec(toggle = playlistFolderToggle))
+                    else download.getOrNull(2)?.let { add(StashLandscapeT4.TileSpec(setting = it)) }
+                } else {
+                    download.forEachIndexed { idx, setting ->
+                        val span = download.size == 3 && idx == 2 && playlistFolderToggle == null
+                        add(StashLandscapeT4.TileSpec(setting = setting, spanFull = span))
+                    }
+                    playlistFolderToggle?.let { add(StashLandscapeT4.TileSpec(toggle = it)) }
+                }
+            }
+            val savingTiles = buildList {
+                savingSettings(data).forEach { add(StashLandscapeT4.TileSpec(setting = it)) }
+                embed?.let { add(StashLandscapeT4.TileSpec(toggle = it)) }
+                rememberToggle?.let { add(StashLandscapeT4.TileSpec(toggle = it)) }
+            }
+            t4.bindTabs(
+                tab = flow.landscapeTab,
+                hasItems = hasItems,
+                selectedCount = selected.size,
+                totalCount = totalCount,
+                downloadTiles = downloadTiles,
+                savingTiles = savingTiles,
+            )
+            if (flow.landscapeTab == StashLandscapeT4.Tab.ITEMS && hasItems) {
+                val avail = data.rows.indices.filter { data.rows[it].available }
+                val hint = if (data.rows.all { it.mediaKind == ShareMediaKind.VIDEO }) {
+                    "Tick to include. Tap a video to customise it"
+                } else {
+                    "Tick to include. Tap an item to customise it"
+                }
+                t4.bindItems(
+                    items = data.items,
+                    selected = selected,
+                    availableIndices = avail,
+                    hintText = hint,
+                    rowMeta = { idx -> itemRowMeta(data, idx) },
+                    onChoose = { items ->
+                        if (!flow.busy) {
+                            flow.selected = items
+                            flow.error = null
+                            syncDraft()
+                            render()
+                        }
+                    },
+                    onOpenItem = { idx -> openOneItem(idx) },
+                )
             }
         }
     }
@@ -606,17 +854,19 @@ class ShareActivity : Activity() {
             ShareKind.LIVE -> "Stream" to "Live"
         }
         drawnThumbnail = flow.thumbnail
+        card.deck = data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS
         card.reveal(source(data), meta(data), title(data), label, number, drawnThumbnail,
             live = data.kind == ShareKind.LIVE, file = data.kind == ShareKind.FILE, links = data.kind == ShareKind.LINKS, animate = animateReady)
         syncDraft()
         formatRow.visibility = View.GONE
-        if (stripSettings(data).isNotEmpty()) {
+        val activeStrip: View? = strip ?: landscapeStrip
+        if (stripSettings(data).isNotEmpty() && activeStrip != null) {
             val beforeHeight = sheet.height
             stripFrame.visibility = View.VISIBLE
-            strip.visibility = View.VISIBLE
+            activeStrip.visibility = View.VISIBLE
             updateCardMaxHeight()
-            if (animateReady && !reduceMotion && beforeHeight > 0) {
-                strip.alpha = 0f
+            if (!isLandscape && animateReady && !reduceMotion && beforeHeight > 0) {
+                activeStrip.alpha = 0f
                 sheetShell.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
                     override fun onPreDraw(): Boolean {
                         sheetShell.viewTreeObserver.removeOnPreDrawListener(this)
@@ -640,23 +890,23 @@ class ShareActivity : Activity() {
                                 })
                                 start()
                             }
-                            strip.animate().cancel()
-                            strip.animate().alpha(1f).setStartDelay(80).setDuration(200).setInterpolator(stashEase).start()
+                            activeStrip.animate().cancel()
+                            activeStrip.animate().alpha(1f).setStartDelay(80).setDuration(200).setInterpolator(stashEase).start()
                         } else {
-                            strip.alpha = 1f
+                            activeStrip.alpha = 1f
                         }
                         return true
                     }
                 })
             } else if (animateReady) {
-                strip.alpha = 0f
-                strip.animate().cancel()
-                strip.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+                activeStrip.alpha = 0f
+                activeStrip.animate().cancel()
+                activeStrip.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
             } else {
-                strip.alpha = 1f
+                activeStrip.alpha = 1f
             }
         } else {
-            strip.visibility = View.GONE
+            activeStrip?.visibility = View.GONE
             stripFrame.visibility = View.GONE
             updateCardMaxHeight()
         }
@@ -665,7 +915,8 @@ class ShareActivity : Activity() {
     private fun renderProbeError(failure: Throwable) {
         showPendingReadySheet()
         formatRow.visibility = View.GONE
-        strip.visibility = View.GONE
+        strip?.visibility = View.GONE
+        landscapeStrip?.visibility = View.GONE
         stripFrame.visibility = View.GONE
         updateCardMaxHeight()
         actionBar.setState(
@@ -682,6 +933,7 @@ class ShareActivity : Activity() {
         if (!previewDrawn) {
             previewDrawn = true
             val subject = if (flow.request.hasAttachments) "Shared file" else "Shared link"
+            card.deck = false
             card.reveal(subject, "", "Preview unavailable", "", "", null, file = flow.request.hasAttachments, animate = false)
         }
         footer.text = failure.message ?: "Could not read the share"
@@ -705,13 +957,18 @@ class ShareActivity : Activity() {
         flow.started = SystemClock.elapsedRealtime()
         flow.slow = false
         flow.error = null
+        flow.itemOverrides.clear()
+        flow.oneItemIndex = null
         waitForThumbnailUntil = 0L
         previewDrawn = false
         stripFrame.animate().cancel()
-        strip.animate().cancel()
-        strip.alpha = 1f
+        strip?.animate()?.cancel()
+        landscapeStrip?.animate()?.cancel()
+        strip?.alpha = 1f
+        landscapeStrip?.alpha = 1f
         stripFrame.alpha = 1f
-        strip.visibility = View.GONE
+        strip?.visibility = View.GONE
+        landscapeStrip?.visibility = View.GONE
         formatRow.visibility = View.GONE
         stripFrame.visibility = View.GONE
         updateCardMaxHeight()
@@ -719,7 +976,9 @@ class ShareActivity : Activity() {
         customizeButton.animate().cancel()
         customizeButton.text = "Customize ›"
         customizeButton.visibility = View.GONE
-        customizeButton.setOnClickListener { showDetail(Page.CUSTOMIZE) }
+        customizeButton.setOnClickListener { openCustomizeOrItemsFromFooter() }
+        card.deck = if (flow.request.hasAttachments) flow.request.attachments.size > 1
+            else flow.loadingUrls.size > 1 || flow.loadingLooksPlaylist
         card.reset()
         applyVisualState()
         render()
@@ -752,7 +1011,7 @@ class ShareActivity : Activity() {
     private fun cardNumber(data: ShareSnapshot) = if (selected == data.selected) "${data.items.size}" else "${selected.size}/${data.items.size}"
 
     private fun updateAction(button: StashActionButton, data: ShareSnapshot, enabled: Boolean) {
-        val size = stashSize(data.bytes(settings, selected))
+        val size = stashSize(data.bytes(settings, flow.itemOverrides, selected))
         val n = selected.size
         val label = if (flow.busy) {
             "Stashing…"
@@ -776,7 +1035,11 @@ class ShareActivity : Activity() {
                 selected.size == total -> "All $total"
                 else -> "${selected.size} of $total"
             }
-            val items = StashSetting("Items", label, open = { showDetail(Page.CHOOSER) })
+            val items = StashSetting("Items", label, open = {
+                flow.chooserReturnPage = Page.SHEET
+                flow.landscapeTab = StashLandscapeT4.Tab.ITEMS
+                showDetail(Page.CHOOSER)
+            })
             if (hasConfigurableMedia(data)) listOf(items, format(data), quality(data)) else listOf(items)
         }
         ShareKind.VIDEO -> downloadSettings(data)
@@ -796,36 +1059,57 @@ class ShareActivity : Activity() {
     private fun hasConfigurableMedia(data: ShareSnapshot) = data.rows.any { it.available && !it.fixed } &&
         (data.kind != ShareKind.PLAYLIST || data.playlistLabels(selected).hasMediaChoices)
 
-    private fun formatLabel(mode: String, compat: Boolean) = when {
-        mode == "audio" && compat -> "Audio · M4A"
-        mode == "audio" -> "Audio only"
-        compat -> "Video · MP4"
-        else -> "Video"
+    private fun formatLabel(mode: String, compat: Boolean) = formatLabelText(mode, compat)
+
+    private fun tickedConfigurableSettings(data: ShareSnapshot): List<ShareSettings> = selected.sorted().mapNotNull { idx ->
+        val row = data.rows.getOrNull(idx)
+        if (row != null && row.available && !row.fixed && row.mediaKind != ShareMediaKind.PHOTO) flow.itemSettings(idx) else null
+    }
+
+    private fun applyAllSettingsUpdate(transform: (ShareSettings) -> ShareSettings) {
+        if (flow.busy) return
+        val (newDefault, newOverrides) = updateAllOverrides(settings, flow.itemOverrides, transform)
+        flow.itemOverrides.clear()
+        flow.itemOverrides.putAll(newOverrides)
+        setSettings(newDefault)
     }
 
     private fun format(data: ShareSnapshot): StashSetting {
+        val ticked = tickedConfigurableSettings(data)
+        val value = computeAggregateFormatLabel(ticked)
+        val custom = value == "Custom"
         val choices = data.choices.groupBy { it.mode to it.compat }.map { (kind, group) ->
             val preferred = group.firstOrNull { it.maxHeight == settings.maxHeight } ?: group.first()
             val options = preferred.applyTo(settings)
-            StashChoice(formatLabel(kind.first, kind.second), stashSize(data.bytes(options, selected)),
-                kind.first == settings.mode && kind.second == settings.compat) { setSettings(options) }
+            val (_, previewOverrides) = updateAllOverrides(settings, flow.itemOverrides) { preferred.applyTo(it) }
+            StashChoice(
+                formatLabel(kind.first, kind.second),
+                stashSize(data.bytes(options, previewOverrides, selected)),
+                !custom && kind.first == settings.mode && kind.second == settings.compat,
+            ) { applyAllSettingsUpdate { preferred.applyTo(it) } }
         }
-        return StashSetting("Format", formatLabel(settings.mode, settings.compat), choices)
+        return StashSetting("Format", value, choices)
     }
 
     private fun quality(data: ShareSnapshot): StashSetting {
+        val ticked = tickedConfigurableSettings(data)
+        val agg = computeAggregateQualityLabel(ticked)
+        val custom = agg == "Custom"
         val candidates = data.choices.filter { it.mode == settings.mode && it.compat == settings.compat }
             .sortedByDescending { it.maxHeight ?: Int.MAX_VALUE }
-        val current = candidates.firstOrNull { it.matches(settings) }
+        val current = if (custom) null else candidates.firstOrNull { it.matches(settings) }
         val choices = candidates.distinctBy { qualityVariant(data, it) }.map { choice ->
             val options = choice.applyTo(settings)
             val height = qualityHeight(data, choice)
-            val size = stashSize(data.bytes(options, selected))
+            val (_, previewOverrides) = updateAllOverrides(settings, flow.itemOverrides) { choice.applyTo(it) }
+            val size = stashSize(data.bytes(options, previewOverrides, selected))
             val detail = if (height != null && choice.maxHeight == null) listOfNotNull("Best", size).joinToString(" · ") else size
             val selectedQuality = current != null && qualityVariant(data, choice) == qualityVariant(data, current)
-            StashChoice(height?.let { "${it}p" } ?: "Best available", detail, selectedQuality) { setSettings(options) }
+            StashChoice(height?.let { "${it}p" } ?: "Best available", detail, selectedQuality) {
+                applyAllSettingsUpdate { choice.applyTo(it) }
+            }
         }
-        val value = current?.let { qualityHeight(data, it) }?.let { "${it}p" } ?: "Best"
+        val value = if (custom) "Custom" else current?.let { qualityHeight(data, it) }?.let { "${it}p" } ?: "Best"
         return StashSetting("Quality", value, choices.takeIf { it.size > 1 }.orEmpty())
     }
 
@@ -836,12 +1120,111 @@ class ShareActivity : Activity() {
 
     private fun subtitles(data: ShareSnapshot): StashSetting {
         val supported = data.hasSubtitles || data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS
-        return StashSetting("Subtitles", if (settings.subtitles && supported) "On" else "Off", if (!supported) emptyList() else {
+        val ticked = tickedConfigurableSettings(data)
+        val value = computeAggregateSubtitlesLabel(ticked, supported)
+        val custom = value == "Custom"
+        return StashSetting("Subtitles", value, if (!supported) emptyList() else {
             listOf(false, true).map { on ->
                 val options = settings.copy(subtitles = on)
-                StashChoice(if (on) "On" else "Off", stashSize(data.bytes(options, selected)), settings.subtitles == on) { setSettings(options) }
+                val (_, previewOverrides) = updateAllOverrides(settings, flow.itemOverrides) { it.copy(subtitles = on) }
+                StashChoice(if (on) "On" else "Off", stashSize(data.bytes(options, previewOverrides, selected)), !custom && settings.subtitles == on) {
+                    applyAllSettingsUpdate { it.copy(subtitles = on) }
+                }
             }
         })
+    }
+
+    private fun oneItemSettings(data: ShareSnapshot, index: Int): List<StashSetting> {
+        val row = data.rows.getOrNull(index) ?: return emptyList()
+        if (row.mediaKind == ShareMediaKind.PHOTO) {
+            return listOf(StashSetting("Format", "Original"))
+        }
+        if (row.fixed) {
+            return listOf(StashSetting("Format", row.choices.firstOrNull()?.ext?.uppercase() ?: "File"))
+        }
+        val cur = flow.itemSettings(index)
+        val rowChoices = row.choices.ifEmpty { data.choices }
+        val fmtChoices = rowChoices.groupBy { it.mode to it.compat }.map { (kind, group) ->
+            val preferred = group.firstOrNull { it.maxHeight == cur.maxHeight } ?: group.first()
+            val next = preferred.applyTo(cur)
+            StashChoice(
+                formatLabel(kind.first, kind.second),
+                stashSize(row.bytes(next)),
+                kind.first == cur.mode && kind.second == cur.compat,
+            ) { setItemSettings(index, next) }
+        }
+        val fmtSetting = StashSetting("Format", formatLabel(cur.mode, cur.compat), fmtChoices)
+
+        val candidates = rowChoices.filter { it.mode == cur.mode && it.compat == cur.compat }
+            .sortedByDescending { it.maxHeight ?: Int.MAX_VALUE }
+        val currentQ = candidates.firstOrNull { it.matches(cur) }
+        val qChoices = candidates.distinctBy { Triple(it.height ?: it.maxHeight, it.ext, it.bytes) }.map { choice ->
+            val next = choice.applyTo(cur)
+            val height = choice.height ?: choice.maxHeight
+            val size = stashSize(row.bytes(next))
+            val detail = if (height != null && choice.maxHeight == null) listOfNotNull("Best", size).joinToString(" · ") else size
+            val sel = currentQ != null && Triple(height, choice.ext, choice.bytes) == Triple(currentQ.height ?: currentQ.maxHeight, currentQ.ext, currentQ.bytes)
+            StashChoice(height?.let { "${it}p" } ?: "Best available", detail, sel) { setItemSettings(index, next) }
+        }
+        val qVal = currentQ?.let { it.height ?: it.maxHeight }?.let { "${it}p" } ?: "Best"
+        val qSetting = StashSetting("Quality", qVal, qChoices.takeIf { it.size > 1 }.orEmpty())
+
+        val subsSupported = row.data.optBoolean("hasSubtitles") || data.hasSubtitles || data.kind == ShareKind.PLAYLIST
+        val subsSetting = StashSetting("Subtitles", if (cur.subtitles && subsSupported) "On" else "Off", if (!subsSupported) emptyList() else {
+            listOf(false, true).map { on ->
+                val next = cur.copy(subtitles = on)
+                StashChoice(if (on) "On" else "Off", stashSize(row.bytes(next)), cur.subtitles == on) { setItemSettings(index, next) }
+            }
+        })
+        return listOf(fmtSetting, qSetting, subsSetting)
+    }
+
+    private fun itemRowMeta(data: ShareSnapshot, index: Int): Pair<String, String?> {
+        val item = data.items[index]
+        val row = data.rows[index]
+        val dur = stashDuration(item.duration)
+        if (row.mediaKind == ShareMediaKind.PHOTO) {
+            return listOfNotNull(dur, "Photo", "Original").joinToString(" · ") to null
+        }
+        val eff = flow.itemSettings(index)
+        val kindWord = when (row.mediaKind) {
+            ShareMediaKind.AUDIO -> "Audio"
+            else -> "Video"
+        }
+        val valLabel = if (eff.mode == "audio") formatLabel(eff.mode, eff.compat) else qualityLabelText(eff)
+        return if (isItemCustomized(index, settings, flow.itemOverrides)) {
+            dur.orEmpty() to "Custom · $valLabel"
+        } else {
+            listOfNotNull(dur, kindWord, valLabel).joinToString(" · ") to null
+        }
+    }
+
+    private fun openOneItem(index: Int) {
+        val data = snapshot ?: return
+        if (index !in data.items.indices || !data.items[index].available) return
+        flow.oneItemIndex = index
+        if (isLandscape) {
+            flow.page = Page.ONE_ITEM
+            render()
+        } else {
+            showDetail(Page.ONE_ITEM, animate = false)
+        }
+    }
+
+    private fun setItemSettings(index: Int, value: ShareSettings) {
+        if (flow.busy) return
+        if (value == settings) flow.itemOverrides.remove(index) else flow.itemOverrides[index] = value
+        flow.error = null
+        syncDraft()
+        render()
+    }
+
+    private fun resetOneItem(index: Int) {
+        if (flow.busy) return
+        flow.itemOverrides.remove(index)
+        flow.error = null
+        syncDraft()
+        render()
     }
 
     private fun savingSettings(data: ShareSnapshot): List<StashSetting> {
@@ -869,6 +1252,7 @@ class ShareActivity : Activity() {
         settings = settings,
         selected = selected.toSet(),
         folder = Store.folder(this)?.toString(),
+        perItemSettings = flow.itemOverrides.toMap(),
     )
 
     private fun syncDraft() {
@@ -885,44 +1269,108 @@ class ShareActivity : Activity() {
         render()
     }
 
-    private fun canExpandToCustomize() = snapshot != null && !flow.busy && flow.receipt == null
+    private fun canExpandToCustomize() = !isLandscape && snapshot != null && !flow.busy && flow.receipt == null
 
-    private fun prepareDetail(page: Page): StashDetail {
-        val data = checkNotNull(snapshot)
-        detail?.let { existing ->
-            if (existing.parent === sheetShell) sheetShell.removeView(existing)
-            detail = null
-            chooser = null
-            customize = null
+    private fun handleLandscapeBack() {
+        when {
+            menus.isShowing -> menus.dismiss()
+            flow.busy -> Unit
+            flow.page == Page.ONE_ITEM -> {
+                flow.page = Page.CUSTOMIZE
+                flow.landscapeTab = StashLandscapeT4.Tab.ITEMS
+                render()
+            }
+            else -> closeDetail()
         }
-        val full = StashDetail(this, when {
-            page == Page.CUSTOMIZE -> "Customize"
-            data.kind == ShareKind.PLAYLIST -> data.playlistLabels().chooserTitle
-            flow.request.hasAttachments -> "Choose files"
-            else -> "Choose links"
-        }, back = ::back).apply {
+    }
+
+    private fun prepareDetail(page: Page): View {
+        val data = checkNotNull(snapshot)
+        if (isLandscape) {
+            removeDetailView()
+            val t4 = landscapeT4 ?: StashLandscapeT4(
+                this,
+                menus,
+                onBack = ::handleLandscapeBack,
+                onTabChange = { tab ->
+                    if (!flow.busy) {
+                        flow.landscapeTab = tab
+                        flow.page = if (tab == StashLandscapeT4.Tab.ITEMS) Page.CHOOSER else Page.CUSTOMIZE
+                        render()
+                    }
+                },
+            ).apply {
+                setPadding(0, 0, 0, bottomInset)
+                alpha = 0f
+            }.also {
+                landscapeT4 = it
+                val insertAt = sheetShell.indexOfChild(morphProxy).let { idx -> if (idx >= 0) idx else sheetShell.childCount }
+                sheetShell.addView(it, insertAt, FrameLayout.LayoutParams(-1, -1))
+            }
+            if (page == Page.CHOOSER) flow.landscapeTab = StashLandscapeT4.Tab.ITEMS
+            applyVisualState()
+            return t4
+        }
+
+        removeLandscapeT4View()
+        val full = detail ?: StashDetail(this, "", back = ::back).apply {
             setPadding(0, 0, 0, bottomInset)
             bottomBar.setPadding(0, 0, 0, max(dp(80), actionSlotHeight() - bottomInset))
             alpha = 0f
+        }.also {
+            detail = it
+            val insertAt = sheetShell.indexOfChild(morphProxy).let { idx -> if (idx >= 0) idx else sheetShell.childCount }
+            sheetShell.addView(it, insertAt, FrameLayout.LayoutParams(-1, -1))
         }
-        detail = full
-        if (page == Page.CUSTOMIZE) {
-            customize = StashCustomize(this, menus).also {
-                it.preview(title(data), miniMeta(data), drawnThumbnail)
-                full.body.addView(it, LinearLayout.LayoutParams(-1, -1))
+        full.titleView.text = when (page) {
+            Page.CUSTOMIZE -> "Customize"
+            Page.ONE_ITEM -> data.items.getOrNull(flow.oneItemIndex ?: 0)?.title ?: "Item"
+            else -> when {
+                data.kind == ShareKind.PLAYLIST -> data.playlistLabels(selected).chooserTitle
+                flow.request.hasAttachments -> "Choose files"
+                else -> "Items"
             }
-        } else {
-            chooser = StashChooser(this, data.items, bytesAt = { index -> data.bytes(settings, setOf(index)) }) { items ->
-                if (!flow.busy) {
-                    flow.selected = items
-                    flow.error = null
-                    syncDraft()
-                    render()
-                }
-            }.also { full.body.addView(it, LinearLayout.LayoutParams(-1, -1)) }
         }
-        val actionIndex = sheetShell.indexOfChild(actionSlot).let { if (it >= 0) it else sheetShell.childCount }
-        sheetShell.addView(full, actionIndex, FrameLayout.LayoutParams(-1, -1))
+        full.body.removeAllViews()
+        chooser = null
+        customize = null
+        oneItem = null
+        when (page) {
+            Page.CUSTOMIZE -> {
+                customize = StashCustomize(this, menus).also {
+                    it.preview(title(data), miniMeta(data), drawnThumbnail)
+                    full.body.addView(it, LinearLayout.LayoutParams(-1, -1))
+                }
+            }
+            Page.ONE_ITEM -> {
+                val idx = flow.oneItemIndex ?: 0
+                oneItem = StashOneItem(this, menus) { resetOneItem(flow.oneItemIndex ?: idx) }.also {
+                    full.body.addView(it, LinearLayout.LayoutParams(-1, -1))
+                }
+            }
+            else -> {
+                val hint = if (data.rows.all { it.mediaKind == ShareMediaKind.VIDEO }) {
+                    "Tick to include. Tap a video to customise it"
+                } else {
+                    "Tick to include. Tap an item to customise it"
+                }
+                chooser = StashChooser(
+                    this,
+                    data.items,
+                    hintText = hint,
+                    rowMeta = { idx -> itemRowMeta(data, idx) },
+                    choose = { items ->
+                        if (!flow.busy) {
+                            flow.selected = items
+                            flow.error = null
+                            syncDraft()
+                            render()
+                        }
+                    },
+                    openItem = ::openOneItem,
+                ).also { full.body.addView(it, LinearLayout.LayoutParams(-1, -1)) }
+            }
+        }
         applyVisualState()
         return full
     }
@@ -935,30 +1383,39 @@ class ShareActivity : Activity() {
     }
 
     private fun ensureCustomizePrepared() {
-        if (detail != null || !canExpandToCustomize()) return
+        if (detail != null || landscapeT4 != null || !canExpandToCustomize()) return
         prepareDetail(Page.CUSTOMIZE)
         render()
     }
 
     private fun showDetail(page: Page, animate: Boolean = true) {
         if (snapshot == null || flow.busy || flow.receipt != null || dismissing) return
-        if (detail != null && flow.page == page && expandProgress == 1f && expandAnimator?.isRunning != true) return
+        val existingDetail: View? = if (isLandscape) landscapeT4 else detail
+        if (existingDetail != null && flow.page == page && expandProgress == 1f && expandAnimator?.isRunning != true) return
         menus.dismiss()
         clearPendingExpandLayout()
         entryAnimator?.cancel()
         dismissOffset = 0f
         scrim.alpha = 1f
+        val wasExpanded = existingDetail != null && expandProgress == 1f
         expandAnimator?.cancel()
-        val full = if (detail != null && flow.page == page) detail!! else prepareDetail(page)
+        val full = prepareDetail(page)
         flow.page = page
         sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        morphActive = !reduceMotion && page == Page.CUSTOMIZE && !wasExpanded
         render()
-        if (!animate) {
+        if (!animate || wasExpanded) {
+            morphActive = false
             expandProgress = 1f
             applyVisualState()
+            if (reduceMotion) {
+                sheet.alpha = 0f
+                full.alpha = 1f
+            }
             return
         }
         if (reduceMotion) {
+            morphActive = false
             expandProgress = 1f
             applyVisualState(syncAlpha = false)
             sheet.animate().cancel()
@@ -967,14 +1424,20 @@ class ShareActivity : Activity() {
             full.alpha = 0f
             full.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
         } else if (sheetShell.height > 0) {
-            animateExpandTo(1f, 300L)
+            animateExpandTo(1f, 300L) {
+                morphActive = false
+                applyVisualState()
+            }
         } else {
             val listener = object : View.OnLayoutChangeListener {
                 override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                     if (sheetShell.height == 0) return
                     sheetShell.removeOnLayoutChangeListener(this)
                     if (pendingExpandOnLayout === this) pendingExpandOnLayout = null
-                    animateExpandTo(1f, 300L)
+                    animateExpandTo(1f, 300L) {
+                        morphActive = false
+                        applyVisualState()
+                    }
                 }
             }
             pendingExpandOnLayout = listener
@@ -983,19 +1446,23 @@ class ShareActivity : Activity() {
     }
 
     private fun closeDetail(animate: Boolean = true) {
-        val full = detail ?: return
+        val full: View = (if (isLandscape) landscapeT4 else detail) ?: return
         menus.dismiss()
         clearPendingExpandLayout()
         expandAnimator?.cancel()
+        val wasCustomize = flow.page == Page.CUSTOMIZE
         flow.page = Page.SHEET
+        flow.oneItemIndex = null
         sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         if (!animate) {
+            morphActive = false
             expandProgress = 0f
             removeDetailView()
             applyVisualState()
             return
         }
         if (reduceMotion) {
+            morphActive = false
             expandProgress = 0f
             grab.alpha = 1f
             card.alpha = 1f
@@ -1010,13 +1477,18 @@ class ShareActivity : Activity() {
             full.animate().alpha(0f).setDuration(200).setInterpolator(LinearInterpolator())
                 .withEndAction { removeDetailIfSettled() }.start()
         } else {
-            animateExpandTo(0f, 300L) { removeDetailIfSettled() }
+            morphActive = wasCustomize
+            animateExpandTo(0f, 300L) {
+                morphActive = false
+                removeDetailIfSettled()
+                applyVisualState()
+            }
         }
     }
 
     private fun settleToExpanded() {
         val data = snapshot ?: return springToCompact()
-        if (detail == null) {
+        if (detail == null && landscapeT4 == null) {
             prepareDetail(Page.CUSTOMIZE)
             flow.page = Page.CUSTOMIZE
             render()
@@ -1030,8 +1502,12 @@ class ShareActivity : Activity() {
             ShareKind.LINKS -> card.updateNumber(cardNumber(data))
             else -> Unit
         }
+        morphActive = !reduceMotion && flow.page == Page.CUSTOMIZE
         val remaining = (1f - expandProgress).coerceIn(0.25f, 1f)
-        animateExpandTo(1f, (280L * remaining).roundToLong().coerceIn(140L, 280L))
+        animateExpandTo(1f, (280L * remaining).roundToLong().coerceIn(140L, 280L)) {
+            morphActive = false
+            applyVisualState()
+        }
     }
 
     private fun springToCompact() {
@@ -1040,11 +1516,13 @@ class ShareActivity : Activity() {
         val hasExpand = expandProgress > 0f
         val hasDismiss = dismissOffset > 0f
         if (!hasExpand && !hasDismiss) {
+            morphActive = false
             scrim.alpha = 1f
             removeDetailIfSettled()
             return
         }
         if (reduceMotion) {
+            morphActive = false
             expandProgress = 0f
             dismissOffset = 0f
             scrim.alpha = 1f
@@ -1055,6 +1533,7 @@ class ShareActivity : Activity() {
         val startExpand = expandProgress
         val startDismiss = dismissOffset
         val startScrim = scrim.alpha
+        morphActive = startExpand > 0f && flow.page == Page.CUSTOMIZE
         expandAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 260
             interpolator = stashEase
@@ -1070,6 +1549,7 @@ class ShareActivity : Activity() {
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: Animator) {
                     if (!cancelled) {
+                        morphActive = false
                         expandProgress = 0f
                         dismissOffset = 0f
                         scrim.alpha = 1f
@@ -1116,6 +1596,7 @@ class ShareActivity : Activity() {
     private fun removeDetailIfSettled() {
         if (expandProgress == 0f && dragMode == DragMode.IDLE && flow.page == Page.SHEET) {
             removeDetailView()
+            removeLandscapeT4View()
         }
     }
 
@@ -1124,6 +1605,12 @@ class ShareActivity : Activity() {
         detail = null
         chooser = null
         customize = null
+        oneItem = null
+    }
+
+    private fun removeLandscapeT4View() {
+        landscapeT4?.let { if (it.parent === sheetShell) sheetShell.removeView(it) }
+        landscapeT4 = null
     }
 
     private fun compactHeight(): Float {
@@ -1132,16 +1619,102 @@ class ShareActivity : Activity() {
         return if (full > 0f) min(h, full) else h
     }
 
-    private fun visibleSheetHeight(): Float {
+    private fun expandedHeight(): Float {
         val full = sheetShell.height.toFloat()
+        if (full <= 0f) return 0f
+        if (isLandscape) return compactHeight().coerceAtLeast(full)
         val compact = compactHeight()
-        return if (full > 0f) compact + (full - compact) * expandProgress else compact
+        val fullDetail = detail ?: return full
+        val maxPortraitH = (full * 0.88f).coerceAtLeast(compact)
+        val w = sheetShell.width.takeIf { it > 0 } ?: return maxPortraitH
+        val headerH = fullDetail.header.height.takeIf { it > 0 } ?: dp(60)
+        val bottomH = fullDetail.bottomBar.height.takeIf { it > 0 } ?: max(dp(96), actionSlotHeight() + dp(12))
+        val contentH = when (flow.page) {
+            Page.CUSTOMIZE -> customize?.let { sv ->
+                val inner = sv.getChildAt(0) ?: return@let 0
+                inner.measure(
+                    View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.UNSPECIFIED,
+                )
+                inner.measuredHeight
+            } ?: 0
+            Page.ONE_ITEM -> oneItem?.let { sv ->
+                val inner = sv.getChildAt(0) ?: return@let 0
+                inner.measure(
+                    View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.UNSPECIFIED,
+                )
+                inner.measuredHeight
+            } ?: 0
+            Page.CHOOSER -> {
+                val itemCount = snapshot?.items?.size ?: 0
+                if (itemCount > 6) maxPortraitH.roundToInt() else dp(120 + itemCount * 66)
+            }
+            else -> 0
+        }
+        if (contentH <= 0) return maxPortraitH
+        return (headerH + contentH + bottomH).toFloat().coerceIn(compact, maxPortraitH)
+    }
+
+    private fun visibleSheetHeight(): Float {
+        val compact = compactHeight()
+        val expanded = expandedHeight()
+        return if (expanded > 0f) compact + (expanded - compact) * expandProgress else compact
     }
 
     private fun currentSheetTop(): Float {
         val full = sheetShell.height.toFloat()
         if (full <= 0f) return 0f
         return (full - visibleSheetHeight()).coerceIn(0f, full)
+    }
+
+    private fun rectInShell(view: View): RectF? {
+        if (!::sheetShell.isInitialized || view.width <= 0 || view.height <= 0) return null
+        val shellLoc = IntArray(2)
+        val viewLoc = IntArray(2)
+        sheetShell.getLocationInWindow(shellLoc)
+        view.getLocationInWindow(viewLoc)
+        val x = (viewLoc[0] - shellLoc[0]).toFloat()
+        val y = (viewLoc[1] - shellLoc[1]).toFloat()
+        return RectF(x, y, x + view.width, y + view.height)
+    }
+
+    private fun syncMorphGeometry(): Boolean {
+        val cardRect = rectInShell(card) ?: return false
+        cardRect.offset(0f, -(sheet.translationY + card.translationY))
+        val deckOff = card.cardBottomDeckOffset().toFloat()
+        cardRect.bottom = (cardRect.bottom - deckOff).coerceAtLeast(cardRect.top)
+        val picBottom = cardRect.top + if (isLandscape) cardRect.height() * 0.56f else card.currentPictureHeight().toFloat()
+        val startPic = RectF(cardRect.left, cardRect.top, cardRect.right, picBottom)
+        val targetView: Pair<View, View>? = if (isLandscape) {
+            landscapeT4?.let { it.previewChip to it.chipCover }
+        } else {
+            customize?.let { it.previewCard to it.cover }
+        }
+        val (endContainer, endThumb) = targetView ?: return false
+        val endContainerRect = rectInShell(endContainer) ?: return false
+        val endThumbRect = rectInShell(endThumb) ?: return false
+        if (!isLandscape) {
+            val topAtRest = (sheetShell.height.toFloat() - expandedHeight()).coerceAtLeast(0f)
+            val rise = detail?.header?.translationY ?: 0f
+            val curTop = detail?.translationY ?: 0f
+            val dy = topAtRest - curTop - rise
+            endContainerRect.offset(0f, dy)
+            endThumbRect.offset(0f, dy)
+        }
+        morphProxy.startCard = cardRect
+        morphProxy.startPic = startPic
+        morphProxy.startCardRadius = dp(card.cardCornerRadiusDp()).toFloat()
+        morphProxy.startPicRadius = dp(card.cardCornerRadiusDp()).toFloat()
+        morphProxy.endCard = endContainerRect
+        morphProxy.endPic = endThumbRect
+        morphProxy.endCardRadius = dp(if (isLandscape) 26 else 16).toFloat()
+        morphProxy.endPicRadius = dp(if (isLandscape) 20 else 10).toFloat()
+        val data = snapshot
+        morphProxy.title = if (data != null) title(data) else ""
+        morphProxy.meta = if (data != null) miniMeta(data) else ""
+        morphProxy.bitmap = drawnThumbnail
+        return true
     }
 
     private fun applyVisualState(syncAlpha: Boolean = true) {
@@ -1153,23 +1726,42 @@ class ShareActivity : Activity() {
         sheetShell.translationY = dismissOffset
         sheetShell.invalidateOutline()
         host.invalidate()
+        val canMorph = morphActive && syncMorphGeometry()
+        val showProxy = canMorph && p > 0.005f && p < 0.995f
+        if (showProxy) {
+            morphProxy.visibility = View.VISIBLE
+            morphProxy.progress = p
+        } else {
+            morphProxy.visibility = View.GONE
+        }
         if (syncAlpha) {
             sheet.alpha = 1f
             grab.alpha = (1f - p / 0.2f).coerceIn(0f, 1f)
             val compactAlpha = (1f - p / 0.35f).coerceIn(0f, 1f)
-            card.alpha = compactAlpha
+            card.alpha = if (showProxy) 0f else if (canMorph) (1f - p / 0.2f).coerceIn(0f, 1f) else compactAlpha
             if (stripFrame.visibility == View.VISIBLE) stripFrame.alpha = compactAlpha
             footerRow.alpha = compactAlpha
-            sheet.translationY = -(p / 0.35f).coerceIn(0f, 1f) * dp(16)
+            sheet.translationY = if (isLandscape) 0f else -(p / 0.35f).coerceIn(0f, 1f) * dp(16)
         }
         detail?.let { expanded ->
-            val detailFraction = ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
-            val rise = if (reduceMotion || !syncAlpha) 0f else (1f - detailFraction) * dp(16)
+            val detailFraction = if (canMorph) ((p - 0.15f) / 0.55f).coerceIn(0f, 1f)
+                else ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
+            val rise = if (reduceMotion || !syncAlpha || canMorph) 0f else (1f - detailFraction) * dp(16)
             if (syncAlpha) expanded.alpha = detailFraction
             expanded.translationY = top
             expanded.header.translationY = rise
             expanded.body.translationY = rise
             expanded.bottomBar.translationY = -top
+            val targetBottomPad = (sheetShell.height.toFloat() - expandedHeight()).roundToInt().coerceAtLeast(0)
+            if (expanded.body.paddingBottom != targetBottomPad) {
+                expanded.body.setPadding(0, 0, 0, targetBottomPad)
+            }
+            customize?.previewCard?.alpha = if (showProxy) 0f else 1f
+        }
+        landscapeT4?.let { t4 ->
+            val t4Fraction = if (canMorph) ((p - 0.15f) / 0.55f).coerceIn(0f, 1f) else p
+            if (syncAlpha) t4.alpha = t4Fraction
+            t4.previewChip.alpha = if (showProxy) 0f else 1f
         }
     }
 
@@ -1534,7 +2126,17 @@ class ShareActivity : Activity() {
         when {
             menus.isShowing -> menus.dismiss()
             flow.busy -> Unit
-            detail != null -> closeDetail()
+            isLandscape && landscapeT4 != null -> handleLandscapeBack()
+            detail != null -> when {
+                flow.page == Page.ONE_ITEM -> {
+                    flow.oneItemIndex = null
+                    showDetail(Page.CHOOSER, animate = false)
+                }
+                flow.page == Page.CHOOSER && flow.chooserReturnPage == Page.CUSTOMIZE -> {
+                    showDetail(Page.CUSTOMIZE, animate = false)
+                }
+                else -> closeDetail()
+            }
             else -> dismissSheet()
         }
     }
@@ -1574,6 +2176,9 @@ class ShareActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("screen", flow.page.name)
+        outState.putString("chooserReturnPage", flow.chooserReturnPage.name)
+        outState.putInt("oneItemIndex", flow.oneItemIndex ?: -1)
+        outState.putString("landscapeTab", flow.landscapeTab.name)
         flow.settings?.let { s ->
             outState.putString("mode", s.mode)
             outState.putInt("quality", s.maxHeight ?: 0)
@@ -1582,6 +2187,23 @@ class ShareActivity : Activity() {
             outState.putString("fileName", s.fileName)
             outState.putBoolean("remember", s.remember)
             outState.putBoolean("embedThumbnail", s.embedThumbnail)
+            outState.putBoolean("playlistFolder", s.playlistFolder)
+        }
+        if (flow.itemOverrides.isNotEmpty()) {
+            val ov = org.json.JSONObject()
+            flow.itemOverrides.forEach { (idx, s) ->
+                ov.put(idx.toString(), org.json.JSONObject().apply {
+                    put("mode", s.mode)
+                    put("quality", s.maxHeight ?: 0)
+                    put("compat", s.compat)
+                    put("subtitles", s.subtitles)
+                    put("fileName", s.fileName ?: org.json.JSONObject.NULL)
+                    put("remember", s.remember)
+                    put("embedThumbnail", s.embedThumbnail)
+                    put("playlistFolder", s.playlistFolder)
+                })
+            }
+            outState.putString("itemOverrides", ov.toString())
         }
         flow.selected?.let { outState.putIntArray("selected", it.toIntArray()) }
         outState.putString("waitingForFolder", flow.waitingForFolder?.name)
@@ -1592,10 +2214,43 @@ class ShareActivity : Activity() {
 
     private fun restore(state: Flow, saved: Bundle?) {
         if (saved == null) return
-        saved.getString("screen")?.let { state.page = Page.valueOf(it) }
+        saved.getString("screen")?.let { runCatching { Page.valueOf(it) }.getOrNull()?.let { p -> state.page = p } }
+        saved.getString("chooserReturnPage")?.let { runCatching { Page.valueOf(it) }.getOrNull()?.let { p -> state.chooserReturnPage = p } }
+        val itemIdx = saved.getInt("oneItemIndex", -1)
+        state.oneItemIndex = if (itemIdx >= 0) itemIdx else null
+        saved.getString("landscapeTab")?.let { runCatching { StashLandscapeT4.Tab.valueOf(it) }.getOrNull()?.let { t -> state.landscapeTab = t } }
         saved.getString("mode")?.let { mode ->
-            state.settings = ShareSettings(mode, saved.getInt("quality").takeIf { it > 0 }, saved.getBoolean("compat"),
-                saved.getBoolean("subtitles"), saved.getString("fileName"), saved.getBoolean("remember"), saved.getBoolean("embedThumbnail"))
+            state.settings = ShareSettings(
+                mode = mode,
+                maxHeight = saved.getInt("quality").takeIf { it > 0 },
+                compat = saved.getBoolean("compat"),
+                subtitles = saved.getBoolean("subtitles"),
+                fileName = saved.getString("fileName"),
+                remember = saved.getBoolean("remember"),
+                embedThumbnail = saved.getBoolean("embedThumbnail"),
+                playlistFolder = saved.getBoolean("playlistFolder", true),
+            )
+        }
+        saved.getString("itemOverrides")?.let { json ->
+            runCatching {
+                val ov = org.json.JSONObject(json)
+                val keys = ov.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val idx = key.toIntOrNull() ?: continue
+                    val o = ov.optJSONObject(key) ?: continue
+                    state.itemOverrides[idx] = ShareSettings(
+                        mode = o.optString("mode", "video"),
+                        maxHeight = o.optInt("quality", 0).takeIf { it > 0 },
+                        compat = o.optBoolean("compat", false),
+                        subtitles = o.optBoolean("subtitles", false),
+                        fileName = if (o.isNull("fileName")) null else o.optString("fileName"),
+                        remember = o.optBoolean("remember", false),
+                        embedThumbnail = o.optBoolean("embedThumbnail", false),
+                        playlistFolder = o.optBoolean("playlistFolder", true),
+                    )
+                }
+            }
         }
         state.selected = saved.getIntArray("selected")?.toSet()
         state.waitingForFolder = saved.getString("waitingForFolder")?.let(Action::valueOf)
@@ -1699,7 +2354,7 @@ class ShareActivity : Activity() {
                     activePointerId = ev.getPointerId(0)
                     downX = ev.rawX
                     downY = ev.rawY
-                    touchInGrab = detail == null && isInDragHandle(ev)
+                    touchInGrab = detail == null && landscapeT4 == null && isInDragHandle(ev)
                     recycleTracker()
                     tracker = VelocityTracker.obtain().apply { addMovement(ev) }
                     return false
@@ -1720,6 +2375,14 @@ class ShareActivity : Activity() {
             val dx = ev.rawX - downX
             val dy = ev.rawY - downY
             if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                if (isLandscape) {
+                    val canDragDown = dy > 0f && if (landscapeT4 != null) !canDetailScrollUp() else !sheet.canScrollVertically(-1)
+                    if (canDragDown) {
+                        beginDrag(DragMode.FROM_COMPACT, ev)
+                        return true
+                    }
+                    return false
+                }
                 if (detail == null || expandProgress < 0.5f) {
                     val canDragDown = dy > 0f && (touchInGrab || !sheet.canScrollVertically(-1))
                     val canDragUp = dy < 0f && canExpandToCustomize() && (touchInGrab || !sheet.canScrollVertically(1))
@@ -1744,7 +2407,7 @@ class ShareActivity : Activity() {
                         activePointerId = ev.getPointerId(0)
                         downX = ev.rawX
                         downY = ev.rawY
-                        touchInGrab = detail == null && isInDragHandle(ev)
+                        touchInGrab = detail == null && landscapeT4 == null && isInDragHandle(ev)
                         recycleTracker()
                         tracker = VelocityTracker.obtain().apply { addMovement(ev) }
                         return true
@@ -1777,9 +2440,15 @@ class ShareActivity : Activity() {
                 MotionEvent.ACTION_MOVE -> {
                     val dy = ev.rawY - dragAnchorRawY
                     val compact = compactHeight().coerceAtLeast(1f)
-                    val full = height.toFloat().coerceAtLeast(compact)
-                    val expandRange = (full - compact).coerceAtLeast(1f)
+                    val expanded = expandedHeight().coerceAtLeast(compact)
+                    val expandRange = (expanded - compact).coerceAtLeast(1f)
                     if (dragMode == DragMode.FROM_COMPACT) {
+                        if (isLandscape) {
+                            dismissOffset = dy.coerceAtLeast(0f)
+                            scrim.alpha = (1f - dismissOffset / compact).coerceIn(0f, 1f)
+                            applyVisualState()
+                            return true
+                        }
                         val startDelta = dragStartExpand * expandRange - dragStartDismiss
                         val targetDelta = startDelta - dy
                         if (targetDelta >= 0f) {
@@ -1787,17 +2456,20 @@ class ShareActivity : Activity() {
                             scrim.alpha = 1f
                             if (canExpandToCustomize()) {
                                 ensureCustomizePrepared()
+                                morphActive = !reduceMotion && flow.page == Page.CUSTOMIZE
                                 expandProgress = (targetDelta / expandRange).coerceIn(0f, 1f)
                             } else {
                                 expandProgress = 0f
                                 dismissOffset = 0f
                             }
                         } else {
+                            morphActive = false
                             expandProgress = 0f
                             dismissOffset = -targetDelta
                             scrim.alpha = (1f - dismissOffset / compact).coerceIn(0f, 1f)
                         }
                     } else {
+                        morphActive = !reduceMotion && flow.page == Page.CUSTOMIZE
                         expandProgress = (dragStartExpand - dy / expandRange).coerceIn(0f, 1f)
                         dismissOffset = 0f
                         scrim.alpha = 1f
@@ -1820,7 +2492,7 @@ class ShareActivity : Activity() {
                         val compact = compactHeight().coerceAtLeast(1f)
                         when {
                             dismissOffset > compact * 0.30f || (dismissOffset > 0f && vy > flingVelocity) -> dismissSheet()
-                            (expandProgress > 0.30f && vy <= flingVelocity) || (expandProgress > 0f && vy < -flingVelocity) -> settleToExpanded()
+                            !isLandscape && ((expandProgress > 0.30f && vy <= flingVelocity) || (expandProgress > 0f && vy < -flingVelocity)) -> settleToExpanded()
                             else -> springToCompact()
                         }
                     } else {
@@ -1864,10 +2536,19 @@ class ShareActivity : Activity() {
             return ev.y <= expanded.translationY + expanded.header.bottom
         }
 
-        private fun canDetailScrollUp(): Boolean = when (flow.page) {
-            Page.CUSTOMIZE -> customize?.canScrollVertically(-1) == true
-            Page.CHOOSER -> chooser?.list?.canScrollVertically(-1) == true
-            else -> false
+        private fun canDetailScrollUp(): Boolean {
+            landscapeT4?.let { t4 ->
+                for (i in 0 until t4.contentArea.childCount) {
+                    if (t4.contentArea.getChildAt(i).canScrollVertically(-1)) return true
+                }
+                return false
+            }
+            return when (flow.page) {
+                Page.CUSTOMIZE -> customize?.canScrollVertically(-1) == true
+                Page.CHOOSER -> chooser?.list?.canScrollVertically(-1) == true
+                Page.ONE_ITEM -> oneItem?.canScrollVertically(-1) == true
+                else -> false
+            }
         }
 
         private fun recycleTracker() {
@@ -1877,10 +2558,16 @@ class ShareActivity : Activity() {
     }
 
     private fun collapseDetailAfterDrag() {
+        morphActive = !reduceMotion && flow.page == Page.CUSTOMIZE
         flow.page = Page.SHEET
+        flow.oneItemIndex = null
         sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         val remaining = expandProgress.coerceIn(0.25f, 1f)
-        animateExpandTo(0f, (280L * remaining).roundToLong().coerceIn(140L, 280L)) { removeDetailIfSettled() }
+        animateExpandTo(0f, (280L * remaining).roundToLong().coerceIn(140L, 280L)) {
+            morphActive = false
+            removeDetailIfSettled()
+            applyVisualState()
+        }
     }
 
     private companion object {

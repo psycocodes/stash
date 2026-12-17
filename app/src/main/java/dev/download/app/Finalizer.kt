@@ -52,7 +52,7 @@ object Finalizer {
         val defaultStem = out.getString("stem")
         var stem = defaultStem
         val wanted = out.getString("ext")
-        val folder = out.str("folder")
+        val folder = out.str("folder") ?: destination.subfolder
         val results = mutableListOf<Uri>()
         val video = parts.firstOrNull { it.role == "video" }
         val audio = parts.firstOrNull { it.role == "audio" }

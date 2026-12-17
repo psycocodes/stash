@@ -111,10 +111,16 @@ object Store {
 }
 
 /** A Stash destination captured when the user confirms. A revoked custom grant fails closed. */
-internal data class ShareOutput(val tree: Uri?, val fileName: String?, val coverUrl: String? = null) {
+internal data class ShareOutput(
+    val tree: Uri?,
+    val fileName: String?,
+    val coverUrl: String? = null,
+    val subfolder: String? = null,
+) {
     fun json() = JSONObject().put("tree", tree?.toString() ?: JSONObject.NULL)
         .put("fileName", fileName ?: JSONObject.NULL)
         .put("coverUrl", coverUrl ?: JSONObject.NULL)
+        .put("subfolder", subfolder ?: JSONObject.NULL)
 
     fun stem(default: String, ext: String): String {
         val custom = fileName ?: return default
@@ -152,6 +158,11 @@ internal data class ShareOutput(val tree: Uri?, val fileName: String?, val cover
     }
 
     companion object {
-        fun read(o: JSONObject) = ShareOutput(o.str("tree")?.let(Uri::parse), o.str("fileName"), o.str("coverUrl"))
+        fun read(o: JSONObject) = ShareOutput(
+            o.str("tree")?.let(Uri::parse),
+            o.str("fileName"),
+            o.str("coverUrl"),
+            o.str("subfolder"),
+        )
     }
 }

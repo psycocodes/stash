@@ -27,6 +27,7 @@ data class ShareSettings(
     val fileName: String? = null,
     val remember: Boolean = false,
     val embedThumbnail: Boolean = false,
+    val playlistFolder: Boolean = true,
 ) {
     internal fun engineOptions(playlist: Boolean? = null): JSONObject = JSONObject()
         .put("mode", mode).put("max_height", maxHeight ?: JSONObject.NULL).put("compat", compat)
@@ -108,6 +109,17 @@ class ShareSnapshot internal constructor(internal val data: JSONObject) {
     fun bytes(settings: ShareSettings, selected: Set<Int> = this.selected): Long? =
         totalSize(selected.map { rows.getOrNull(it)?.bytes(settings) })
 
+    fun bytes(defaultSettings: ShareSettings, overrides: Map<Int, ShareSettings>, selected: Set<Int> = this.selected): Long? =
+        totalSize(selected.map { idx -> rows.getOrNull(idx)?.bytes(overrides[idx] ?: defaultSettings) })
+
+    fun hasDifferentSites(): Boolean = kind == ShareKind.LINKS &&
+        hasDifferentHostNames(rows.map { it.data.str("host") })
+
+    fun hasMixedMedia(selected: Set<Int> = this.selected): Boolean {
+        val kinds = selected.mapNotNull { rows.getOrNull(it)?.mediaKind }.ifEmpty { rows.map { it.mediaKind } }
+        return hasMixedMediaKinds(kinds)
+    }
+
     fun canEmbedThumbnail(settings: ShareSettings): Boolean = kind == ShareKind.VIDEO &&
         thumbnail?.let(Uri::parse)?.let { it.scheme == "https" && it.host != null && it.userInfo == null } == true &&
         choices.firstOrNull { it.matches(settings) }?.ext in setOf("mp4", "m4a")
@@ -119,9 +131,11 @@ class ShareSnapshot internal constructor(internal val data: JSONObject) {
     }
 
     private fun compatibleChoices(rows: List<ShareRow>): List<ShareChoice> {
+        if (hasDifferentSites()) return collectionChoices
         val known = rows.filter { it.choices.isNotEmpty() }
         val base = known.firstOrNull()?.choices ?: collectionChoices
-        return base.filter { c -> known.all { row -> row.choices.any { it.matches(c.applyTo(firstSettings)) } } }
+        val common = base.filter { c -> known.all { row -> row.choices.any { it.matches(c.applyTo(firstSettings)) } } }
+        return common.ifEmpty { collectionChoices }
     }
 }
 
@@ -140,12 +154,24 @@ internal class ShareRow(val data: JSONObject) {
     fun bytes(options: ShareSettings): Long? = if (fixed) choices.firstOrNull()?.bytes ?: data.longOrNull("bytes")
         else choices.firstOrNull { it.matches(options) }?.bytes
 
-    fun options(settings: ShareSettings, automatic: Boolean): ShareSettings {
+    fun options(settings: ShareSettings, automatic: Boolean, allowClosest: Boolean = false): ShareSettings {
         if (fixed) return ShareSettings(subtitles = false)
         val requested = if (automatic) this.settings else settings
         if (choices.isEmpty() || choices.any { it.matches(requested) }) return requested
-        if (automatic) return (choices.firstOrNull { it.mode == requested.mode && it.compat == requested.compat }
-            ?: choices.first()).applyTo(requested)
+        if (automatic || allowClosest) {
+            val sameKind = choices.filter { it.mode == requested.mode && it.compat == requested.compat }
+                .ifEmpty { choices.filter { it.mode == requested.mode } }
+                .ifEmpty { choices }
+            val cap = requested.maxHeight
+            val closest = if (cap != null) {
+                sameKind.filter { (it.maxHeight ?: it.height ?: Int.MAX_VALUE) <= cap }
+                    .maxByOrNull { it.maxHeight ?: it.height ?: 0 }
+                    ?: sameKind.minByOrNull { it.maxHeight ?: it.height ?: Int.MAX_VALUE }
+            } else {
+                sameKind.maxByOrNull { it.maxHeight ?: it.height ?: Int.MAX_VALUE }
+            }
+            return (closest ?: choices.first()).applyTo(requested)
+        }
         throw CoreError("$title isn't available in that format or quality")
     }
 }
@@ -286,4 +312,73 @@ internal fun totalSize(sizes: List<Long?>): Long? {
         total += size
     }
     return total
+}
+
+internal fun formatLabelText(mode: String, compat: Boolean): String = when {
+    mode == "audio" && compat -> "Audio · M4A"
+    mode == "audio" -> "Audio only"
+    compat -> "Video · MP4"
+    else -> "Video"
+}
+
+internal fun qualityLabelText(settings: ShareSettings): String =
+    settings.maxHeight?.let { "${it}p" } ?: "Best"
+
+internal fun computeAggregateFormatLabel(itemSettings: List<ShareSettings>): String {
+    if (itemSettings.isEmpty()) return "Video"
+    val kinds = itemSettings.map { it.mode to it.compat }.distinct()
+    if (kinds.size > 1) return "Custom"
+    val (mode, compat) = kinds.single()
+    return formatLabelText(mode, compat)
+}
+
+internal fun computeAggregateQualityLabel(itemSettings: List<ShareSettings>): String {
+    if (itemSettings.isEmpty()) return "Best"
+    val videos = itemSettings.filter { it.mode == "video" }
+    val source = videos.ifEmpty { itemSettings }
+    val heights = source.map { it.maxHeight }.distinct()
+    if (heights.size > 1) return "Custom"
+    return heights.single()?.let { "${it}p" } ?: "Best"
+}
+
+internal fun computeAggregateSubtitlesLabel(itemSettings: List<ShareSettings>, supported: Boolean): String {
+    if (!supported) return "Off"
+    if (itemSettings.isEmpty()) return "Off"
+    val subs = itemSettings.map { it.subtitles }.distinct()
+    if (subs.size > 1) return "Custom"
+    return if (subs.single()) "On" else "Off"
+}
+
+internal fun isItemCustomized(
+    index: Int,
+    defaultSettings: ShareSettings,
+    overrides: Map<Int, ShareSettings>,
+): Boolean {
+    val custom = overrides[index] ?: return false
+    return custom.mode != defaultSettings.mode ||
+        custom.compat != defaultSettings.compat ||
+        custom.maxHeight != defaultSettings.maxHeight ||
+        custom.subtitles != defaultSettings.subtitles
+}
+
+internal fun updateAllOverrides(
+    defaultSettings: ShareSettings,
+    overrides: Map<Int, ShareSettings>,
+    transform: (ShareSettings) -> ShareSettings,
+): Pair<ShareSettings, Map<Int, ShareSettings>> {
+    val newDefault = transform(defaultSettings)
+    val newOverrides = mutableMapOf<Int, ShareSettings>()
+    for ((idx, cur) in overrides) {
+        val updated = transform(cur)
+        if (updated != newDefault) newOverrides[idx] = updated
+    }
+    return newDefault to newOverrides
+}
+
+internal fun hasDifferentHostNames(hosts: Iterable<String?>): Boolean =
+    hosts.mapNotNull { it?.trim()?.takeIf(String::isNotBlank)?.lowercase(Locale.ROOT) }.distinct().size > 1
+
+internal fun hasMixedMediaKinds(kinds: Iterable<ShareMediaKind>): Boolean {
+    val list = kinds.toList()
+    return ShareMediaKind.PHOTO in list && list.any { it != ShareMediaKind.PHOTO }
 }

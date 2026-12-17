@@ -32,10 +32,12 @@ import kotlin.math.roundToInt
 /** The same silhouette and measured body for loading, clips, collections, files and streams. */
 class StashCard(context: Context) : FrameLayout(context) {
     private val surface = context.getColor(R.color.surface)
+    private val outlineColor = context.getColor(R.color.outline)
     private val baseWidth = Ui.dp(context, 328)
     private val basePictureHeight = Ui.dp(context, 200)
-    private val minPictureHeight = Ui.dp(context, 76)
+    private val minPictureHeight = Ui.dp(context, 60)
     private val flapOverlap = Ui.dp(context, 50)
+    private val deckGap = Ui.dp(context, 14)
     private var pictureHeight = basePictureHeight
     private var flapOffset = pictureHeight - flapOverlap
     var maxPictureHeight: Int = Int.MAX_VALUE
@@ -45,21 +47,79 @@ class StashCard(context: Context) : FrameLayout(context) {
                 requestLayout()
             }
         }
+    var deck: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                setPadding(0, 0, 0, if (value) deckGap else 0)
+                requestLayout()
+                invalidate()
+            }
+        }
+    var compactLandscape: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                val radius = if (value) 20 else 24
+                ready.background = Ui.rounded(context, surface, radius)
+                skeleton.background = Ui.rounded(context, surface, radius)
+                ready.applyMetrics()
+                skeleton.applyMetrics()
+                requestLayout()
+                invalidate()
+            }
+        }
     private val inset = Ui.dp(context, 16)
     private val ready = ReadyLayer()
     private val skeleton = SkeletonLayer()
+    private val deckFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surface }
+    private val deckStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = outlineColor
+        style = Paint.Style.STROKE
+        strokeWidth = Ui.dp(context, 1).toFloat()
+    }
+    private val deckRect = android.graphics.RectF()
     private var revealed = false
     private var fileSize = false
     private var dissolve: ValueAnimator? = null
     private var reducedFade: Runnable? = null
 
     init {
-        background = Ui.rounded(context, surface, 24)
-        clipToOutline = true
+        setWillNotDraw(false)
+        clipChildren = false
+        clipToPadding = false
+        ready.background = Ui.rounded(context, surface, 24)
+        ready.clipToOutline = true
+        skeleton.background = Ui.rounded(context, surface, 24)
+        skeleton.clipToOutline = true
         addView(skeleton, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(ready, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         ready.visibility = INVISIBLE
         skeleton.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (!deck || width <= 0 || height <= 0) return
+        val cardW = width.toFloat()
+        val frontH = (height - paddingBottom).toFloat().coerceAtLeast(0f)
+        if (frontH <= 0f) return
+        val r = Ui.dp(context, if (compactLandscape) 20 else 24).toFloat()
+        val layers = listOf(
+            Triple(0.90f, Ui.dp(context, 14).toFloat(), 0.40f),
+            Triple(0.95f, Ui.dp(context, 7).toFloat(), 0.70f),
+        )
+        for ((scale, yShift, alphaFrac) in layers) {
+            val w = cardW * scale
+            val left = (cardW - w) / 2f
+            val top = yShift
+            val bottom = frontH + yShift
+            deckRect.set(left, top, left + w, bottom)
+            deckFill.alpha = (255 * alphaFrac).roundToInt()
+            deckStroke.alpha = (255 * alphaFrac).roundToInt()
+            canvas.drawRoundRect(deckRect, r, r, deckFill)
+            canvas.drawRoundRect(deckRect, r, r, deckStroke)
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -70,8 +130,16 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
         val cardWidth = MeasureSpec.getSize(spec)
         if (cardWidth > 0) {
-            val scaled = scaleCardPictureHeight(cardWidth, baseWidth, basePictureHeight)
-            val newPictureHeight = capCardPictureHeight(scaled, maxPictureHeight, minPictureHeight)
+            val heightMode = MeasureSpec.getMode(heightMeasureSpec)
+            val deckPad = if (deck) deckGap else 0
+            val newPictureHeight = if (heightMode == MeasureSpec.EXACTLY) {
+                val targetTotal = MeasureSpec.getSize(heightMeasureSpec) - deckPad
+                val bodyH = if (ready.bodyHeight() > 0) ready.bodyHeight() else Ui.dp(context, 110)
+                (targetTotal - (bodyH - flapOverlap)).coerceAtLeast(minPictureHeight)
+            } else {
+                val scaled = scaleCardPictureHeight(cardWidth, baseWidth, basePictureHeight)
+                capCardPictureHeight(scaled, (maxPictureHeight - deckPad).coerceAtLeast(0), minPictureHeight)
+            }
             if (newPictureHeight != pictureHeight) {
                 pictureHeight = newPictureHeight
                 flapOffset = (pictureHeight - flapOverlap).coerceAtLeast(0)
@@ -82,9 +150,13 @@ class StashCard(context: Context) : FrameLayout(context) {
         super.onMeasure(spec, heightMeasureSpec)
     }
 
+    fun currentPictureHeight(): Int = pictureHeight
+    fun cardBottomDeckOffset(): Int = if (deck) deckGap else 0
+    fun cardCornerRadiusDp(): Int = if (compactLandscape) 20 else 24
+
     fun nonPictureHeight(): Int {
         val bodyH = if (ready.bodyHeight() > 0) ready.bodyHeight() else Ui.dp(context, 125)
-        return (bodyH - flapOverlap).coerceAtLeast(Ui.dp(context, 64))
+        return (bodyH - flapOverlap).coerceAtLeast(Ui.dp(context, 64)) + (if (deck) deckGap else 0)
     }
 
     fun reset() {
@@ -288,17 +360,28 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
 
         fun applyMetrics() {
+            val padH = if (compactLandscape) Ui.dp(context, 14) else inset
+            val padB = if (compactLandscape) Ui.dp(context, 12) else inset
+            body.setPadding(padH, Ui.dp(context, if (compactLandscape) 10 else 12), padH, padB)
+            source.textSize = if (compactLandscape) 14f else 15f
+            meta.textSize = if (compactLandscape) 12f else 13f
+            title.textSize = if (compactLandscape) 15f else 19f
+            val lh = if (compactLandscape) 18.75 else 23.75
+            title.setLineHeight(Ui.sp(context, lh).toInt())
+            title.minHeight = Ui.sp(context, lh * 2).toInt()
             picture.layoutParams = (picture.layoutParams as LayoutParams).apply { height = pictureHeight }
             body.layoutParams = (body.layoutParams as LayoutParams).apply { topMargin = flapOffset }
             stat.layoutParams = (stat.layoutParams as LayoutParams).apply {
-                topMargin = Ui.dp(context, if (pictureHeight < Ui.dp(context, 120)) 8 else 14)
+                topMargin = Ui.dp(context, if (pictureHeight < Ui.dp(context, 120) || compactLandscape) 10 else 14)
+                rightMargin = padH
+                leftMargin = padH
             }
             flap.invalidate()
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val cardW = MeasureSpec.getSize(widthMeasureSpec)
-            val textLimit = (cardW - Ui.dp(context, 100)).coerceAtLeast(inset)
+            val textLimit = (cardW - Ui.dp(context, if (compactLandscape) 72 else 100)).coerceAtLeast(inset)
             if (source.maxWidth != textLimit) source.maxWidth = textLimit
             if (meta.maxWidth != textLimit) meta.maxWidth = textLimit
             fitNumber(cardW)
@@ -308,14 +391,15 @@ class StashCard(context: Context) : FrameLayout(context) {
         private fun fitNumber(cardW: Int) {
             val content = number.text
             if (content.isNullOrEmpty() || cardW <= 0) return
+            val baseSp = if (compactLandscape) 25f else 30f
             val maxWidth = (cardW - 2 * inset).coerceAtLeast(Ui.dp(context, 96)).toFloat()
-            number.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+            number.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp)
             val drawableWidth = number.compoundDrawables.firstOrNull()?.bounds?.width()?.let {
                 it + number.compoundDrawablePadding
             } ?: 0
             val desired = Layout.getDesiredWidth(content, number.paint) + drawableWidth
             if (desired > maxWidth && desired > 0f) {
-                val scaled = (30f * (maxWidth / desired)).coerceIn(18f, 30f)
+                val scaled = (baseSp * (maxWidth / desired)).coerceIn(16f, baseSp)
                 number.setTextSize(TypedValue.COMPLEX_UNIT_SP, scaled)
             }
         }
@@ -430,10 +514,16 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
 
         fun applyMetrics() {
+            val padH = if (compactLandscape) Ui.dp(context, 14) else inset
+            body.setPadding(padH, Ui.dp(context, if (compactLandscape) 10 else 14), padH, padH)
+            headlineView.textSize = if (compactLandscape) 14f else 17f
+            detailView.textSize = if (compactLandscape) 11.5f else 13f
             field.layoutParams = (field.layoutParams as LayoutParams).apply { height = pictureHeight }
             body.layoutParams = (body.layoutParams as LayoutParams).apply { topMargin = flapOffset }
             stat.layoutParams = (stat.layoutParams as LayoutParams).apply {
-                topMargin = Ui.dp(context, if (pictureHeight < Ui.dp(context, 120)) 8 else 14)
+                topMargin = Ui.dp(context, if (pictureHeight < Ui.dp(context, 120) || compactLandscape) 10 else 14)
+                rightMargin = padH
+                leftMargin = padH
             }
             flap.invalidate()
         }
