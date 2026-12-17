@@ -8,12 +8,13 @@ import java.util.Locale
 enum class ShareKind { VIDEO, PLAYLIST, LINKS, FILE, LIVE }
 
 enum class ShareMediaKind {
-    VIDEO, PHOTO, AUDIO;
+    VIDEO, PHOTO, AUDIO, GIF;
 
     companion object {
-        fun fromProbe(value: String?): ShareMediaKind = when (value?.lowercase(Locale.ROOT)) {
-            "photo" -> PHOTO
-            "audio" -> AUDIO
+        fun fromProbe(value: String?, isGif: Boolean = false): ShareMediaKind = when {
+            value?.equals("gif", ignoreCase = true) == true || isGif -> GIF
+            value?.equals("photo", ignoreCase = true) == true -> PHOTO
+            value?.equals("audio", ignoreCase = true) == true -> AUDIO
             else -> VIDEO
         }
     }
@@ -97,6 +98,10 @@ class ShareSnapshot internal constructor(internal val data: JSONObject) {
                 height = choice.height.takeIf { kind == ShareKind.VIDEO })
         }
     }
+    val isGif: Boolean = kind == ShareKind.VIDEO && (
+        rows.firstOrNull()?.isGif == true ||
+        (choices.isNotEmpty() && choices.all { it.ext.equals("gif", ignoreCase = true) })
+    )
     val settings: ShareSettings = initialSettings(firstSettings)
     val items = rows.map { row ->
         ShareItem(row.title, row.data.str("thumbnail"), row.data.longOrNull("duration"),
@@ -141,11 +146,16 @@ class ShareSnapshot internal constructor(internal val data: JSONObject) {
 
 internal class ShareRow(val data: JSONObject) {
     val kind = ShareKind.valueOf(data.getString("kind"))
-    val mediaKind: ShareMediaKind = ShareMediaKind.fromProbe(data.str("mediaKind"))
     val title = data.getString("title")
     val available = data.isNull("error")
     val fixed = kind == ShareKind.FILE || kind == ShareKind.LIVE
     val choices = data.optJSONArray("choices")?.objects()?.map(ShareChoice::read).orEmpty()
+    val isGif: Boolean = isGifProbe(
+        flag = data.optBoolean("gif"),
+        mediaKind = data.str("mediaKind"),
+        choiceExts = choices.map { it.ext },
+    )
+    val mediaKind: ShareMediaKind = ShareMediaKind.fromProbe(data.str("mediaKind"), isGif = isGif)
     val settings = ShareSettings.read(data.optJSONObject("options") ?: JSONObject(), data.optBoolean("remembered"))
     val url = data.str("url")
     val uri = data.str("uri")
@@ -281,6 +291,7 @@ internal fun playlistLabels(allKinds: List<ShareMediaKind>, selectedKinds: List<
     val n = selectedKinds.size
     val cardLabel = when (distinctSelected.singleOrNull()) {
         ShareMediaKind.PHOTO -> "Photos"
+        ShareMediaKind.GIF -> if (n == 1) "GIF" else "GIFs"
         ShareMediaKind.VIDEO -> "Videos"
         else -> "Items"
     }
@@ -288,16 +299,18 @@ internal fun playlistLabels(allKinds: List<ShareMediaKind>, selectedKinds: List<
         n == 0 -> "Stash"
         distinctSelected.size > 1 -> "Stash post"
         distinctSelected.singleOrNull() == ShareMediaKind.PHOTO -> if (n == 1) "Stash 1 photo" else "Stash $n photos"
+        distinctSelected.singleOrNull() == ShareMediaKind.GIF -> if (n == 1) "Stash GIF" else "Stash $n GIFs"
         distinctSelected.singleOrNull() == ShareMediaKind.VIDEO -> if (n == 1) "Stash 1 video" else "Stash $n videos"
         else -> if (n == 1) "Stash 1 item" else "Stash $n items"
     }
     val chooserTitle = when (distinctAll.singleOrNull()) {
         ShareMediaKind.PHOTO -> "Choose photos"
+        ShareMediaKind.GIF -> "Choose GIFs"
         ShareMediaKind.VIDEO -> "Choose videos"
         else -> "Choose items"
     }
-    val hasMediaChoices = distinctSelected.singleOrNull() != ShareMediaKind.PHOTO
-    val metaLabel = if (distinctAll.singleOrNull() == ShareMediaKind.PHOTO || distinctAll.size > 1) "post" else "playlist"
+    val hasMediaChoices = distinctSelected.singleOrNull() !in setOf(ShareMediaKind.PHOTO, ShareMediaKind.GIF)
+    val metaLabel = if (distinctAll.singleOrNull() == ShareMediaKind.PHOTO || distinctAll.singleOrNull() == ShareMediaKind.GIF || distinctAll.size > 1) "post" else "playlist"
     return PlaylistLabels(cardLabel, actionLabel, chooserTitle, hasMediaChoices, metaLabel)
 }
 
@@ -382,3 +395,7 @@ internal fun hasMixedMediaKinds(kinds: Iterable<ShareMediaKind>): Boolean {
     val list = kinds.toList()
     return ShareMediaKind.PHOTO in list && list.any { it != ShareMediaKind.PHOTO }
 }
+
+internal fun isGifProbe(flag: Boolean, mediaKind: String?, choiceExts: List<String>): Boolean =
+    flag || mediaKind?.equals("gif", ignoreCase = true) == true ||
+        (choiceExts.isNotEmpty() && choiceExts.all { it.equals("gif", ignoreCase = true) })

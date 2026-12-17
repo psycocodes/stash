@@ -730,6 +730,7 @@ class ShareActivity : Activity() {
                     val row = data.rows[idx]
                     val sectionLabel = when (row.mediaKind) {
                         ShareMediaKind.PHOTO -> "Just this photo"
+                        ShareMediaKind.GIF -> "Just this GIF"
                         ShareMediaKind.AUDIO -> "Just this audio"
                         else -> "Just this video"
                     }
@@ -847,7 +848,11 @@ class ShareActivity : Activity() {
     private fun reveal(data: ShareSnapshot) {
         previewDrawn = true
         val (label, number) = when (data.kind) {
-            ShareKind.VIDEO -> (if (data.duration != null) "Length" else "") to stashDuration(data.duration).orEmpty()
+            ShareKind.VIDEO -> when {
+                data.isGif -> (if (data.duration != null) "GIF" else "") to (stashDuration(data.duration) ?: "GIF")
+                data.duration != null -> "Length" to stashDuration(data.duration).orEmpty()
+                else -> "" to ""
+            }
             ShareKind.PLAYLIST -> data.playlistLabels(selected).cardLabel to cardNumber(data)
             ShareKind.LINKS -> "Links" to cardNumber(data)
             ShareKind.FILE -> "" to stashSize(data.bytes(settings)).orEmpty()
@@ -1022,6 +1027,7 @@ class ShareActivity : Activity() {
                 selectedKinds = selected.sorted().mapNotNull { data.rows.getOrNull(it)?.mediaKind },
                 selectedCount = n,
                 hasAttachments = flow.request.hasAttachments,
+                isGif = data.isGif,
             )
         }
         button.setLabel(label, size.takeUnless { flow.busy }, enabled && n > 0, live = data.kind == ShareKind.LIVE && !flow.busy)
@@ -1053,17 +1059,22 @@ class ShareActivity : Activity() {
             StashSetting("Format", data.liveFormat?.uppercase()?.let { "$it · as aired" } ?: "As aired"),
         )
         ShareKind.FILE -> emptyList()
-        else -> if (hasConfigurableMedia(data)) listOf(format(data), quality(data), subtitles(data)) else emptyList()
+        else -> when {
+            data.isGif -> listOf(StashSetting("Format", "GIF"))
+            hasConfigurableMedia(data) -> listOf(format(data), quality(data), subtitles(data))
+            else -> emptyList()
+        }
     }
 
-    private fun hasConfigurableMedia(data: ShareSnapshot) = data.rows.any { it.available && !it.fixed } &&
+    private fun hasConfigurableMedia(data: ShareSnapshot) = !data.isGif &&
+        data.rows.any { it.available && !it.fixed && it.mediaKind != ShareMediaKind.GIF } &&
         (data.kind != ShareKind.PLAYLIST || data.playlistLabels(selected).hasMediaChoices)
 
     private fun formatLabel(mode: String, compat: Boolean) = formatLabelText(mode, compat)
 
     private fun tickedConfigurableSettings(data: ShareSnapshot): List<ShareSettings> = selected.sorted().mapNotNull { idx ->
         val row = data.rows.getOrNull(idx)
-        if (row != null && row.available && !row.fixed && row.mediaKind != ShareMediaKind.PHOTO) flow.itemSettings(idx) else null
+        if (row != null && row.available && !row.fixed && row.mediaKind !in setOf(ShareMediaKind.PHOTO, ShareMediaKind.GIF)) flow.itemSettings(idx) else null
     }
 
     private fun applyAllSettingsUpdate(transform: (ShareSettings) -> ShareSettings) {
@@ -1139,6 +1150,9 @@ class ShareActivity : Activity() {
         if (row.mediaKind == ShareMediaKind.PHOTO) {
             return listOf(StashSetting("Format", "Original"))
         }
+        if (row.mediaKind == ShareMediaKind.GIF) {
+            return listOf(StashSetting("Format", "GIF"))
+        }
         if (row.fixed) {
             return listOf(StashSetting("Format", row.choices.firstOrNull()?.ext?.uppercase() ?: "File"))
         }
@@ -1185,6 +1199,9 @@ class ShareActivity : Activity() {
         val dur = stashDuration(item.duration)
         if (row.mediaKind == ShareMediaKind.PHOTO) {
             return listOfNotNull(dur, "Photo", "Original").joinToString(" · ") to null
+        }
+        if (row.mediaKind == ShareMediaKind.GIF) {
+            return listOfNotNull(dur, "GIF").joinToString(" · ") to null
         }
         val eff = flow.itemSettings(index)
         val kindWord = when (row.mediaKind) {

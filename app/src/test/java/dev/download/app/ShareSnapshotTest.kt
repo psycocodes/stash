@@ -250,4 +250,25 @@ class ShareSnapshotTest {
         assertTrue(hasMixedMediaKinds(listOf(ShareMediaKind.VIDEO, ShareMediaKind.PHOTO)))
         assertFalse(hasMixedMediaKinds(listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO)))
     }
+
+    @Test fun gifDetectionAndWording() {
+        assertEquals(ShareMediaKind.GIF, ShareMediaKind.fromProbe("gif"))
+        assertEquals(ShareMediaKind.GIF, ShareMediaKind.fromProbe(null, isGif = true))
+        assertTrue(isGifProbe(flag = false, mediaKind = null, choiceExts = listOf("gif", "gif")))
+        assertTrue(isGifProbe(flag = true, mediaKind = null, choiceExts = emptyList()))
+        assertFalse(isGifProbe(flag = false, mediaKind = "video", choiceExts = listOf("mp4", "webm")))
+
+        assertEquals(
+            "Stash GIF",
+            stashActionLabel(ShareKind.VIDEO, listOf(ShareMediaKind.GIF), listOf(ShareMediaKind.GIF), 1, hasAttachments = false, isGif = true),
+        )
+        assertEquals(
+            PlaylistLabels("GIF", "Stash GIF", "Choose GIFs", hasMediaChoices = false, metaLabel = "post"),
+            playlistLabels(listOf(ShareMediaKind.GIF), listOf(ShareMediaKind.GIF)),
+        )
+        assertEquals(
+            PlaylistLabels("GIFs", "Stash 2 GIFs", "Choose GIFs", hasMediaChoices = false, metaLabel = "post"),
+            playlistLabels(listOf(ShareMediaKind.GIF, ShareMediaKind.GIF), listOf(ShareMediaKind.GIF, ShareMediaKind.GIF)),
+        )
+    }
 }

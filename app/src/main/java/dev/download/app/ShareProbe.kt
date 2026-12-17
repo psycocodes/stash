@@ -366,6 +366,7 @@ object ShareProbe {
                     .put("siteKey", first.getString("siteKey")).put("remembered", first.optBoolean("remembered"))
                     .apply {
                         entryKind?.let { put("mediaKind", it) }
+                        if (entry.optBoolean("gif")) put("gif", true)
                         entry.str("thumbnail")?.let { put("thumbnail", it) }
                         entry.longOrNull("duration")?.takeIf { it >= 0 }?.let { put("duration", it) }
                         if (url == null) put("error", unavailable)

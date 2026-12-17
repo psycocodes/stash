@@ -201,7 +201,7 @@ internal fun buildReadyNotificationModel(snapshot: ShareSnapshot): ReadyNotifica
         selectedKinds = snapshot.selected.sorted().mapNotNull { snapshot.rows.getOrNull(it)?.mediaKind },
         selectedCount = snapshot.selected.size,
         hasAttachments = false,
-        isGif = false,
+        isGif = snapshot.isGif,
     )
     return ReadyNotificationModel(
         title = "Ready to stash",
