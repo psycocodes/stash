@@ -21,9 +21,4 @@ class StashCardMotionTest {
         assertEquals(listOf("0:01"), statRevealSteps("0:01"))
         assertEquals(listOf(""), statRevealSteps(""))
     }
-
-    @Test fun headerDragFollowsAtHalfFingerTravel() {
-        assertEquals(50f, applyHeaderDragResistance(100f), 0.001f)
-        assertEquals(0f, applyHeaderDragResistance(-40f), 0.001f)
-    }
 }

@@ -2,6 +2,7 @@ package dev.download.app
 
 import android.Manifest
 import android.animation.Animator
+import android.animation.ArgbEvaluator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
@@ -111,7 +112,7 @@ class ShareActivity : Activity() {
         }
     }
 
-    private enum class DragMode { IDLE, FROM_COMPACT, FROM_DETAIL }
+    private enum class DragMode { IDLE, DRAG }
 
     private lateinit var flow: Flow
     private val ui = Handler(Looper.getMainLooper())
@@ -150,7 +151,7 @@ class ShareActivity : Activity() {
     private var stripAnimator: ValueAnimator? = null
     private var entryAnimator: ValueAnimator? = null
     private var flyAnimator: ValueAnimator? = null
-    private var detailPullAnimator: ValueAnimator? = null
+    private var openAnimator: ValueAnimator? = null
     private var flyPill: StashFlyPillView? = null
     private var pendingExpandOnLayout: View.OnLayoutChangeListener? = null
     private var pendingExpandPreDraw: ViewTreeObserver.OnPreDrawListener? = null
@@ -158,7 +159,7 @@ class ShareActivity : Activity() {
     private var expandProgress = 0f
     private var dismissOffset = 0f
     private var stripOffset = 0f
-    private var detailPullOffset = 0f
+    private var openPull = 0f
     private var dragMode = DragMode.IDLE
     private var dismissing = false
     private var previewDrawn = false
@@ -172,7 +173,6 @@ class ShareActivity : Activity() {
     private var firstLayoutCompleted = false
     private var pendingReadyEntry = false
     private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
-    private val flingVelocity by lazy { max(ViewConfiguration.get(this).scaledMinimumFlingVelocity * 4, dp(500)).toFloat() }
 
     private val snapshot: ShareSnapshot? get() = flow.preview?.getOrNull()
     private val settings: ShareSettings get() = flow.settings ?: ShareSettings()
@@ -1319,8 +1319,6 @@ class ShareActivity : Activity() {
         render()
     }
 
-    private fun canExpandToCustomize() = !isLandscape && snapshot != null && !flow.busy && flow.receipt == null
-
     private fun handleLandscapeBack() {
         when {
             menus.isShowing -> menus.dismiss()
@@ -1436,12 +1434,6 @@ class ShareActivity : Activity() {
         }
     }
 
-    private fun ensureCustomizePrepared() {
-        if (detail != null || landscapeT4 != null || !canExpandToCustomize()) return
-        prepareDetail(Page.CUSTOMIZE)
-        render()
-    }
-
     private fun isMorphReady(): Boolean {
         if (isLandscape) {
             val t4 = landscapeT4 ?: return false
@@ -1499,12 +1491,6 @@ class ShareActivity : Activity() {
         scrim.alpha = 1f
         val wasExpanded = existingDetail != null && expandProgress == 1f
         expandAnimator?.cancel()
-        detailPullAnimator?.cancel()
-        detailPullAnimator = null
-        val hadPullOffset = detailPullOffset > 0f
-        if (animate || !wasExpanded) {
-            detailPullOffset = 0f
-        }
         val full = prepareDetail(page)
         flow.page = page
         sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -1513,12 +1499,7 @@ class ShareActivity : Activity() {
         if (!animate || wasExpanded) {
             morphActive = false
             expandProgress = 1f
-            if (hadPullOffset && !animate && !reduceMotion) {
-                animateDetailPullToZero(180L)
-            } else {
-                detailPullOffset = 0f
-                applyVisualState()
-            }
+            applyVisualState()
             if (reduceMotion) {
                 sheet.alpha = 0f
                 full.alpha = 1f
@@ -1545,9 +1526,6 @@ class ShareActivity : Activity() {
         menus.dismiss()
         clearPendingExpandLayout()
         expandAnimator?.cancel()
-        detailPullAnimator?.cancel()
-        detailPullAnimator = null
-        detailPullOffset = 0f
         val wasCustomize = flow.page == Page.CUSTOMIZE
         flow.page = Page.SHEET
         flow.oneItemIndex = null
@@ -1582,86 +1560,6 @@ class ShareActivity : Activity() {
                 removeDetailIfSettled()
                 applyVisualState()
             }
-        }
-    }
-
-    private fun settleToExpanded() {
-        val data = snapshot ?: return springToCompact()
-        if (detail == null && landscapeT4 == null) {
-            prepareDetail(Page.CUSTOMIZE)
-            flow.page = Page.CUSTOMIZE
-            render()
-        } else if (flow.page == Page.SHEET) {
-            flow.page = if (chooser != null) Page.CHOOSER else Page.CUSTOMIZE
-            render()
-        }
-        sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        when (data.kind) {
-            ShareKind.PLAYLIST -> card.updateNumber(cardNumber(data), data.playlistLabels(selected).cardLabel)
-            ShareKind.LINKS -> card.updateNumber(cardNumber(data))
-            else -> Unit
-        }
-        morphActive = !reduceMotion && flow.page == Page.CUSTOMIZE
-        if (detailPullOffset > 0f) animateDetailPullToZero(220L)
-        val remaining = (1f - expandProgress).coerceIn(0.25f, 1f)
-        animateExpandTo(1f, (280L * remaining).roundToLong().coerceIn(140L, 280L)) {
-            morphActive = false
-            applyVisualState()
-        }
-    }
-
-    private fun springToCompact() {
-        expandAnimator?.cancel()
-        dismissAnimator?.cancel()
-        detailPullAnimator?.cancel()
-        detailPullAnimator = null
-        detailPullOffset = 0f
-        val hasExpand = expandProgress > 0f
-        val hasDismiss = dismissOffset > 0f
-        if (!hasExpand && !hasDismiss) {
-            morphActive = false
-            scrim.alpha = 1f
-            removeDetailIfSettled()
-            return
-        }
-        if (reduceMotion) {
-            morphActive = false
-            expandProgress = 0f
-            dismissOffset = 0f
-            scrim.alpha = 1f
-            removeDetailIfSettled()
-            applyVisualState()
-            return
-        }
-        val startExpand = expandProgress
-        val startDismiss = dismissOffset
-        val startScrim = scrim.alpha
-        morphActive = startExpand > 0f && flow.page == Page.CUSTOMIZE
-        expandAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 260
-            interpolator = stashEase
-            addUpdateListener { anim ->
-                val t = anim.animatedValue as Float
-                expandProgress = startExpand * (1f - t)
-                dismissOffset = startDismiss * (1f - t)
-                scrim.alpha = startScrim + (1f - startScrim) * t
-                applyVisualState()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(animation: Animator) { cancelled = true }
-                override fun onAnimationEnd(animation: Animator) {
-                    if (!cancelled) {
-                        morphActive = false
-                        expandProgress = 0f
-                        dismissOffset = 0f
-                        scrim.alpha = 1f
-                        removeDetailIfSettled()
-                        applyVisualState()
-                    }
-                }
-            })
-            start()
         }
     }
 
@@ -1778,41 +1676,7 @@ class ShareActivity : Activity() {
     private fun currentSheetTop(): Float {
         val full = sheetShell.height.toFloat()
         if (full <= 0f) return 0f
-        return (full - visibleSheetHeight() + detailPullOffset).coerceIn(0f, full)
-    }
-
-    private fun isSubPageDetail(): Boolean =
-        !isLandscape && nextDetailBackPage(flow.page, flow.chooserReturnPage, flow.oneItemReturnPage) != Page.SHEET
-
-    private fun animateDetailPullToZero(durationMs: Long = 180L) {
-        detailPullAnimator?.cancel()
-        detailPullAnimator = null
-        if (reduceMotion || detailPullOffset <= 0f) {
-            detailPullOffset = 0f
-            applyVisualState()
-            return
-        }
-        val start = detailPullOffset
-        detailPullAnimator = ValueAnimator.ofFloat(start, 0f).apply {
-            duration = durationMs
-            interpolator = stashEase
-            addUpdateListener { anim ->
-                detailPullOffset = anim.animatedValue as Float
-                applyVisualState()
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                private var cancelled = false
-                override fun onAnimationCancel(animation: Animator) { cancelled = true }
-                override fun onAnimationEnd(animation: Animator) {
-                    if (!cancelled) {
-                        detailPullOffset = 0f
-                        detailPullAnimator = null
-                        applyVisualState()
-                    }
-                }
-            })
-            start()
-        }
+        return (full - visibleSheetHeight() - openPull).coerceIn(0f, full)
     }
 
     private fun rectInShell(view: View): RectF? {
@@ -1966,9 +1830,6 @@ class ShareActivity : Activity() {
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
         stripAnimator?.cancel()
-        detailPullAnimator?.cancel()
-        detailPullAnimator = null
-        detailPullOffset = 0f
         scrim.animate().cancel()
         sheetShell.animate().cancel()
         if (reduceMotion) {
@@ -2257,9 +2118,6 @@ class ShareActivity : Activity() {
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
         stripAnimator?.cancel()
-        detailPullAnimator?.cancel()
-        detailPullAnimator = null
-        detailPullOffset = 0f
         scrim.animate().cancel()
         sheetShell.animate().cancel()
 
@@ -2321,12 +2179,12 @@ class ShareActivity : Activity() {
             menus.isShowing -> menus.dismiss()
             flow.busy -> Unit
             isLandscape && landscapeT4 != null -> handleLandscapeBack()
-            detail != null -> navigateDetailBackOneLevel(fromDrag = false)
+            detail != null -> navigateDetailBackOneLevel()
             else -> dismissSheet()
         }
     }
 
-    private fun navigateDetailBackOneLevel(fromDrag: Boolean) {
+    private fun navigateDetailBackOneLevel() {
         when (nextDetailBackPage(flow.page, flow.chooserReturnPage, flow.oneItemReturnPage)) {
             Page.CHOOSER -> {
                 flow.oneItemIndex = null
@@ -2337,7 +2195,7 @@ class ShareActivity : Activity() {
                 showDetail(Page.CUSTOMIZE, animate = false)
             }
             Page.SHEET -> {
-                if (fromDrag) collapseDetailAfterDrag() else closeDetail()
+                closeDetail()
             }
             Page.ONE_ITEM -> Unit
         }
@@ -2467,6 +2325,7 @@ class ShareActivity : Activity() {
 
     override fun onDestroy() {
         ShareProbe.markFlowInactive(flow.request.id)
+        openAnimator?.cancel()
         if (isFinishing && !isChangingConfigurations && flow.receipt == null && !flow.deferred) {
             ShareProbe.discardDraft(applicationContext, flow.draft)
         }
@@ -2478,9 +2337,6 @@ class ShareActivity : Activity() {
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
         stripAnimator?.cancel()
-        detailPullAnimator?.cancel()
-        detailPullAnimator = null
-        detailPullOffset = 0f
         flyAnimator?.cancel()
         flyPill?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         flyPill = null
@@ -2535,14 +2391,9 @@ class ShareActivity : Activity() {
         private var dragAnchorRawY = 0f
         private var lastMoveRawY = 0f
         private var dragTravelAccum = 0f
-        private var dragStartExpand = 0f
-        private var dragStartDismiss = 0f
-        private var dragStartPull = 0f
         private var touchInGrab = false
         private var touchInDetailHeader = false
         private var tracker: VelocityTracker? = null
-        private val detailBackCommitPx by lazy { dp(72).toFloat() }
-        private val detailBackFlingMinPx by lazy { dp(24).toFloat() }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val available = MeasureSpec.getSize(widthMeasureSpec)
@@ -2594,29 +2445,18 @@ class ShareActivity : Activity() {
             tracker?.addMovement(ev)
             val dx = ev.rawX - downX
             val dy = ev.rawY - downY
-            if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
-                if (isLandscape) {
-                    val canDragDown = dy > 0f && if (landscapeT4 != null) !canDetailScrollUp() else !sheet.canScrollVertically(-1)
-                    if (canDragDown) {
-                        beginDrag(DragMode.FROM_COMPACT, ev)
-                        return true
-                    }
-                    return false
-                }
-                if (detail == null || expandProgress < 0.5f) {
-                    val canDragDown = dy > 0f && (touchInGrab || !sheet.canScrollVertically(-1))
-                    val canDragUp = dy < 0f && canExpandToCustomize() && (touchInGrab || !sheet.canScrollVertically(1))
-                    if (canDragDown || canDragUp) {
-                        beginDrag(DragMode.FROM_COMPACT, ev)
-                        if (canDragUp) ensureCustomizePrepared()
-                        return true
-                    }
-                } else if (dy > 0f && (if (isLandscape) isInDetailHeader(ev) || !canDetailScrollUp() else touchInDetailHeader)) {
-                    beginDrag(DragMode.FROM_DETAIL, ev)
-                    return true
-                }
+            if (abs(dy) <= touchSlop || abs(dy) <= abs(dx)) return false
+            if (isLandscape) {
+                val canClose = dy > 0f && if (landscapeT4 != null) !canDetailScrollUp() else !sheet.canScrollVertically(-1)
+                if (!canClose) return false
+            } else if (detail == null || expandProgress < 0.5f) {
+                val canMove = touchInGrab || !sheet.canScrollVertically(if (dy > 0f) -1 else 1)
+                if (!canMove) return false
+            } else if (dy <= 0f || !touchInDetailHeader) {
+                return false
             }
-            return false
+            beginDrag(ev)
+            return true
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
@@ -2647,9 +2487,6 @@ class ShareActivity : Activity() {
                         if (nextIndex < ev.pointerCount) {
                             dragTravelAccum += lastMoveRawY - dragAnchorRawY
                             activePointerId = ev.getPointerId(nextIndex)
-                            dragStartExpand = expandProgress
-                            dragStartDismiss = dismissOffset
-                            dragStartPull = detailPullOffset
                             dragAnchorRawY = ev.rawY
                             lastMoveRawY = ev.rawY
                         }
@@ -2658,83 +2495,30 @@ class ShareActivity : Activity() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     lastMoveRawY = ev.rawY
-                    val dy = ev.rawY - dragAnchorRawY
-                    val compact = compactHeight().coerceAtLeast(1f)
-                    val expanded = expandedHeight().coerceAtLeast(compact)
-                    val expandRange = (expanded - compact).coerceAtLeast(1f)
-                    if (dragMode == DragMode.FROM_COMPACT) {
-                        if (isLandscape) {
-                            dismissOffset = dy.coerceAtLeast(0f)
-                            scrim.alpha = (1f - dismissOffset / compact).coerceIn(0f, 1f)
-                            applyVisualState()
-                            return true
-                        }
-                        val startDelta = dragStartExpand * expandRange - dragStartDismiss
-                        val targetDelta = startDelta - dy
-                        if (targetDelta >= 0f) {
-                            dismissOffset = 0f
-                            scrim.alpha = 1f
-                            if (canExpandToCustomize()) {
-                                ensureCustomizePrepared()
-                                morphActive = !reduceMotion && flow.page == Page.CUSTOMIZE
-                                expandProgress = (targetDelta / expandRange).coerceIn(0f, 1f)
-                            } else {
-                                expandProgress = 0f
-                                dismissOffset = 0f
-                            }
-                        } else {
-                            morphActive = false
-                            expandProgress = 0f
-                            dismissOffset = -targetDelta
-                            scrim.alpha = (1f - dismissOffset / compact).coerceIn(0f, 1f)
-                        }
-                    } else {
-                        val resistedDy = applyHeaderDragResistance(dy)
-                        if (isSubPageDetail()) {
-                            morphActive = false
-                            expandProgress = 1f
-                            detailPullOffset = dragStartPull + resistedDy
-                        } else {
-                            morphActive = !reduceMotion && flow.page == Page.CUSTOMIZE
-                            val dragRange = max(expandRange, dp(180).toFloat())
-                            expandProgress = (dragStartExpand - resistedDy / dragRange).coerceIn(0f, 1f)
-                            if (expandRange < dp(40)) {
-                                val pullWeight = 1f - expandRange / dp(40).toFloat()
-                                detailPullOffset = dragStartPull + resistedDy * pullWeight
-                            }
-                        }
-                        dismissOffset = 0f
-                        scrim.alpha = 1f
-                    }
+                    val travel = dragTravelAccum + (ev.rawY - dragAnchorRawY)
+                    dismissOffset = travel.coerceAtLeast(0f)
+                    openPull = if (canOpenFromCompact()) (-travel).coerceIn(0f, openRange()) else 0f
+                    scrim.alpha = (1f - dismissOffset / visibleSheetHeight().coerceAtLeast(1f)).coerceIn(0f, 1f)
                     applyVisualState()
                     return true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     tracker?.computeCurrentVelocity(1000)
                     val vy = tracker?.yVelocity ?: 0f
+                    val travel = dragTravelAccum + (ev.rawY - dragAnchorRawY)
                     recycleTracker()
-                    val mode = dragMode
                     dragMode = DragMode.IDLE
                     activePointerId = MotionEvent.INVALID_POINTER_ID
                     touchInDetailHeader = false
-                    if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
-                        if (mode == DragMode.FROM_DETAIL) settleToExpanded() else springToCompact()
-                        return true
-                    }
-                    if (mode == DragMode.FROM_COMPACT) {
-                        val compact = compactHeight().coerceAtLeast(1f)
-                        when {
-                            dismissOffset > compact * 0.30f || (dismissOffset > 0f && vy > flingVelocity) -> dismissSheet()
-                            !isLandscape && ((expandProgress > 0.30f && vy <= flingVelocity) || (expandProgress > 0f && vy < -flingVelocity)) -> settleToExpanded()
-                            else -> springToCompact()
-                        }
+                    val decision = if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        HeaderDrag.SPRING_BACK
                     } else {
-                        val fingerTravel = dragTravelAccum + (ev.rawY - dragAnchorRawY)
-                        if (shouldCommitDetailBackDrag(fingerTravel, vy, detailBackCommitPx, detailBackFlingMinPx, flingVelocity)) {
-                            navigateDetailBackOneLevel(fromDrag = true)
-                        } else {
-                            settleToExpanded()
-                        }
+                        decideHeaderDrag(travel, vy, resources.displayMetrics.density)
+                    }
+                    when (decision) {
+                        HeaderDrag.CLOSE -> dismissSheet()
+                        HeaderDrag.OPEN_APP -> openApp()
+                        HeaderDrag.SPRING_BACK -> springBack()
                     }
                     return true
                 }
@@ -2744,26 +2528,19 @@ class ShareActivity : Activity() {
 
         fun settleInterruptedDrag() {
             if (dragMode == DragMode.IDLE) return
-            val mode = dragMode
             dragMode = DragMode.IDLE
             activePointerId = MotionEvent.INVALID_POINTER_ID
             touchInDetailHeader = false
             recycleTracker()
-            if (dismissing) return
-            if (mode == DragMode.FROM_DETAIL) settleToExpanded() else springToCompact()
+            if (!dismissing) springBack()
         }
 
-        private fun beginDrag(mode: DragMode, ev: MotionEvent) {
+        private fun beginDrag(ev: MotionEvent) {
             clearPendingExpandLayout()
             entryAnimator?.cancel()
             expandAnimator?.cancel()
             dismissAnimator?.cancel()
-            detailPullAnimator?.cancel()
-            detailPullAnimator = null
-            dragMode = mode
-            dragStartExpand = expandProgress
-            dragStartDismiss = dismissOffset
-            dragStartPull = detailPullOffset
+            dragMode = DragMode.DRAG
             dragTravelAccum = ev.rawY - downY
             dragAnchorRawY = ev.rawY
             lastMoveRawY = ev.rawY
@@ -2793,18 +2570,84 @@ class ShareActivity : Activity() {
         }
     }
 
-    private fun collapseDetailAfterDrag() {
-        morphActive = !reduceMotion && flow.page == Page.CUSTOMIZE
-        flow.page = Page.SHEET
-        flow.oneItemIndex = null
-        sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        val remaining = expandProgress.coerceIn(0.25f, 1f)
-        val dur = (280L * remaining).roundToLong().coerceIn(140L, 280L)
-        if (detailPullOffset > 0f) animateDetailPullToZero(dur)
-        animateExpandTo(0f, dur) {
-            morphActive = false
-            removeDetailIfSettled()
+    /** Drag up from the compact sheet only; sub-pages and landscape never open the app. */
+    private fun canOpenFromCompact() = !isLandscape && (detail == null || expandProgress < 0.5f)
+
+    private fun openRange(): Float = (sheetShell.height - compactHeight()).coerceAtLeast(0f)
+
+    /** Springs the drag offsets back to rest and keeps the current page. */
+    private fun springBack() {
+        dismissAnimator?.cancel()
+        val startDismiss = dismissOffset
+        val startOpen = openPull
+        val startScrim = scrim.alpha
+        if (reduceMotion || (startDismiss == 0f && startOpen == 0f)) {
+            dismissOffset = 0f
+            openPull = 0f
+            scrim.alpha = 1f
             applyVisualState()
+            return
+        }
+        dismissAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+            duration = 220L
+            interpolator = stashEase
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                dismissOffset = startDismiss * t
+                openPull = startOpen * t
+                scrim.alpha = startScrim + (1f - startScrim) * (1f - t)
+                applyVisualState(syncAlpha = false)
+            }
+            start()
+        }
+    }
+
+    /**
+     * Grows the sheet to full height, fades the scrim to the app background, then hands off to
+     * MainActivity with no window animation. The queued draft is cleaned up by onDestroy, as on dismiss.
+     */
+    private fun openApp() {
+        if (dismissing || isDestroyed || isFinishing) return
+        dismissing = true
+        handoff = true
+        ui.removeCallbacksAndMessages(null)
+        menus.dismiss(immediate = true)
+        clearPendingExpandLayout()
+        expandAnimator?.cancel()
+        dismissAnimator?.cancel()
+        val main = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(Intent.EXTRA_TEXT, flow.request.text)
+        val noAnimation = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+        val launch = { startActivity(main, noAnimation) }
+        val bg = getColor(R.color.bg)
+        if (reduceMotion) {
+            openPull = openRange()
+            scrim.setBackgroundColor(bg)
+            scrim.alpha = 1f
+            applyVisualState()
+            launch()
+            return
+        }
+        val fromOpen = openPull
+        val toOpen = openRange()
+        openAnimator?.cancel()
+        openAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 200L
+            interpolator = stashEase
+            addUpdateListener { anim ->
+                val t = anim.animatedValue as Float
+                openPull = fromOpen + (toOpen - fromOpen) * t
+                scrim.setBackgroundColor(ArgbEvaluator().evaluate(t, 0x9E000000.toInt(), bg) as Int)
+                scrim.alpha = 1f
+                sheet.alpha = 1f - t
+                actionSlot.alpha = 1f - t
+                applyVisualState(syncAlpha = false)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) = launch()
+            })
+            start()
         }
     }
 
@@ -2814,18 +2657,21 @@ class ShareActivity : Activity() {
     }
 }
 
-internal fun applyHeaderDragResistance(fingerDyPx: Float, resistance: Float = 0.5f): Float =
-    fingerDyPx.coerceAtLeast(0f) * resistance
+internal enum class HeaderDrag { CLOSE, OPEN_APP, SPRING_BACK }
 
-internal fun shouldCommitDetailBackDrag(
-    fingerTravelPx: Float,
-    velocityYPxPerSec: Float,
-    commitThresholdPx: Float,
-    flingMinTravelPx: Float,
-    flingVelocityPxPerSec: Float,
-): Boolean {
-    if (fingerTravelPx >= commitThresholdPx) return true
-    return fingerTravelPx >= flingMinTravelPx && velocityYPxPerSec > flingVelocityPxPerSec
+private const val HEADER_DRAG_DP = 120f
+private const val HEADER_FLING_MIN_DP = 24f
+private const val HEADER_FLING_DP_PER_SEC = 1000f
+
+/** dyPx is finger travel since touch-down, positive when dragging down; velocity uses the same sign. */
+internal fun decideHeaderDrag(dyPx: Float, velocityPxPerSec: Float, density: Float): HeaderDrag {
+    val dy = dyPx / density
+    val vy = velocityPxPerSec / density
+    return when {
+        dy >= HEADER_DRAG_DP || (dy >= HEADER_FLING_MIN_DP && vy >= HEADER_FLING_DP_PER_SEC) -> HeaderDrag.CLOSE
+        dy <= -HEADER_DRAG_DP || (dy <= -HEADER_FLING_MIN_DP && vy <= -HEADER_FLING_DP_PER_SEC) -> HeaderDrag.OPEN_APP
+        else -> HeaderDrag.SPRING_BACK
+    }
 }
 
 internal fun nextDetailBackPage(
