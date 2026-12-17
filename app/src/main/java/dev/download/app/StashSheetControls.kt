@@ -63,7 +63,9 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
     }
     private var lastKey: Triple<String, Boolean, Boolean>? = null
     private var lastAlpha: Float? = null
+    private var alphaAnimator: ValueAnimator? = null
     private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    internal val targetAlpha: Float get() = if (isEnabled) 1f else .35f
 
     init {
         background = Ui.ripple(ctx, Ui.rounded(ctx, Ui.color(ctx, R.color.accent), 27), 27)
@@ -122,15 +124,19 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         contentDescription = desc
         isEnabled = enabled
 
-        val targetAlpha = if (enabled) 1f else .35f
-        if (lastAlpha != targetAlpha) {
-            lastAlpha = targetAlpha
-            animate().cancel()
-            if (isLaidOut) {
-                animate().alpha(targetAlpha).setDuration(if (reducedMotion) 200L else 180L)
-                    .setInterpolator(if (reducedMotion) LinearInterpolator() else stashEase).start()
+        val target = targetAlpha
+        if (lastAlpha != target) {
+            lastAlpha = target
+            cancelAlphaAnimator()
+            if (isLaidOut && visibility == VISIBLE) {
+                alphaAnimator = ValueAnimator.ofFloat(alpha, target).apply {
+                    duration = if (reducedMotion) 200L else 180L
+                    interpolator = if (reducedMotion) LinearInterpolator() else stashEase
+                    addUpdateListener { alpha = it.animatedValue as Float }
+                    start()
+                }
             } else {
-                alpha = targetAlpha
+                alpha = target
             }
         }
 
@@ -160,6 +166,16 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
             current.translationY = 0f
             outgoing.visibility = INVISIBLE
         }
+    }
+
+    internal fun cancelAlphaAnimator() {
+        alphaAnimator?.cancel()
+        alphaAnimator = null
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelAlphaAnimator()
+        super.onDetachedFromWindow()
     }
 }
 

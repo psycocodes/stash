@@ -164,6 +164,7 @@ internal data class PlaylistLabels(
     val actionLabel: String,
     val chooserTitle: String,
     val hasMediaChoices: Boolean,
+    val metaLabel: String,
 )
 
 internal fun playlistLabels(allKinds: List<ShareMediaKind>, selectedKinds: List<ShareMediaKind>): PlaylistLabels {
@@ -188,7 +189,8 @@ internal fun playlistLabels(allKinds: List<ShareMediaKind>, selectedKinds: List<
         else -> "Choose items"
     }
     val hasMediaChoices = distinctSelected.singleOrNull() != ShareMediaKind.PHOTO
-    return PlaylistLabels(cardLabel, actionLabel, chooserTitle, hasMediaChoices)
+    val metaLabel = if (distinctAll.singleOrNull() == ShareMediaKind.PHOTO || distinctAll.size > 1) "post" else "playlist"
+    return PlaylistLabels(cardLabel, actionLabel, chooserTitle, hasMediaChoices, metaLabel)
 }
 
 internal fun pickThumbnail(top: String?, fallbacks: Iterable<String?>): String? =

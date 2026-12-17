@@ -255,6 +255,9 @@ class ShareActivity : Activity() {
         }
         actionSlot = FrameLayout(this).apply {
             minimumHeight = dp(54)
+            clipChildren = false
+            clipToPadding = false
+            setBackgroundColor(getColor(R.color.bg))
             setPadding(dp(12), 0, dp(12), dp(16))
             addView(lateActions, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
             addView(action, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
@@ -287,6 +290,12 @@ class ShareActivity : Activity() {
                 if (bottom - top != oldBottom - oldTop) applyVisualState()
             }
         }
+        footerRow.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) updateCardMaxHeight()
+        }
+        actionSlot.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) syncActionSlotSpace()
+        }
         sheet.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) applyVisualState()
         }
@@ -312,20 +321,29 @@ class ShareActivity : Activity() {
     private fun applyInsets(left: Int, top: Int, right: Int, bottom: Int) {
         bottomInset = bottom
         host.setPadding(left, top, right, 0)
-        sheet.setPadding(dp(12), 0, dp(12), dp(70) + bottom)
         actionSlot.setPadding(dp(12), 0, dp(12), dp(16) + bottom)
         detail?.setPadding(0, 0, 0, bottom)
+        syncActionSlotSpace()
+    }
+
+    private fun actionSlotHeight(): Int = max(dp(70) + bottomInset, actionSlot.height)
+
+    private fun syncActionSlotSpace() {
+        if (!::sheet.isInitialized || !::actionSlot.isInitialized) return
+        val actionSpace = actionSlotHeight()
+        sheet.setPadding(dp(12), 0, dp(12), actionSpace)
+        detail?.bottomBar?.setPadding(0, 0, 0, max(dp(80), actionSpace - bottomInset))
         updateCardMaxHeight()
     }
 
     private fun updateCardMaxHeight() {
         if (!::host.isInitialized || !::card.isInitialized) return
         val hostH = if (host.height > 0) host.height else resources.displayMetrics.heightPixels
-        val usable = (hostH - host.paddingTop).coerceAtLeast(0)
+        val usable = (hostH - host.paddingTop - host.paddingBottom).coerceAtLeast(0)
         if (usable == 0) return
         val stripH = if (stripFrame.visibility == View.VISIBLE) dp(72) else 0
         val footerH = if (footerRow.height > 0) footerRow.height else dp(48)
-        val fixed = dp(34) + card.nonPictureHeight() + stripH + footerH + dp(70) + bottomInset
+        val fixed = dp(34) + card.nonPictureHeight() + stripH + footerH + actionSlotHeight()
         card.maxPictureHeight = (usable - fixed).coerceAtLeast(0)
     }
 
@@ -491,6 +509,7 @@ class ShareActivity : Activity() {
             }
         }
         customizeButton.isEnabled = enabled
+        updateAction(action, data, enabled)
         if (lateDrawn) {
             lateDrawn = false
             crossfadeButtons(toLate = false)
@@ -499,7 +518,6 @@ class ShareActivity : Activity() {
             lateActions.visibility = View.INVISIBLE
             lateActions.alpha = 0f
         }
-        updateAction(action, data, enabled)
         detail?.let { expanded ->
             expanded.status.text = flow.error.orEmpty()
             expanded.status.visibility = if (flow.error != null) View.VISIBLE else View.GONE
@@ -527,6 +545,7 @@ class ShareActivity : Activity() {
     }
 
     private fun crossfadeButtons(toLate: Boolean) {
+        action.cancelAlphaAnimator()
         action.animate().cancel()
         lateActions.animate().cancel()
         val interp = if (reduceMotion) LinearInterpolator() else stashEase
@@ -543,7 +562,7 @@ class ShareActivity : Activity() {
             action.visibility = View.VISIBLE
             action.alpha = 0f
             action.translationY = if (reduceMotion) 0f else dp(4).toFloat()
-            action.animate().alpha(1f).translationY(0f).setDuration(if (reduceMotion) 200 else 240).setInterpolator(interp).start()
+            action.animate().alpha(action.targetAlpha).translationY(0f).setDuration(if (reduceMotion) 200 else 240).setInterpolator(interp).start()
             lateActions.animate().alpha(0f).translationY(outShift).setDuration(if (reduceMotion) 200 else 180).setInterpolator(interp)
                 .withEndAction { if (!lateDrawn) lateActions.visibility = View.INVISIBLE }.start()
         }
@@ -605,6 +624,8 @@ class ShareActivity : Activity() {
             } else {
                 strip.alpha = 1f
             }
+        } else {
+            updateCardMaxHeight()
         }
     }
 
@@ -649,6 +670,7 @@ class ShareActivity : Activity() {
         stripFrame.alpha = 1f
         stripFrame.visibility = View.GONE
         updateCardMaxHeight()
+        action.cancelAlphaAnimator()
         action.animate().cancel()
         lateActions.animate().cancel()
         action.visibility = View.VISIBLE
@@ -681,7 +703,7 @@ class ShareActivity : Activity() {
     }
 
     private fun meta(data: ShareSnapshot): String = when (data.kind) {
-        ShareKind.PLAYLIST -> listOf(data.host, "playlist").filter(String::isNotBlank).joinToString(" · ")
+        ShareKind.PLAYLIST -> listOf(data.host, data.playlistLabels().metaLabel).filter(String::isNotBlank).joinToString(" · ")
         ShareKind.LINKS -> data.host.takeIf(String::isNotBlank)?.let { "$it and ${data.items.size - 1} more" }.orEmpty()
         ShareKind.VIDEO -> if (data.isReel) "Reel · ${data.host}" else data.host
         else -> data.host
@@ -825,6 +847,7 @@ class ShareActivity : Activity() {
             else -> "Choose links"
         }, back = ::back).apply {
             setPadding(0, 0, 0, bottomInset)
+            bottomBar.setPadding(0, 0, 0, max(dp(80), actionSlotHeight() - bottomInset))
             alpha = 0f
         }
         detail = full

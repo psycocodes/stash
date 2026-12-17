@@ -88,46 +88,52 @@ class ShareSnapshotTest {
     @Test fun labelsPlaylistsFromSelectedKinds() {
         val twoPhotos = listOf(ShareMediaKind.PHOTO, ShareMediaKind.PHOTO)
         assertEquals(
-            PlaylistLabels("Photos", "Stash 2 photos", "Choose photos", hasMediaChoices = false),
+            PlaylistLabels("Photos", "Stash 2 photos", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(twoPhotos, twoPhotos),
         )
         assertEquals(
-            PlaylistLabels("Photos", "Stash 1 photo", "Choose photos", hasMediaChoices = false),
+            PlaylistLabels("Photos", "Stash 1 photo", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(twoPhotos, listOf(ShareMediaKind.PHOTO)),
         )
         assertEquals(
-            PlaylistLabels("Photos", "Stash", "Choose photos", hasMediaChoices = false),
+            PlaylistLabels("Photos", "Stash", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(twoPhotos, emptyList()),
         )
 
         val twoVideos = listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO)
         assertEquals(
-            PlaylistLabels("Videos", "Stash 2 videos", "Choose videos", hasMediaChoices = true),
+            PlaylistLabels("Videos", "Stash 2 videos", "Choose videos", hasMediaChoices = true, metaLabel = "playlist"),
             playlistLabels(twoVideos, twoVideos),
         )
         assertEquals(
-            PlaylistLabels("Videos", "Stash 1 video", "Choose videos", hasMediaChoices = true),
+            PlaylistLabels("Videos", "Stash 1 video", "Choose videos", hasMediaChoices = true, metaLabel = "playlist"),
             playlistLabels(twoVideos, listOf(ShareMediaKind.VIDEO)),
         )
 
         val mixed = listOf(ShareMediaKind.PHOTO, ShareMediaKind.VIDEO)
         assertEquals(
-            PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true),
+            PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true, metaLabel = "post"),
             playlistLabels(mixed, mixed),
         )
         assertEquals(
-            PlaylistLabels("Photos", "Stash 1 photo", "Choose items", hasMediaChoices = false),
+            PlaylistLabels("Photos", "Stash 1 photo", "Choose items", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(mixed, listOf(ShareMediaKind.PHOTO)),
         )
         assertEquals(
-            PlaylistLabels("Videos", "Stash 1 video", "Choose items", hasMediaChoices = true),
+            PlaylistLabels("Videos", "Stash 1 video", "Choose items", hasMediaChoices = true, metaLabel = "post"),
             playlistLabels(mixed, listOf(ShareMediaKind.VIDEO)),
         )
 
         val audioAndVideo = listOf(ShareMediaKind.AUDIO, ShareMediaKind.VIDEO)
         assertEquals(
-            PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true),
+            PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true, metaLabel = "post"),
             playlistLabels(audioAndVideo, audioAndVideo),
+        )
+
+        val twoAudio = listOf(ShareMediaKind.AUDIO, ShareMediaKind.AUDIO)
+        assertEquals(
+            PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true, metaLabel = "playlist"),
+            playlistLabels(twoAudio, twoAudio),
         )
     }
 }
