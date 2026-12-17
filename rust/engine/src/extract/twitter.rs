@@ -71,6 +71,35 @@ fn carousel_entries(user: &str, id: &str, details: &[&Value]) -> Vec<PlaylistEnt
         .collect()
 }
 
+/// The MP4 renditions of a video or animated GIF item. An animated GIF is served as a silent MP4,
+/// so it is marked for the platform finaliser to convert.
+fn variant_formats(d: &Value) -> Vec<Format> {
+    let gif = d["type"] == "animated_gif";
+    let mut formats = Vec::new();
+    for v in d.pointer("/video_info/variants").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(u), Some(ct)) = (v["url"].as_str(), v["content_type"].as_str()) else { continue };
+        let hls = ct.contains("mpegURL") || u.contains(".m3u8");
+        let height = DIMENSIONS.captures(u).and_then(|c| c[2].parse().ok());
+        formats.push(Format {
+            id: if hls { "hls".into() } else { format!("mp4-{}", v["bitrate"].as_u64().unwrap_or(0)) },
+            url: u.to_string(),
+            protocol: if hls { Protocol::Hls } else { Protocol::Https },
+            ext: "mp4".into(),
+            vcodec: Some("avc1".into()),
+            acodec: if gif { None } else { Some("mp4a".into()) },
+            height,
+            fps: None,
+            bitrate: v["bitrate"].as_u64(),
+            filesize: None,
+            language: None,
+            preferred: true,
+            animated_gif: gif,
+            headers: vec![],
+        });
+    }
+    formats
+}
+
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
     let (id, index) = status_id(url).ok_or("Unsupported X link: expected a post (…/status/<id>) URL")?;
     let token = syndication_token(&id);
@@ -101,28 +130,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     let d = details.get(n - 1).ok_or_else(|| format!("This X post has no media item {n}"))?;
     let mut formats = Vec::new();
     match d["type"].as_str() {
-        Some("video") | Some("animated_gif") => {
-            for v in d.pointer("/video_info/variants").and_then(Value::as_array).into_iter().flatten() {
-                let (Some(u), Some(ct)) = (v["url"].as_str(), v["content_type"].as_str()) else { continue };
-                let hls = ct.contains("mpegURL") || u.contains(".m3u8");
-                let height = DIMENSIONS.captures(u).and_then(|c| c[2].parse().ok());
-                formats.push(Format {
-                    id: if hls { "hls".into() } else { format!("mp4-{}", v["bitrate"].as_u64().unwrap_or(0)) },
-                    url: u.to_string(),
-                    protocol: if hls { Protocol::Hls } else { Protocol::Https },
-                    ext: "mp4".into(),
-                    vcodec: Some("avc1".into()),
-                    acodec: if d["type"] == "animated_gif" { None } else { Some("mp4a".into()) },
-                    height,
-                    fps: None,
-                    bitrate: v["bitrate"].as_u64(),
-                    filesize: None,
-                    language: None,
-                    preferred: true,
-                    headers: vec![],
-                });
-            }
-        }
+        Some("video") | Some("animated_gif") => formats = variant_formats(d),
         _ => {
             let u = d["media_url_https"].as_str().ok_or("X photo has no URL")?;
             let ext = u.rsplit('.').next().unwrap_or("jpg").to_string();
@@ -139,6 +147,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
                 filesize: None,
                 language: None,
                 preferred: true,
+                animated_gif: false,
                 headers: vec![],
             });
         }
@@ -184,6 +193,18 @@ mod tests {
         assert_eq!(entries[1].kind.as_deref(), Some("video"));
         assert_eq!(entries[1].duration, Some(12));
         assert_eq!(first_thumbnail(&entries).as_deref(), Some("https://pbs.example/p.jpg"));
+    }
+
+    #[test]
+    fn animated_gif_is_marked_and_keeps_the_mp4_download() {
+        let gif = serde_json::json!({"type": "animated_gif", "video_info": {"variants": [
+            {"url": "https://video.twimg.com/tweet_video/x.mp4", "content_type": "video/mp4", "bitrate": 0}]}});
+        let f = variant_formats(&gif);
+        assert_eq!((f.len(), f[0].ext.as_str(), f[0].acodec.is_none(), f[0].animated_gif), (1, "mp4", true, true));
+        let video = serde_json::json!({"type": "video", "video_info": {"variants": [
+            {"url": "https://video.twimg.com/ext_tw_video/1/pu/vid/320x320/a.mp4", "content_type": "video/mp4", "bitrate": 832000}]}});
+        let f = variant_formats(&video);
+        assert_eq!((f[0].id.as_str(), f[0].acodec.as_deref(), f[0].animated_gif), ("mp4-832000", Some("mp4a"), false));
     }
 
     #[test]

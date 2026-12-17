@@ -88,6 +88,7 @@ fn format(id: &str, url: &str, ext: &str, protocol: Protocol) -> Format {
         filesize: None,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     }
 }

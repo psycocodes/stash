@@ -90,11 +90,29 @@ mod tests {
     use download_engine::model::Format;
 
     #[test]
+    fn animated_gif_choices_are_labelled_gif() {
+        let mut gif = Format {
+            id: "mp4-0".into(), url: "https://video.example.test/g.mp4".into(), protocol: Protocol::Https, ext: "mp4".into(),
+            vcodec: Some("avc1".into()), acodec: None, height: Some(320), fps: None, bitrate: Some(0), filesize: None,
+            language: None, preferred: true, animated_gif: true, headers: vec![],
+        };
+        gif.url.push_str("?private");
+        let media = Media {
+            id: "gif".into(), title: "Loop".into(), uploader: None, duration: Some(3), extractor: "x".into(),
+            webpage_url: "https://x.com/a/status/1".into(), thumbnail: None, formats: vec![gif], subtitles: vec![], filename: None,
+        };
+        let metadata = describe(&media, &Options::default(), false).unwrap();
+        let choices = metadata["choices"].as_array().unwrap();
+        assert!(!choices.is_empty() && choices.iter().all(|c| c["ext"] == "gif"), "{metadata}");
+        assert!(!metadata.to_string().contains("private"));
+    }
+
+    #[test]
     fn metadata_sizes_follow_selection_and_keep_stream_details_private() {
         let format = |id: &str, ext: &str, video: Option<&str>, audio: Option<&str>, height, filesize| Format {
             id: id.into(), url: "https://media.example.test/file?signature=secret".into(),
             protocol: Protocol::Https, ext: ext.into(), vcodec: video.map(Into::into), acodec: audio.map(Into::into),
-            height, fps: None, bitrate: None, filesize, language: None, preferred: true,
+            height, fps: None, bitrate: None, filesize, language: None, preferred: true, animated_gif: false,
             headers: vec![("Cookie".into(), "private".into())],
         };
         let mut media = Media {

@@ -68,6 +68,9 @@ pub struct Output {
     /// Absent for non-media files and jobs downloaded by older versions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_media: Option<ExpectedMedia>,
+    /// Format the platform finaliser must convert the parts to, when `ext` is not a container it can copy to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convert: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -622,6 +625,7 @@ mod tests {
                     folder: None,
                     parts: ["video", "audio"].iter().map(|r| Part { role: Role::Media, path: format!("/data/user/0/dev.download.app/files/engine/work/{i}/{r}.mp4"), ext: "mp4".into(), lang: None }).collect(),
                     expected_media: None,
+                    convert: None,
                 });
             }
             let median = |mut v: Vec<f64>| {

@@ -180,8 +180,9 @@ pub fn choose(media: &Media, o: &Options, caps: &Caps) -> Result<Plan, String> {
         (None, None) => {
             if let Some(v) = video_only.iter().filter(|f| video_ok(f, o)).max_by_key(|f| vkey(f)) {
                 if audio_only.is_empty() {
-                    // Silent video (an X GIF, for example).
-                    return Ok(Plan { single: Some((*v).clone()), video: None, audio: None, subtitles, ext: v.ext.clone() });
+                    // Silent video (an X GIF, for example). The platform finaliser converts an animated GIF.
+                    let ext = if v.animated_gif && caps.media_muxer { "gif" } else { v.ext.as_str() };
+                    return Ok(Plan { single: Some((*v).clone()), video: None, audio: None, subtitles, ext: ext.into() });
                 }
                 return Err("No video and audio pair this device can merge without re-encoding".into());
             }
@@ -211,6 +212,7 @@ mod tests {
             filesize: None,
             language: None,
             preferred: true,
+            animated_gif: false,
             headers: vec![],
         }
     }
@@ -261,6 +263,18 @@ mod tests {
         let o = Options { compat: true, max_height: Some(720), ..Options::default() };
         let p = choose(&yt(), &o, &Caps { media_muxer: true, ..Caps::default() }).unwrap();
         assert_eq!((p.video.unwrap().id, p.audio.unwrap().id, p.ext.as_str()), ("136".into(), "140".into(), "mp4"));
+    }
+
+    #[test]
+    fn animated_gif_is_converted_only_where_the_finaliser_can() {
+        let mut gif = f("gif", "mp4", Some("avc1"), None, Some(320), 0);
+        gif.animated_gif = true;
+        let mut m = yt();
+        m.formats = vec![gif];
+        let android = choose(&m, &Options::default(), &Caps { media_muxer: true, ..Caps::default() }).unwrap();
+        assert_eq!((android.ext.as_str(), android.single.unwrap().ext.as_str()), ("gif", "mp4"));
+        let desktop = choose(&m, &Options::default(), &Caps { ffmpeg: true, ..Caps::default() }).unwrap();
+        assert_eq!(desktop.ext, "mp4");
     }
 
     #[test]

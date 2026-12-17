@@ -310,6 +310,7 @@ pub(crate) fn hls_format(url: &str) -> Format {
         filesize: None,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     }
 }
@@ -332,6 +333,7 @@ pub(crate) fn file_format(id: &str, url: &str, ext: &str) -> Format {
         filesize: None,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     }
 }

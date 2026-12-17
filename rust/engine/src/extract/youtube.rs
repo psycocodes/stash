@@ -274,6 +274,7 @@ fn parse_formats(pr: &Value, ua: &str) -> Vec<Format> {
             filesize: f["contentLength"].as_str().and_then(|s| s.parse().ok()),
             language: track["id"].as_str().map(|s| s.split('.').next().unwrap_or(s).to_string()),
             preferred: is_default_track && !drc,
+            animated_gif: false,
             headers: vec![("User-Agent".into(), ua.into())],
         });
     }

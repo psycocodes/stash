@@ -205,6 +205,7 @@ fn file_from_json(host: &str, id: &str, info: &Value) -> Result<Extracted, Strin
         filesize: info["size"].as_u64(),
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     };
     let thumbnail = info["thumbnail_href"]

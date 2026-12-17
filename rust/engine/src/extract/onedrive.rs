@@ -138,6 +138,7 @@ fn source_format(url: &str, ext: &str, mime: &str, size: Option<u64>, headers: V
         filesize: size,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers,
     }
 }

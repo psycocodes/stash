@@ -492,11 +492,13 @@ impl Engine {
             (None, None) => format!("{} [{}]", media.title, media.id),
         };
         let ext = plan.ext.clone();
+        // shortcut: only the Android finaliser converts (select::choose gates "gif" on media_muxer); desktop keeps the MP4.
+        let convert = (ext == "gif").then(|| ext.clone());
         let video = options.mode == Mode::Video && (plan.video.is_some() || plan.single.as_ref().is_some_and(|f| f.has_video()));
         let audio = plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.has_audio()) || parts.iter().any(|p| p.role == Role::Audio);
         let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds: media.duration.filter(|&d| d > 0) });
         self.update(id, |j| {
-            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media });
+            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media, convert });
             j.missing_subtitles = missing_subtitles;
             j.state = if j.state == State::Running { State::Downloaded } else { j.state };
             j.progress = Some(1.0);
@@ -565,7 +567,7 @@ mod tests {
     use crate::select::Plan;
 
     fn fmt(ext: &str, size: Option<u64>) -> Format {
-        Format { id: ext.into(), url: String::new(), protocol: Protocol::Https, ext: ext.into(), vcodec: None, acodec: None, height: None, fps: None, bitrate: None, filesize: size, language: None, preferred: true, headers: vec![] }
+        Format { id: ext.into(), url: String::new(), protocol: Protocol::Https, ext: ext.into(), vcodec: None, acodec: None, height: None, fps: None, bitrate: None, filesize: size, language: None, preferred: true, animated_gif: false, headers: vec![] }
     }
 
     #[test]

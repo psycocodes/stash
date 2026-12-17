@@ -187,6 +187,7 @@ fn track(http: &Http, d: &Value, url: &str, secret: Option<&str>) -> Result<Extr
             filesize: None,
             language: None,
             preferred: !snipped,
+            animated_gif: false,
             headers: vec![],
         });
     }

@@ -303,6 +303,7 @@ fn extract_file(http: &Http, key: &str, url: &str) -> Result<Extracted, ApiErr> 
         filesize,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     };
     Ok(Extracted::Media(Media {

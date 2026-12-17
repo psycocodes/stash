@@ -71,6 +71,9 @@ pub struct Format {
     pub language: Option<String>,
     /// False for secondary audio tracks or dynamic-range-compressed variants.
     pub preferred: bool,
+    /// X's animated GIF: a silent MP4 that the platform finaliser converts to a real GIF.
+    #[serde(default)]
+    pub animated_gif: bool,
     pub headers: Vec<(String, String)>,
 }
 

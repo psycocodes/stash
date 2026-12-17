@@ -3,11 +3,12 @@
 
 use download_engine::{Caps, Engine, Options};
 use jni::JNIEnv;
-use jni::objects::{JClass, JString};
-use jni::sys::{jlong, jstring};
+use jni::objects::{JClass, JIntArray, JString};
+use jni::sys::{jint, jlong, jstring};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
+mod gifenc;
 mod share;
 
 static ENGINE: OnceLock<Engine> = OnceLock::new();
@@ -161,4 +162,29 @@ pub extern "system" fn Java_dev_download_app_Core_hasWork(mut env: JNIEnv, _: JC
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_download_app_Core_sites(mut env: JNIEnv, _: JClass) -> jstring {
     respond(&mut env, || Ok(json!(download_engine::extract::SITES.iter().map(|(s, d)| json!({"site": s, "status": d})).collect::<Vec<_>>())))
+}
+
+/// Returns a GIF handle (> 0), or 0 on failure; `gifEnd(0)` then reports the error.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_gifBegin(mut env: JNIEnv, _: JClass, path: JString, width: jint, height: jint, delay_cs: jint) -> jlong {
+    let path = arg(&mut env, &path);
+    std::panic::catch_unwind(move || gifenc::begin_or_record(&path, width, height, delay_cs)).unwrap_or(0)
+}
+
+/// One frame of `width * height` ARGB ints (`Bitmap.getPixels` order).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_gifFrame(mut env: JNIEnv, _: JClass, handle: jlong, argb: JIntArray) -> jstring {
+    let pixels = env.get_array_length(&argb).and_then(|n| {
+        let mut buf = vec![0; n as usize];
+        env.get_int_array_region(&argb, 0, &mut buf).map(|()| buf)
+    }).map_err(|e| e.to_string());
+    respond(&mut env, move || {
+        gifenc::frame(handle, &pixels?)?;
+        Ok(json!({}))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_gifEnd(mut env: JNIEnv, _: JClass, handle: jlong) -> jstring {
+    respond(&mut env, move || gifenc::end(handle))
 }

@@ -133,6 +133,7 @@ fn formats(play: &Value) -> Vec<Format> {
             filesize: s["size"].as_u64().filter(|&n| n > 0),
             language: None,
             preferred: true,
+            animated_gif: false,
             headers: vec![(REFERER.0.into(), REFERER.1.into())],
         });
     };
