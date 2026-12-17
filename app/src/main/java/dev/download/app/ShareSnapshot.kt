@@ -63,11 +63,11 @@ class ShareSnapshot internal constructor(internal val data: JSONObject) {
     val site = data.getString("siteLabel")
     val host = data.optString("host")
     val uploader = data.str("uploader")
-    val thumbnail = data.str("thumbnail")
+    internal val rows = data.getJSONArray("rows").objects().map(::ShareRow)
+    val thumbnail = pickThumbnail(data.str("thumbnail"), rows.map { it.data.str("thumbnail") })
     val duration = data.longOrNull("duration")
     val hasSubtitles = data.optBoolean("hasSubtitles")
     val isReel = data.optBoolean("reel")
-    internal val rows = data.getJSONArray("rows").objects().map(::ShareRow)
     val liveFormat = if (kind == ShareKind.LIVE) rows.first().choices.firstOrNull()?.ext else null
     val remembered = rows.firstOrNull { it.available }?.settings?.remember == true
     val selected = rows.indices.filterTo(linkedSetOf()) { rows[it].available }
@@ -140,6 +140,9 @@ internal fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 internal fun JSONArray.strings() = (0 until length()).map { getString(it) }
 internal fun JSONObject.longOrNull(key: String) = if (isNull(key)) null else getLong(key)
 internal fun JSONObject.intOrNull(key: String) = if (isNull(key)) null else getInt(key)
+
+internal fun pickThumbnail(top: String?, fallbacks: Iterable<String?>): String? =
+    top?.takeIf(String::isNotBlank) ?: fallbacks.firstNotNullOfOrNull { it?.takeIf(String::isNotBlank) }
 
 internal fun totalSize(sizes: List<Long?>): Long? {
     if (sizes.isEmpty()) return null

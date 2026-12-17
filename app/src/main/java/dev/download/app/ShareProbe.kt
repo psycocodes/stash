@@ -190,15 +190,20 @@ object ShareProbe {
                 JSONObject().put("kind", "VIDEO").put("title", entry.str("title") ?: url ?: "Unavailable video")
                     .put("url", url ?: JSONObject.NULL).put("options", first.getJSONObject("options"))
                     .put("siteKey", first.getString("siteKey")).put("remembered", first.optBoolean("remembered"))
-                    .apply { if (url == null) put("error", "Unavailable video") }
+                    .apply {
+                        entry.str("thumbnail")?.let { put("thumbnail", it) }
+                        entry.longOrNull("duration")?.takeIf { it >= 0 }?.let { put("duration", it) }
+                        if (url == null) put("error", "Unavailable video")
+                    }
             }
         } else rows
+        val thumbnail = pickThumbnail(first.str("thumbnail"), items.map { it.str("thumbnail") })
         return ShareSnapshot(JSONObject().put("kind", kind.name).put("title", title)
             .put("siteLabel", siteLabel(site, first.optString("host"))).put("host", first.optString("host"))
             .put("reel", site == "instagram" && Uri.parse(first.optString("url")).path?.let {
                 it.startsWith("/reel/") || it.startsWith("/reels/")
             } == true)
-            .put("thumbnail", first.opt("thumbnail")).put("uploader", first.opt("uploader"))
+            .put("thumbnail", thumbnail ?: JSONObject.NULL).put("uploader", first.opt("uploader"))
             .put("duration", first.opt("duration")).put("hasSubtitles", rows.any { it.optBoolean("hasSubtitles") })
             .put("rows", JSONArray(items)))
     }
