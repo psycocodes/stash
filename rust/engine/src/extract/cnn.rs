@@ -97,7 +97,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         return media(http, &list[0], app_id.as_deref(), page_url);
     }
     let id = page_url.split('/').rfind(|s| !s.is_empty()).unwrap_or("cnn").to_string();
-    let entries = list.iter().map(|p| PlaylistEntry { url: format!("{page_url}#{}", p.media_id), title: p.title.clone(), thumbnail: None, duration: None }).collect();
+    let entries = list.iter().map(|p| PlaylistEntry { kind: None, url: format!("{page_url}#{}", p.media_id), title: p.title.clone(), thumbnail: None, duration: None }).collect();
     Ok(Extracted::Playlist(Playlist { id: id.clone(), title: id, extractor: NAME.into(), entries, thumbnail: None }))
 }
 

@@ -117,7 +117,7 @@ fn listed(body: &mut Value) -> Result<Vec<Value>, String> {
 
 fn to_entries(items: &[Value]) -> impl Iterator<Item = PlaylistEntry> + '_ {
     items.iter().filter_map(|t| {
-        permalink_url(t).map(|url| PlaylistEntry {
+        permalink_url(t).map(|url| PlaylistEntry { kind: None,
             url,
             title: t["title"].as_str().map(str::to_string),
             thumbnail: t["artwork"]["1000x1000"].as_str().map(str::to_string),

@@ -242,7 +242,7 @@ fn list_from_json(host: &str, id: &str, data: &Value) -> Result<Extracted, Strin
         .filter_map(|f| {
             let fid = f["id"].as_str().filter(|s| valid_id(s))?;
             let name = f["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-            Some(PlaylistEntry {
+            Some(PlaylistEntry { kind: None,
                 url: format!("https://{host}/u/{fid}"),
                 title: name,
                 thumbnail: None,

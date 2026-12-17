@@ -77,7 +77,7 @@ fn from_doc(doc: &Value, id: &str, part: Option<usize>, url: &str) -> Result<Ext
             id: id.into(),
             title,
             extractor: NAME.into(),
-            entries: (1..=files.len()).map(|n| PlaylistEntry { url: format!("{base}?part={n}"), title: Some(format!("part {n}")), thumbnail: None, duration: None }).collect(),
+            entries: (1..=files.len()).map(|n| PlaylistEntry { kind: None, url: format!("{base}?part={n}"), title: Some(format!("part {n}")), thumbnail: None, duration: None }).collect(),
             thumbnail: None,
         }));
     }

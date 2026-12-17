@@ -340,7 +340,7 @@ fn parse_channel_rss(xml: &str, id: &str) -> Result<Playlist, String> {
             .or(link);
 
         let Some(url) = post_url else { continue };
-        entries.push(PlaylistEntry { url, title: ep_title, thumbnail: None, duration: None });
+        entries.push(PlaylistEntry { kind: None, url, title: ep_title, thumbnail: None, duration: None });
     }
 
     if entries.is_empty() {

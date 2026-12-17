@@ -86,7 +86,7 @@ fn parse_show(slug: &str, show: &Value) -> Result<Playlist, String> {
         .filter(|e| e["premium"].as_bool() != Some(true))
         .filter_map(|e| {
             let ep = str_of(&e["episodeUrl"]).or_else(|| str_of(&e["id"]))?;
-            Some(PlaylistEntry {
+            Some(PlaylistEntry { kind: None,
                 url: format!("https://shows.acast.com/{slug}/episodes/{ep}"),
                 title: str_of(&e["title"]),
                 thumbnail: str_of(&e["image"]),

@@ -223,7 +223,7 @@ fn personal(http: &Http, url: &str) -> Result<Extracted, String> {
             .flatten()
             .filter(|c| c["file"].is_object())
             .filter_map(|c| {
-                Some(PlaylistEntry { url: c["@content.downloadUrl"].as_str()?.to_string(), title: c["name"].as_str().map(str::to_string), thumbnail: None, duration: None })
+                Some(PlaylistEntry { kind: None, url: c["@content.downloadUrl"].as_str()?.to_string(), title: c["name"].as_str().map(str::to_string), thumbnail: None, duration: None })
             })
             .collect();
         if entries.is_empty() {

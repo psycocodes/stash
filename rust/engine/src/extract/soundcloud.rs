@@ -234,7 +234,7 @@ fn set(http: &Http, d: &Value) -> Result<Extracted, String> {
         .iter()
         .filter_map(|t| {
             let t = if t["permalink_url"].is_null() { full.iter().find(|f| f["id"] == t["id"])? } else { t };
-            Some(PlaylistEntry {
+            Some(PlaylistEntry { kind: None,
                 url: t["permalink_url"].as_str()?.to_string(),
                 title: t["title"].as_str().map(str::to_string),
                 thumbnail: t["artwork_url"].as_str().map(|a| a.replace("-large.", "-t500x500.")),
@@ -261,7 +261,7 @@ fn user(http: &Http, d: &Value, endpoint: &str, label: &str) -> Result<Extracted
         for e in page["collection"].as_array().into_iter().flatten() {
             let item = [e, &e["track"], &e["playlist"]].into_iter().find(|t| t["permalink_url"].is_string());
             if let Some(t) = item {
-                entries.push(PlaylistEntry {
+                entries.push(PlaylistEntry { kind: None,
                     url: t["permalink_url"].as_str().unwrap_or_default().to_string(),
                     title: t["title"].as_str().map(str::to_string),
                     thumbnail: t["artwork_url"].as_str().map(|a| a.replace("-large.", "-t500x500.")),

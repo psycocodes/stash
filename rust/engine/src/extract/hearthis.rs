@@ -329,7 +329,7 @@ fn parse_set(v: &Value, id: String, title: String) -> Result<Playlist, String> {
                 let slug = non_empty_str(&item["permalink"])?;
                 Some(format!("https://hearthis.at/{artist}/{slug}/"))
             })?;
-            Some(PlaylistEntry {
+            Some(PlaylistEntry { kind: None,
                 url,
                 title: non_empty_str(&item["title"]),
                 thumbnail: non_empty_url(&item["artwork_url"]).or_else(|| non_empty_url(&item["thumb"])),

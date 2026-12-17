@@ -461,7 +461,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
                     extractor: NAME.into(),
                     entries: tabbed
                         .into_iter()
-                        .map(|vid| PlaylistEntry {
+                        .map(|vid| PlaylistEntry { kind: None,
                             url: format!("https://video.pbs.org/video/{vid}/"),
                             title: None,
                             thumbnail: None,

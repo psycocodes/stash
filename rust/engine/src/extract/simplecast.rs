@@ -95,7 +95,7 @@ fn parse_show(site: &Value, episodes: &Value) -> Result<Playlist, String> {
         .into_iter()
         .flatten()
         .filter_map(|e| {
-            Some(PlaylistEntry { url: format!("{API}/episodes/{}", str_of(&e["id"])?), title: str_of(&e["title"]), thumbnail: None, duration: None })
+            Some(PlaylistEntry { kind: None, url: format!("{API}/episodes/{}", str_of(&e["id"])?), title: str_of(&e["title"]), thumbnail: None, duration: None })
         })
         .collect();
     if entries.is_empty() {

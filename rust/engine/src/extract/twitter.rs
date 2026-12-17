@@ -5,7 +5,7 @@
 //! and some broadcast posts need login, which v1 does not offer.
 
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol};
+use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, first_thumbnail};
 use regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -47,6 +47,30 @@ pub fn syndication_token(id: &str) -> String {
     s.replace('0', "")
 }
 
+/// Post title: the user and the tweet text without t.co links, or the user and id when empty.
+fn post_title(user: &str, id: &str, text: &str) -> String {
+    let title: String = text.split_whitespace().filter(|w| !w.starts_with("https://t.co/")).collect::<Vec<_>>().join(" ");
+    if title.is_empty() { format!("{user} {id}") } else { format!("{user} - {}", title.chars().take(80).collect::<String>()) }
+}
+
+/// One entry per carousel item: photos link to `/photo/{i}`, videos and GIFs to `/video/{i}`.
+fn carousel_entries(user: &str, id: &str, details: &[&Value]) -> Vec<PlaylistEntry> {
+    details
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let photo = d["type"].as_str() == Some("photo");
+            PlaylistEntry {
+                url: format!("https://x.com/{user}/status/{id}/{}/{}", if photo { "photo" } else { "video" }, i + 1),
+                title: None,
+                thumbnail: d["media_url_https"].as_str().map(str::to_string),
+                duration: d.pointer("/video_info/duration_millis").and_then(Value::as_u64).map(|ms| ms / 1000),
+                kind: Some(if photo { "photo" } else { "video" }.into()),
+            }
+        })
+        .collect()
+}
+
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
     let (id, index) = status_id(url).ok_or("Unsupported X link: expected a post (…/status/<id>) URL")?;
     let token = syndication_token(&id);
@@ -69,10 +93,9 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         return Err("This X post has no downloadable media".into());
     }
     if index.is_none() && details.len() > 1 {
-        let entries = (1..=details.len())
-            .map(|i| PlaylistEntry { url: format!("https://x.com/{user}/status/{id}/video/{i}"), title: None, thumbnail: None, duration: None })
-            .collect();
-        return Ok(Extracted::Playlist(Playlist { id: id.clone(), title: format!("{user} - {id}"), extractor: NAME.into(), entries, thumbnail: None }));
+        let entries = carousel_entries(&user, &id, &details);
+        let thumbnail = first_thumbnail(&entries);
+        return Ok(Extracted::Playlist(Playlist { id: id.clone(), title: post_title(&user, &id, &text), extractor: NAME.into(), entries, thumbnail }));
     }
     let n = index.unwrap_or(1);
     let d = details.get(n - 1).ok_or_else(|| format!("This X post has no media item {n}"))?;
@@ -120,11 +143,9 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
             });
         }
     }
-    let title: String = text.split_whitespace().filter(|w| !w.starts_with("https://t.co/")).collect::<Vec<_>>().join(" ");
-    let title = if title.is_empty() { format!("{user} {id}") } else { format!("{user} - {}", title.chars().take(80).collect::<String>()) };
     Ok(Extracted::Media(Media {
         id: if n > 1 { format!("{id}_{n}") } else { id.clone() },
-        title,
+        title: post_title(&user, &id, &text),
         uploader: Some(user),
         duration: d.pointer("/video_info/duration_millis").and_then(Value::as_u64).map(|ms| ms / 1000),
         extractor: NAME.into(),
@@ -146,5 +167,28 @@ mod tests {
         assert_eq!(status_id("https://twitter.com/a/status/12/video/2"), Some(("12".into(), Some(2))));
         // Prefix matches the browser's Number.toString(36); the server accepted this token live.
         assert!(syndication_token("1790637656616943991").starts_with("4c9gcitu1v"));
+    }
+
+    #[test]
+    fn mixed_carousel_labels_photos_and_videos() {
+        let photo = serde_json::json!({"type": "photo", "media_url_https": "https://pbs.example/p.jpg"});
+        let video = serde_json::json!({"type": "video", "media_url_https": "https://pbs.example/v.jpg",
+            "video_info": {"duration_millis": 12345}});
+        let details = [&photo, &video];
+        let entries = carousel_entries("ADNanime", "99", &details);
+        assert_eq!(entries[0].url, "https://x.com/ADNanime/status/99/photo/1");
+        assert_eq!(entries[0].kind.as_deref(), Some("photo"));
+        assert_eq!(entries[0].thumbnail.as_deref(), Some("https://pbs.example/p.jpg"));
+        assert_eq!(entries[0].duration, None);
+        assert_eq!(entries[1].url, "https://x.com/ADNanime/status/99/video/2");
+        assert_eq!(entries[1].kind.as_deref(), Some("video"));
+        assert_eq!(entries[1].duration, Some(12));
+        assert_eq!(first_thumbnail(&entries).as_deref(), Some("https://pbs.example/p.jpg"));
+    }
+
+    #[test]
+    fn title_uses_user_and_text_without_tco_links() {
+        assert_eq!(post_title("u", "1", "hi https://t.co/x there"), "u - hi there");
+        assert_eq!(post_title("u", "1", "https://t.co/x"), "u 1");
     }
 }

@@ -99,7 +99,7 @@ fn append_clips(page: &Value, show: &str, entries: &mut Vec<PlaylistEntry>, seen
         let Some(slug) = str_of(&clip["Slug"]) else { continue };
         let url = format!("https://omny.fm/shows/{show}/{slug}");
         if seen.insert(url.clone()) {
-            entries.push(PlaylistEntry { url, title: str_of(&clip["Title"]).map(|t| clean_html(&t)), thumbnail: None, duration: None });
+            entries.push(PlaylistEntry { kind: None, url, title: str_of(&clip["Title"]).map(|t| clean_html(&t)), thumbnail: None, duration: None });
             added += 1;
         }
     }

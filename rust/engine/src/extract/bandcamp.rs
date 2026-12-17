@@ -46,12 +46,13 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
                     Some(PlaylistEntry {
                         url: base.join(t["title_link"].as_str()?).ok()?.to_string(),
                         title: t["title"].as_str().map(str::to_string),
-                        thumbnail: None,
-                        duration: None,
+                        thumbnail: thumb.clone(),
+                        duration: t["duration"].as_f64().map(|s| s.round() as u64),
+                        kind: Some("audio".into()),
                     })
                 })
                 .collect(),
-                thumbnail: None,
+            thumbnail: thumb,
         }));
     }
     let t = tracks.first().ok_or("This Bandcamp page lists no track")?;

@@ -131,7 +131,7 @@ fn song_entries(songs: &Value) -> Vec<PlaylistEntry> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|s| Some(PlaylistEntry { url: s["perma_url"].as_str().filter(|u| !u.is_empty())?.to_string(), title: text(&s["song"]), thumbnail: None, duration: None }))
+        .filter_map(|s| Some(PlaylistEntry { kind: None, url: s["perma_url"].as_str().filter(|u| !u.is_empty())?.to_string(), title: text(&s["song"]), thumbnail: None, duration: None }))
         .collect()
 }
 

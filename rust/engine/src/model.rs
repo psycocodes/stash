@@ -118,6 +118,9 @@ pub struct PlaylistEntry {
     /// Length in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration: Option<u64>,
+    /// Media kind: "video", "photo" or "audio". Absent when the source does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -145,6 +148,17 @@ pub enum Extracted {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playlist_entry_kind_is_omitted_when_unknown() {
+        let bare = PlaylistEntry { url: "u".into(), title: None, thumbnail: None, duration: None, kind: None };
+        let json = serde_json::to_value(&bare).unwrap();
+        assert!(json.get("kind").is_none());
+        let back: PlaylistEntry = serde_json::from_value(json).unwrap();
+        assert_eq!(back, bare);
+        let photo = PlaylistEntry { kind: Some("photo".into()), ..bare };
+        assert_eq!(serde_json::to_value(&photo).unwrap()["kind"], "photo");
+    }
 
     #[test]
     fn playlist_json_without_thumbnails_still_loads() {

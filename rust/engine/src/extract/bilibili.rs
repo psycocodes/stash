@@ -78,8 +78,10 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
                 .map(|p| PlaylistEntry {
                     url: format!("https://www.bilibili.com/video/{bvid}?p={}", p["page"].as_u64().unwrap_or(1)),
                     title: p["part"].as_str().map(str::to_string),
-                    thumbnail: None,
+                    // Parts share the video's cover image.
+                    thumbnail: v["pic"].as_str().map(str::to_string),
                     duration: p["duration"].as_u64(),
+                    kind: Some("video".into()),
                 })
                 .collect(),
             thumbnail: v["pic"].as_str().map(str::to_string),

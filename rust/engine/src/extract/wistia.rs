@@ -72,7 +72,7 @@ fn playlist(http: &Http, id: &str) -> Result<Extracted, String> {
         .filter_map(|m| {
             let media = &m["embed_config"]["media"];
             let hashed = media["hashedId"].as_str().filter(|h| h.len() == 10 && h.bytes().all(|b| b.is_ascii_alphanumeric()))?;
-            Some(PlaylistEntry { url: format!("{EMBED}/iframe/{hashed}"), title: media["name"].as_str().map(str::to_string), thumbnail: None, duration: None })
+            Some(PlaylistEntry { kind: None, url: format!("{EMBED}/iframe/{hashed}"), title: media["name"].as_str().map(str::to_string), thumbnail: None, duration: None })
         })
         .collect();
     if entries.is_empty() {

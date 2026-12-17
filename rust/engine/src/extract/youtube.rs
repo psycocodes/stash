@@ -318,7 +318,7 @@ fn browse(http: &Http, body: Value) -> Result<Value, String> {
 
 /// Playlist entry for a video id; the thumbnail URL needs no extra request.
 fn entry(id: &str, title: Option<String>, duration: Option<u64>) -> PlaylistEntry {
-    PlaylistEntry {
+    PlaylistEntry { kind: None,
         url: format!("https://www.youtube.com/watch?v={id}"),
         title,
         thumbnail: Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg")),

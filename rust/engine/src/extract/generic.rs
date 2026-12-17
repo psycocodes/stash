@@ -292,7 +292,7 @@ fn feed(xml: &str, base: &str) -> Option<(Option<String>, Vec<PlaylistEntry>)> {
         .filter_map(|c| {
             let item = &c[1];
             let url = urls.iter().find_map(|re| re.captures(item).map(|c| xml_text(&c[1])).and_then(abs))?;
-            Some(PlaylistEntry { url, title: title(item), thumbnail: None, duration: None })
+            Some(PlaylistEntry { kind: None, url, title: title(item), thumbnail: None, duration: None })
         })
         .collect();
     // The feed's own title is the first <title> outside any item.

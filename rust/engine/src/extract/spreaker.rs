@@ -225,7 +225,7 @@ fn extract_show(http: &Http, id: &str) -> Result<Extracted, String> {
                 .or_else(|| ep_id.as_ref().map(|eid| format!("{API}/episodes/{eid}")));
             let Some(url) = ep_url else { continue };
             let title = item["title"].as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-            entries.push(PlaylistEntry { url, title, thumbnail: None, duration: None });
+            entries.push(PlaylistEntry { kind: None, url, title, thumbnail: None, duration: None });
         }
         next = page["response"]["next_url"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
     }

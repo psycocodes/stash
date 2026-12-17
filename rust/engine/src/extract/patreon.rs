@@ -136,7 +136,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
             extractor: NAME.into(),
             entries: found
                 .iter()
-                .map(|i| PlaylistEntry { url: i.url().to_string(), title: if let Item::File { name, .. } = i { name.clone() } else { None }, thumbnail: None, duration: None })
+                .map(|i| PlaylistEntry { kind: None, url: i.url().to_string(), title: if let Item::File { name, .. } = i { name.clone() } else { None }, thumbnail: None, duration: None })
                 .collect(),
                 thumbnail: None,
         }));
