@@ -3,14 +3,12 @@ package dev.download.app
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
+import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Shader
 import android.os.SystemClock
 import android.text.Layout
 import android.text.SpannableString
@@ -22,12 +20,13 @@ import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.animation.PathInterpolator
+import android.view.ViewOutlineProvider
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import java.util.Locale
-import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /** The same silhouette and measured body for loading, clips, collections, files and streams. */
 class StashCard(context: Context) : FrameLayout(context) {
@@ -61,7 +60,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             if (field != value) {
                 field = value
                 val radius = if (value) 20 else 24
-                ready.background = Ui.rounded(context, surface, radius)
+                ready.invalidateOutline()
                 skeleton.background = Ui.rounded(context, surface, radius)
                 ready.applyMetrics()
                 skeleton.applyMetrics()
@@ -80,15 +79,25 @@ class StashCard(context: Context) : FrameLayout(context) {
     }
     private val deckRect = android.graphics.RectF()
     private var revealed = false
+    private var skeletonShown = false
     private var fileSize = false
+    private var targetNumber = ""
+    private var statTickActive = false
     private var dissolve: ValueAnimator? = null
     private var reducedFade: Runnable? = null
+    private val pendingOpeningCallbacks = mutableListOf<Runnable>()
 
     init {
         setWillNotDraw(false)
         clipChildren = false
         clipToPadding = false
-        ready.background = Ui.rounded(context, surface, 24)
+        ready.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                if (view.width > 0 && view.height > 0) {
+                    outline.setRoundRect(0, 0, view.width, view.height, Ui.dp(context, cardCornerRadiusDp()).toFloat())
+                }
+            }
+        }
         ready.clipToOutline = true
         skeleton.background = Ui.rounded(context, surface, 24)
         skeleton.clipToOutline = true
@@ -169,11 +178,16 @@ class StashCard(context: Context) : FrameLayout(context) {
     fun reset() {
         settle()
         revealed = false
+        skeletonShown = false
         fileSize = false
+        targetNumber = ""
         ready.visibility = INVISIBLE
         ready.alpha = 1f
         skeleton.visibility = VISIBLE
         skeleton.alpha = 1f
+        skeleton.setContentFade(1f)
+        skeleton.setTextFade(1f)
+        skeleton.setStatAlpha(1f)
         skeleton.invalidate()
     }
 
@@ -189,16 +203,17 @@ class StashCard(context: Context) : FrameLayout(context) {
         links: Boolean = false,
         animate: Boolean = true,
     ) {
-        val animateOpening = !revealed && animate
+        val animateOpening = !revealed && animate && skeletonShown
         revealed = true
         fileSize = file
+        targetNumber = number
         ready.bind(source, meta, title, label, live, image, file, links)
         updateNumber(number)
         ready.visibility = VISIBLE
         if (!animateOpening) {
             settle()
         } else if (ValueAnimator.areAnimatorsEnabled()) {
-            playOpening()
+            playOpening(number)
         } else {
             fadeWithoutMotion()
         }
@@ -208,6 +223,17 @@ class StashCard(context: Context) : FrameLayout(context) {
         if (keyLabel != null) {
             ready.setKeyLabel(keyLabel, fileSize)
         }
+        val changed = number != targetNumber
+        targetNumber = number
+        if (statTickActive && !changed) return
+        if (statTickActive && changed) {
+            cancelOpeningCallbacks()
+            statTickActive = false
+        }
+        applyRenderedNumber(number)
+    }
+
+    private fun applyRenderedNumber(number: String) {
         val unit = if (fileSize) number.lastIndexOf(' ') else -1
         ready.number.text = if (unit > 0) SpannableString(number).apply {
             setSpan(RelativeSizeSpan(14f / 30f), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -225,37 +251,132 @@ class StashCard(context: Context) : FrameLayout(context) {
         skeleton.bind(headline, detail, statLabel, statNumber)
     }
 
-    private fun playOpening() {
+    private fun cancelOpeningCallbacks() {
+        pendingOpeningCallbacks.forEach { removeCallbacks(it) }
+        pendingOpeningCallbacks.clear()
+    }
+
+    private fun cancelOpeningAnimators() {
         dissolve?.cancel()
         dissolve = null
         reducedFade?.let { removeCallbacks(it) }
         reducedFade = null
+        cancelOpeningCallbacks()
+        statTickActive = false
         skeleton.animate().cancel()
-        ready.stat.animate().cancel()
+        skeleton.cancelTextFade()
+        skeleton.cancelStatFade()
+        ready.animate().cancel()
+        ready.flap.animate().cancel()
+        ready.source.animate().cancel()
+        ready.meta.animate().cancel()
+        ready.title.animate().cancel()
+        ready.cancelStatFade()
+    }
+
+    private fun playOpening(finalNumber: String) {
+        cancelOpeningAnimators()
+        val risePx = Ui.dp(context, 8).toFloat()
+        val wipeDuration = 480L
+        val textDelay = (wipeDuration * 0.55f).roundToLong()
+        val titleDelay = textDelay + 50L
+        val textDuration = 220L
+
         ready.alpha = 1f
         ready.maskProgress = 0f
-        ready.stat.alpha = 0f
-        ready.stat.translationY = Ui.dp(context, 4).toFloat()
+        ready.flap.alpha = 0f
+        ready.source.alpha = 0f
+        ready.source.translationY = risePx
+        ready.meta.alpha = 0f
+        ready.meta.translationY = risePx
+        ready.title.alpha = 0f
+        ready.title.translationY = risePx
+        ready.setStatRevealAlpha(0f)
+        ready.stat.translationY = 0f
+
         skeleton.visibility = VISIBLE
         skeleton.alpha = 1f
-        skeleton.animate().alpha(0f).setStartDelay(80).setDuration(260).setInterpolator(stashEase)
-            .withEndAction { skeleton.visibility = INVISIBLE }.start()
+        skeleton.setTextFade(1f)
+        skeleton.setStatAlpha(1f)
+
         dissolve = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 560
-            interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+            duration = wipeDuration
+            interpolator = LinearInterpolator()
             addUpdateListener { ready.maskProgress = it.animatedValue as Float }
             start()
         }
-        ready.stat.animate().alpha(1f).translationY(0f).setStartDelay(380).setDuration(240)
-            .setInterpolator(PathInterpolator(0.25f, 0.1f, 0.25f, 1f)).start()
+
+        skeleton.fadeTextOut(startDelay = textDelay, duration = textDuration)
+        ready.flap.animate().alpha(1f).setStartDelay(textDelay).setDuration(textDuration).setInterpolator(stashEase).start()
+        ready.source.animate().alpha(1f).translationY(0f).setStartDelay(textDelay).setDuration(textDuration).setInterpolator(stashEase).start()
+        ready.meta.animate().alpha(1f).translationY(0f).setStartDelay(textDelay).setDuration(textDuration).setInterpolator(stashEase).start()
+        ready.title.animate().alpha(1f).translationY(0f).setStartDelay(titleDelay).setDuration(textDuration).setInterpolator(stashEase).start()
+
+        val picW = (ready.picture.width.takeIf { it > 0 } ?: width.takeIf { it > 0 } ?: baseWidth).toFloat()
+        val picH = (ready.picture.height.takeIf { it > 0 } ?: pictureHeight).toFloat()
+        val statTargetX = (picW - inset - (ready.stat.width.takeIf { it > 0 } ?: Ui.dp(context, 48)) / 2f).coerceIn(0f, picW)
+        val statTargetY = (Ui.dp(context, 14) + (ready.stat.height.takeIf { it > 0 } ?: Ui.dp(context, 36)) / 2f).coerceIn(0f, picH)
+        val reachDelay = wipeReachDelayMs(picW, picH, statTargetX, statTargetY, wipeDuration)
+
+        val steps = statRevealSteps(finalNumber)
+        var settleAt = maxOf(wipeDuration, titleDelay + textDuration)
+        if (finalNumber.isNotBlank()) {
+            if (steps.size > 1) {
+                statTickActive = true
+                applyRenderedNumber(steps.first())
+                val tickStart = Runnable {
+                    skeleton.fadeStatOut(80L)
+                    ready.fadeStatIn(80L)
+                }
+                pendingOpeningCallbacks += tickStart
+                postDelayed(tickStart, reachDelay)
+                steps.forEachIndexed { index, value ->
+                    val stepDelay = reachDelay + index * 60L
+                    val stepRun = Runnable {
+                        applyRenderedNumber(value)
+                        if (index == steps.lastIndex) {
+                            statTickActive = false
+                        }
+                    }
+                    pendingOpeningCallbacks += stepRun
+                    postDelayed(stepRun, stepDelay)
+                }
+                settleAt = maxOf(settleAt, reachDelay + (steps.size - 1) * 60L)
+            } else {
+                val statShow = Runnable {
+                    skeleton.fadeStatOut(120L)
+                    ready.fadeStatIn(150L)
+                }
+                pendingOpeningCallbacks += statShow
+                postDelayed(statShow, reachDelay)
+                settleAt = maxOf(settleAt, reachDelay + 150L)
+            }
+        }
+        val finishRun = Runnable { settle() }
+        pendingOpeningCallbacks += finishRun
+        postDelayed(finishRun, settleAt + 16L)
     }
 
     private fun fadeWithoutMotion() {
+        cancelOpeningAnimators()
+        ready.maskProgress = 1f
+        ready.flap.alpha = 1f
+        ready.source.alpha = 1f
+        ready.source.translationY = 0f
+        ready.meta.alpha = 1f
+        ready.meta.translationY = 0f
+        ready.title.alpha = 1f
+        ready.title.translationY = 0f
+        ready.setStatRevealAlpha(1f)
+        ready.stat.translationY = 0f
+        applyRenderedNumber(targetNumber)
         ready.alpha = 0f
+        skeleton.visibility = VISIBLE
+        skeleton.alpha = 1f
         val start = SystemClock.uptimeMillis()
         reducedFade = object : Runnable {
             override fun run() {
-                val fraction = ((SystemClock.uptimeMillis() - start) / 200f).coerceAtMost(1f)
+                val fraction = ((SystemClock.uptimeMillis() - start) / 150f).coerceAtMost(1f)
                 skeleton.alpha = 1f - fraction
                 ready.alpha = fraction
                 if (fraction < 1f) postOnAnimation(this) else settle()
@@ -264,15 +385,20 @@ class StashCard(context: Context) : FrameLayout(context) {
     }
 
     private fun settle() {
-        dissolve?.cancel()
-        dissolve = null
-        reducedFade?.let { removeCallbacks(it) }
-        reducedFade = null
-        skeleton.animate().cancel()
+        cancelOpeningAnimators()
         skeleton.visibility = INVISIBLE
-        ready.stat.animate().cancel()
-        ready.stat.alpha = 1f
+        skeleton.setTextFade(1f)
+        skeleton.setStatAlpha(1f)
+        ready.flap.alpha = 1f
+        ready.source.alpha = 1f
+        ready.source.translationY = 0f
+        ready.meta.alpha = 1f
+        ready.meta.translationY = 0f
+        ready.title.alpha = 1f
+        ready.title.translationY = 0f
+        ready.setStatRevealAlpha(1f)
         ready.stat.translationY = 0f
+        applyRenderedNumber(targetNumber)
         ready.maskProgress = 1f
         ready.alpha = 1f
     }
@@ -284,7 +410,7 @@ class StashCard(context: Context) : FrameLayout(context) {
 
     private inner class ReadyLayer : FrameLayout(this@StashCard.context) {
         val picture = FrostedField(context)
-        private val source = Ui.text(context, "label").apply {
+        val source = Ui.text(context, "label").apply {
             typeface = Ui.font(context, 600)
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
@@ -292,13 +418,13 @@ class StashCard(context: Context) : FrameLayout(context) {
             minHeight = Ui.sp(context, 21).toInt()
             gravity = Gravity.CENTER_VERTICAL
         }
-        private val meta = Ui.text(context, "meta").apply {
+        val meta = Ui.text(context, "meta").apply {
             setSingleLine()
             ellipsize = TextUtils.TruncateAt.END
             minHeight = Ui.sp(context, 18).toInt()
             gravity = Gravity.CENTER_VERTICAL
         }
-        private val title = Ui.text(context, "heading").apply {
+        val title = Ui.text(context, "heading").apply {
             textSize = 19f
             letterSpacing = -0.01f
             maxLines = 2
@@ -329,6 +455,8 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
         private val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
             setPadding(inset, Ui.dp(context, 12), inset, inset)
             addView(source, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             addView(meta, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
@@ -338,8 +466,11 @@ class StashCard(context: Context) : FrameLayout(context) {
                 topMargin = Ui.dp(context, 8)
             })
         }
-        private val flap = FlapLayer { inset + maxOf(source.width, meta.width) + Ui.dp(context, 60) }
+        val flap = FlapLayer { inset + maxOf(source.width, meta.width) + Ui.dp(context, 60) }
         private val mask by lazy { DotMask(context) }
+        private var contentFade = 1f
+        private var statRevealAlpha = 1f
+        private var statFadeAnimator: ValueAnimator? = null
         var maskProgress = 1f
             set(value) {
                 field = value
@@ -361,8 +492,30 @@ class StashCard(context: Context) : FrameLayout(context) {
         fun bodyHeight(): Int = body.measuredHeight
 
         fun setContentFade(alpha: Float) {
-            body.alpha = alpha
-            stat.alpha = alpha
+            contentFade = alpha.coerceIn(0f, 1f)
+            body.alpha = contentFade
+            stat.alpha = contentFade * statRevealAlpha
+        }
+
+        fun setStatRevealAlpha(alpha: Float) {
+            statRevealAlpha = alpha.coerceIn(0f, 1f)
+            stat.alpha = contentFade * statRevealAlpha
+        }
+
+        fun fadeStatIn(duration: Long) {
+            cancelStatFade()
+            val start = statRevealAlpha
+            statFadeAnimator = ValueAnimator.ofFloat(start, 1f).apply {
+                this.duration = duration
+                interpolator = stashEase
+                addUpdateListener { setStatRevealAlpha(it.animatedValue as Float) }
+                start()
+            }
+        }
+
+        fun cancelStatFade() {
+            statFadeAnimator?.cancel()
+            statFadeAnimator = null
         }
 
         fun setKeyLabel(key: String, file: Boolean) {
@@ -440,16 +593,21 @@ class StashCard(context: Context) : FrameLayout(context) {
             flap.invalidate()
         }
 
-        override fun dispatchDraw(canvas: Canvas) {
-            if (maskProgress == 1f) {
-                super.dispatchDraw(canvas)
-                return
+        override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+            if (child === picture && maskProgress < 1f) {
+                if (maskProgress <= 0f) return false
+                val pw = child.width
+                val ph = child.height
+                if (pw <= 0 || ph <= 0) return false
+                val layer = canvas.saveLayer(0f, 0f, pw.toFloat(), ph.toFloat(), null)
+                // Picture area only: the halftone never reaches the text band the skeleton fades out.
+                canvas.clipRect(0f, 0f, pw.toFloat(), flapOffset.toFloat())
+                val drawn = super.drawChild(canvas, child, drawingTime)
+                mask.apply(canvas, pw, ph, maskProgress)
+                canvas.restoreToCount(layer)
+                return drawn
             }
-            if (maskProgress <= 0f) return
-            val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-            super.dispatchDraw(canvas)
-            mask.apply(canvas, width, height, maskProgress)
-            canvas.restoreToCount(layer)
+            return super.drawChild(canvas, child, drawingTime)
         }
     }
 
@@ -489,7 +647,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             fontFeatureSettings = "'tnum'"
             setShadowLayer(Ui.dp(context, 10).toFloat(), 0f, 1f, 0x55000000)
         }
-        private val stat = LinearLayout(context).apply {
+        val stat = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
             visibility = GONE
@@ -499,6 +657,11 @@ class StashCard(context: Context) : FrameLayout(context) {
             addView(statNumberView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
         private var hasTextInfo = false
+        private var contentFade = 1f
+        private var textFade = 1f
+        private var statAlpha = 1f
+        private var textFadeAnimator: ValueAnimator? = null
+        private var statFadeAnimator: ValueAnimator? = null
 
         init {
             addView(field, LayoutParams(LayoutParams.MATCH_PARENT, pictureHeight))
@@ -525,8 +688,58 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
 
         fun setContentFade(alpha: Float) {
-            body.alpha = alpha
-            stat.alpha = alpha
+            contentFade = alpha.coerceIn(0f, 1f)
+            applyTextAlpha()
+            stat.alpha = contentFade * statAlpha
+        }
+
+        fun setTextFade(alpha: Float) {
+            textFade = alpha.coerceIn(0f, 1f)
+            applyTextAlpha()
+        }
+
+        fun setStatAlpha(alpha: Float) {
+            statAlpha = alpha.coerceIn(0f, 1f)
+            stat.alpha = contentFade * statAlpha
+        }
+
+        fun fadeStatOut(duration: Long) {
+            cancelStatFade()
+            val start = statAlpha
+            statFadeAnimator = ValueAnimator.ofFloat(start, 0f).apply {
+                this.duration = duration
+                interpolator = stashEase
+                addUpdateListener { setStatAlpha(it.animatedValue as Float) }
+                start()
+            }
+        }
+
+        fun cancelStatFade() {
+            statFadeAnimator?.cancel()
+            statFadeAnimator = null
+        }
+
+        fun fadeTextOut(startDelay: Long, duration: Long) {
+            cancelTextFade()
+            textFadeAnimator = ValueAnimator.ofFloat(1f, 0f).apply {
+                this.startDelay = startDelay
+                this.duration = duration
+                interpolator = stashEase
+                addUpdateListener { setTextFade(it.animatedValue as Float) }
+                start()
+            }
+        }
+
+        fun cancelTextFade() {
+            textFadeAnimator?.cancel()
+            textFadeAnimator = null
+        }
+
+        private fun applyTextAlpha() {
+            val combined = contentFade * textFade
+            body.alpha = combined
+            placeholders.alpha = (combined * 255f).roundToInt().coerceIn(0, 255)
+            invalidate()
         }
 
         fun applyMetrics() {
@@ -545,8 +758,11 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
 
         override fun dispatchDraw(canvas: Canvas) {
+            if (visibility == VISIBLE && alpha > 0f && width > 0 && height > 0) {
+                skeletonShown = true
+            }
             super.dispatchDraw(canvas)
-            if (!hasTextInfo) {
+            if (!hasTextInfo && placeholders.alpha > 0) {
                 drawLine(canvas, 12, 120, 14)
                 drawLine(canvas, 34, 84, 10)
                 drawLine(canvas, 60, 270, 16)
@@ -595,34 +811,98 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
     }
 
-    /** Reuses one 48px alpha tile in an 8dp grid while the radius grows over the live view. */
+    /** Diagonal ~7dp halftone bloom mask from top-left to bottom-right over the picture area. */
     private class DotMask(context: Context) {
-        private val size = 48
-        private val pitch = Ui.dp(context, 8).toFloat()
-        private val tile = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        private val tileCanvas = Canvas(tile)
+        private val cell = Ui.dp(context, 7).toFloat()
         private val circle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        private val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
-                setLocalMatrix(Matrix().apply { setScale(pitch / size, pitch / size) })
-            }
-            blendMode = BlendMode.DST_IN
-        }
+        private val dstIn = Paint().apply { blendMode = BlendMode.DST_IN }
 
         fun apply(canvas: Canvas, width: Int, height: Int, progress: Float) {
-            // Draw neighbour centres as soon as circles cross the edge to avoid seams in the tile.
-            tile.eraseColor(Color.TRANSPARENT)
-            val half = size / 2f
-            val radius = hypot(half, half) * progress
-            tileCanvas.drawCircle(half, half, radius, circle)
-            if (radius > half) {
-                for (y in -1..1) for (x in -1..1) {
-                    if (x != 0 || y != 0) tileCanvas.drawCircle(half + x * size, half + y * size, radius, circle)
+            if (width <= 0 || height <= 0 || progress <= 0f) return
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val denom = w + h
+            if (denom <= 0f) return
+            val maskLayer = canvas.saveLayer(0f, 0f, w, h, dstIn)
+            val halfCell = cell * 0.5f
+            var cy = halfCell
+            while (cy - halfCell < h) {
+                var cx = halfCell
+                while (cx - halfCell < w) {
+                    val u = ((cx + cy) / denom).coerceIn(0f, 1f)
+                    val radius = halftoneHoleRadius(cell, progress, u)
+                    if (radius > 0f) canvas.drawCircle(cx, cy, radius, circle)
+                    cx += cell
                 }
+                cy += cell
             }
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            canvas.restoreToCount(maskLayer)
         }
     }
+}
+
+internal fun easeOutBack(t: Float, c: Float = 1.7f): Float {
+    if (t <= 0f) return 0f
+    if (t >= 1f) return 1f
+    val u = t - 1f
+    return 1f + (c + 1f) * u * u * u + c * u * u
+}
+
+internal fun halftoneHoleFactor(progress: Float, diagonalU: Float, spread: Float = 0.5f): Float =
+    ((progress * (1f + spread) - diagonalU) / spread).coerceIn(0f, 1f)
+
+internal fun halftoneHoleRadius(cellPx: Float, progress: Float, diagonalU: Float): Float {
+    val local = halftoneHoleFactor(progress, diagonalU)
+    return if (local <= 0f) 0f else 0.78f * cellPx * easeOutBack(local)
+}
+
+internal fun wipeReachDelayMs(
+    width: Float,
+    height: Float,
+    targetX: Float,
+    targetY: Float,
+    durationMs: Long = 480L,
+    spread: Float = 0.5f,
+): Long {
+    val denom = width + height
+    if (denom <= 0f) return (durationMs * 0.41f).roundToLong()
+    val u = ((targetX + targetY) / denom).coerceIn(0f, 1f)
+    val pReach = (u / (1f + spread)).coerceIn(0f, 1f)
+    return (pReach * durationMs).roundToLong()
+}
+
+internal fun statRevealSteps(finalValue: String): List<String> {
+    val trimmed = finalValue.trim()
+    if (trimmed.isEmpty()) return listOf(finalValue)
+    val colonParts = trimmed.split(':')
+    if (colonParts.size == 2 || colonParts.size == 3) {
+        val nums = colonParts.map { it.toLongOrNull() }
+        if (nums.all { it != null && it >= 0L }) {
+            val seconds = if (nums.size == 2) {
+                nums[0]!! * 60L + nums[1]!!
+            } else {
+                nums[0]!! * 3600L + nums[1]!! * 60L + nums[2]!!
+            }
+            if (seconds <= 1L) return listOf(finalValue)
+            val start = (seconds * 0.83).roundToLong().coerceIn(0L, seconds)
+            return (0..5).map { i ->
+                val frac = i / 5.0
+                val eased = 1.0 - (1.0 - frac) * (1.0 - frac)
+                val v = (start + (seconds - start) * eased).roundToLong()
+                stashDuration(v) ?: finalValue
+            }
+        }
+    }
+    val count = trimmed.toLongOrNull()
+    if (count != null && count > 1L) {
+        val start = maxOf(1L, (count * 0.6).roundToLong()).coerceAtMost(count)
+        return (0..5).map { i ->
+            val frac = i / 5.0
+            val eased = 1.0 - (1.0 - frac) * (1.0 - frac)
+            (start + (count - start) * eased).roundToLong().toString()
+        }
+    }
+    return listOf(finalValue)
 }
 
 internal fun scaleCardPictureHeight(cardWidth: Int, baseWidth: Int, baseHeight: Int): Int =

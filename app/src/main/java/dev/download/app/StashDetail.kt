@@ -240,6 +240,8 @@ internal class StashOneItem(
 
     init {
         isVerticalScrollBarEnabled = false
+        // Content fits on screen, so the default if-content-scrolls mode would never stretch.
+        overScrollMode = View.OVER_SCROLL_ALWAYS
         addView(content)
         content.addView(imageFrame, LayoutParams(-1, ctx.dp(150)).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(14)) })
         content.addView(rows, LayoutParams(-1, -2).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(12)) })
