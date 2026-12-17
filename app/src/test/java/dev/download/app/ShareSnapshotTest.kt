@@ -40,8 +40,36 @@ class ShareSnapshotTest {
         assertEquals("2.3 GB", stashSize(2_300_000_000))
         assertNull(stashDuration(null))
         assertNull(stashDuration(-5))
+        assertEquals("0:00", stashDuration(0))
+        assertEquals("0:09", stashDuration(9))
         assertEquals("0:28", stashDuration(28))
+        assertEquals("0:59", stashDuration(59))
+        assertEquals("1:00", stashDuration(60))
         assertEquals("3:33", stashDuration(213))
+        assertEquals("59:59", stashDuration(3599))
+        assertEquals("1:00:00", stashDuration(3600))
         assertEquals("1:02:05", stashDuration(3725))
+    }
+
+    @Test fun picksPlaylistThumbnailOrFallsBackToFirstEntry() {
+        assertEquals(
+            "https://example.test/playlist.jpg",
+            pickThumbnail("https://example.test/playlist.jpg", listOf("https://example.test/1.jpg")),
+        )
+        assertEquals(
+            "https://example.test/1.jpg",
+            pickThumbnail(null, listOf(null, "https://example.test/1.jpg", "https://example.test/2.jpg")),
+        )
+        assertEquals(
+            "https://example.test/1.jpg",
+            pickThumbnail("", listOf("", "https://example.test/1.jpg")),
+        )
+        assertNull(pickThumbnail(null, listOf(null, "")))
+    }
+
+    @Test fun scalesCardPictureHeightWithWidth() {
+        assertEquals(200, scaleCardPictureHeight(328, 328, 200))
+        assertEquals(237, scaleCardPictureHeight(388, 328, 200))
+        assertEquals(300, scaleCardPictureHeight(492, 328, 200))
     }
 }

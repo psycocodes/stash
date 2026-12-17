@@ -12,12 +12,14 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
 import android.os.SystemClock
+import android.text.Layout
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.TypefaceSpan
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.animation.PathInterpolator
@@ -25,12 +27,16 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import java.util.Locale
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** The same silhouette and measured body for loading, clips, collections, files and streams. */
 class StashCard(context: Context) : FrameLayout(context) {
     private val surface = context.getColor(R.color.surface)
-    private val pictureHeight = Ui.dp(context, 200)
-    private val flapOffset = pictureHeight - Ui.dp(context, 50)
+    private val baseWidth = Ui.dp(context, 328)
+    private val basePictureHeight = Ui.dp(context, 200)
+    private val flapOverlap = Ui.dp(context, 50)
+    private var pictureHeight = basePictureHeight
+    private var flapOffset = pictureHeight - flapOverlap
     private val inset = Ui.dp(context, 16)
     private val ready = ReadyLayer()
     private val skeleton = SkeletonLayer()
@@ -52,9 +58,30 @@ class StashCard(context: Context) : FrameLayout(context) {
         val spec = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) widthMeasureSpec else {
             val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
                 else MeasureSpec.getSize(widthMeasureSpec)
-            MeasureSpec.makeMeasureSpec(minOf(Ui.dp(context, 328), available), MeasureSpec.EXACTLY)
+            MeasureSpec.makeMeasureSpec(minOf(baseWidth, available), MeasureSpec.EXACTLY)
+        }
+        val cardWidth = MeasureSpec.getSize(spec)
+        if (cardWidth > 0) {
+            val newPictureHeight = scaleCardPictureHeight(cardWidth, baseWidth, basePictureHeight)
+            if (newPictureHeight != pictureHeight) {
+                pictureHeight = newPictureHeight
+                flapOffset = (pictureHeight - flapOverlap).coerceAtLeast(0)
+                ready.applyMetrics()
+                skeleton.applyMetrics()
+            }
         }
         super.onMeasure(spec, heightMeasureSpec)
+    }
+
+    fun reset() {
+        settle()
+        revealed = false
+        fileSize = false
+        ready.visibility = INVISIBLE
+        ready.alpha = 1f
+        skeleton.visibility = VISIBLE
+        skeleton.alpha = 1f
+        skeleton.invalidate()
     }
 
     fun reveal(
@@ -99,10 +126,20 @@ class StashCard(context: Context) : FrameLayout(context) {
     }
 
     private fun playOpening() {
+        dissolve?.cancel()
+        dissolve = null
+        reducedFade?.let { removeCallbacks(it) }
+        reducedFade = null
+        skeleton.animate().cancel()
+        ready.stat.animate().cancel()
+        ready.alpha = 1f
         ready.maskProgress = 0f
         ready.stat.alpha = 0f
         ready.stat.translationY = Ui.dp(context, 4).toFloat()
-        skeleton.animate().alpha(0f).setDuration(200).withEndAction { skeleton.visibility = INVISIBLE }.start()
+        skeleton.visibility = VISIBLE
+        skeleton.alpha = 1f
+        skeleton.animate().alpha(0f).setStartDelay(80).setDuration(260).setInterpolator(stashEase)
+            .withEndAction { skeleton.visibility = INVISIBLE }.start()
         dissolve = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 560
             interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
@@ -173,12 +210,13 @@ class StashCard(context: Context) : FrameLayout(context) {
             setTextColor(0xb3ffffff.toInt())
             letterSpacing = 0.08f
             maxLines = 1
+            ellipsize = null
         }
         val number = Ui.text(context, "heading").apply {
             textSize = 30f
             setTextColor(Color.WHITE)
-            setSingleLine()
-            ellipsize = TextUtils.TruncateAt.END
+            maxLines = 1
+            ellipsize = null
             fontFeatureSettings = "'tnum'"
             setShadowLayer(Ui.dp(context, 10).toFloat(), 0f, 1f, 0x55000000)
         }
@@ -188,7 +226,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             addView(label, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = Ui.dp(context, 2)
             })
-            addView(number)
+            addView(number, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
         private val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -218,13 +256,37 @@ class StashCard(context: Context) : FrameLayout(context) {
                 rightMargin = inset
                 leftMargin = inset
             })
+            body.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> flap.invalidate() }
+        }
+
+        fun applyMetrics() {
+            picture.layoutParams = (picture.layoutParams as LayoutParams).apply { height = pictureHeight }
+            body.layoutParams = (body.layoutParams as LayoutParams).apply { topMargin = flapOffset }
+            flap.invalidate()
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val textLimit = (MeasureSpec.getSize(widthMeasureSpec) - Ui.dp(context, 100)).coerceAtLeast(inset)
+            val cardW = MeasureSpec.getSize(widthMeasureSpec)
+            val textLimit = (cardW - Ui.dp(context, 100)).coerceAtLeast(inset)
             if (source.maxWidth != textLimit) source.maxWidth = textLimit
             if (meta.maxWidth != textLimit) meta.maxWidth = textLimit
+            fitNumber(cardW)
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
+        private fun fitNumber(cardW: Int) {
+            val content = number.text
+            if (content.isNullOrEmpty() || cardW <= 0) return
+            val maxWidth = (cardW - 2 * inset).coerceAtLeast(Ui.dp(context, 96)).toFloat()
+            number.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+            val drawableWidth = number.compoundDrawables.firstOrNull()?.bounds?.width()?.let {
+                it + number.compoundDrawablePadding
+            } ?: 0
+            val desired = Layout.getDesiredWidth(content, number.paint) + drawableWidth
+            if (desired > maxWidth && desired > 0f) {
+                val scaled = (30f * (maxWidth / desired)).coerceIn(18f, 30f)
+                number.setTextSize(TypedValue.COMPLEX_UNIT_SP, scaled)
+            }
         }
 
         fun bind(sourceName: String, detail: String, name: String, key: String, live: Boolean, image: Bitmap?, file: Boolean, links: Boolean) {
@@ -267,46 +329,63 @@ class StashCard(context: Context) : FrameLayout(context) {
 
     private inner class SkeletonLayer : FrameLayout(this@StashCard.context) {
         private val placeholders = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff262626.toInt() }
+        private val field = FrostedField(context, skeleton = true)
+        private val flap = FlapLayer { (width * 180f / 328f).roundToInt() }
+        private val placeholderRadius = Ui.dp(context, 6).toFloat()
 
         init {
-            addView(FrostedField(context, skeleton = true), LayoutParams(LayoutParams.MATCH_PARENT, pictureHeight))
-            addView(FlapLayer { Ui.dp(context, 180) }, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(field, LayoutParams(LayoutParams.MATCH_PARENT, pictureHeight))
+            addView(flap, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+
+        fun applyMetrics() {
+            field.layoutParams = (field.layoutParams as LayoutParams).apply { height = pictureHeight }
+            flap.invalidate()
         }
 
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
-            val radius = Ui.dp(context, 6).toFloat()
-            fun line(top: Int, length: Int, lineHeight: Int) {
-                val left = inset.toFloat()
-                val y = (flapOffset + Ui.dp(context, top)).toFloat()
-                val right = minOf(left + Ui.dp(context, length), width - left)
-                canvas.drawRoundRect(left, y, right, y + Ui.dp(context, lineHeight), radius, radius, placeholders)
-            }
-            line(12, 120, 14)
-            line(34, 84, 10)
-            line(60, 270, 16)
-            line(84, 190, 16)
+            drawLine(canvas, 12, 120, 14)
+            drawLine(canvas, 34, 84, 10)
+            drawLine(canvas, 60, 270, 16)
+            drawLine(canvas, 84, 190, 16)
+        }
+
+        private fun drawLine(canvas: Canvas, top: Int, length: Int, lineHeight: Int) {
+            val left = inset.toFloat()
+            val y = (flapOffset + Ui.dp(context, top)).toFloat()
+            val right = minOf(left + Ui.dp(context, length), width - left)
+            canvas.drawRoundRect(left, y, right, y + Ui.dp(context, lineHeight), placeholderRadius, placeholderRadius, placeholders)
         }
     }
 
     private inner class FlapLayer(private val tabWidth: () -> Int) : View(this@StashCard.context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = surface }
         private val path = Path()
+        private val d18 = Ui.dp(context, 18).toFloat()
+        private val d20 = Ui.dp(context, 20).toFloat()
+        private val d26 = Ui.dp(context, 26).toFloat()
+        private val d28 = Ui.dp(context, 28).toFloat()
+        private val d40 = Ui.dp(context, 40).toFloat()
+        private val d46 = Ui.dp(context, 46).toFloat()
+        private val d64 = Ui.dp(context, 64).toFloat()
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
+            if (w <= 0f) return
             val top = flapOffset.toFloat()
-            fun d(dp: Int) = Ui.dp(context, dp).toFloat()
-            val x2 = tabWidth().toFloat().coerceIn(0f, (w - d(40)).coerceAtLeast(0f))
-            val x1 = (x2 - d(46)).coerceAtLeast(d(18))
+            val maxX2 = (w - d40).coerceAtLeast(0f)
+            val minX2 = d64.coerceAtMost(maxX2)
+            val x2 = tabWidth().toFloat().coerceIn(minX2, maxX2)
+            val x1 = (x2 - d46).coerceAtLeast(d18)
             path.rewind()
             path.moveTo(0f, height.toFloat())
-            path.lineTo(0f, top + d(18))
-            path.quadTo(0f, top, d(18), top)
+            path.lineTo(0f, top + d18)
+            path.quadTo(0f, top, d18, top)
             path.lineTo(x1, top)
-            path.cubicTo(x1 + d(28), top, x2 - d(28), top + d(26), x2, top + d(26))
-            path.lineTo(w - d(20), top + d(26))
-            path.quadTo(w, top + d(26), w, top + d(46))
+            path.cubicTo(x1 + d28, top, x2 - d28, top + d26, x2, top + d26)
+            path.lineTo(w - d20, top + d26)
+            path.quadTo(w, top + d26, w, top + d46)
             path.lineTo(w, height.toFloat())
             path.close()
             canvas.drawPath(path, paint)
@@ -342,3 +421,6 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
     }
 }
+
+internal fun scaleCardPictureHeight(cardWidth: Int, baseWidth: Int, baseHeight: Int): Int =
+    (cardWidth.toDouble() * baseHeight / baseWidth.coerceAtLeast(1)).roundToInt()
