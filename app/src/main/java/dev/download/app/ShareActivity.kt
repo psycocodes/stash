@@ -12,7 +12,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -92,7 +95,7 @@ class ShareActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private val reduceMotion get() = !ValueAnimator.areAnimatorsEnabled()
     private lateinit var root: FrameLayout
-    private lateinit var host: FrameLayout
+    private lateinit var host: SheetHost
     private lateinit var sheetShell: SheetShell
     private lateinit var sheet: ScrollView
     private lateinit var pane: LinearLayout
@@ -100,6 +103,7 @@ class ShareActivity : Activity() {
     private lateinit var card: StashCard
     private lateinit var strip: StashStrip
     private lateinit var stripFrame: FrameLayout
+    private lateinit var footerRow: LinearLayout
     private lateinit var footer: TextView
     private lateinit var customizeButton: TextView
     private lateinit var actionSlot: FrameLayout
@@ -114,6 +118,7 @@ class ShareActivity : Activity() {
     private var dismissAnimator: ValueAnimator? = null
     private var stripAnimator: ValueAnimator? = null
     private var entryAnimator: ValueAnimator? = null
+    private var pendingExpandOnLayout: View.OnLayoutChangeListener? = null
     private var expandProgress = 0f
     private var dismissOffset = 0f
     private var stripOffset = 0f
@@ -170,6 +175,14 @@ class ShareActivity : Activity() {
             startProbe(flow)
         } else {
             firstLayoutCompleted = true
+            animateReady = flow.preview == null
+            if (flow.preview == null && flow.slow && !flow.request.hasAttachments) {
+                lateDrawn = true
+                action.visibility = View.INVISIBLE
+                action.alpha = 0f
+                lateActions.visibility = View.VISIBLE
+                lateActions.alpha = 1f
+            }
             render()
         }
         scheduleSlowState()
@@ -183,7 +196,7 @@ class ShareActivity : Activity() {
             setOnClickListener { back() }
         }
         root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
-        host = FrameLayout(this)
+        host = SheetHost(this)
         root.addView(host, FrameLayout.LayoutParams(-1, -1))
         menus = StashMenus(root)
         pane = LinearLayout(this).apply {
@@ -218,13 +231,14 @@ class ShareActivity : Activity() {
             visibility = View.GONE
             setOnClickListener { showDetail(Page.CUSTOMIZE) }
         }
-        pane.addView(LinearLayout(this).apply {
+        footerRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(48)
             setPadding(dp(4), 0, dp(4), 0)
             addView(footer, LinearLayout.LayoutParams(0, -2, 1f))
             addView(customizeButton, LinearLayout.LayoutParams(-2, dp(48)))
-        }, LinearLayout.LayoutParams(-1, -2))
+        }
+        pane.addView(footerRow, LinearLayout.LayoutParams(-1, -2))
         action = object : StashActionButton(this, { requestAction(Action.STASH) }) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val maxWidth = (MeasureSpec.getSize(widthMeasureSpec) - dp(8)).coerceAtLeast(0)
@@ -241,17 +255,17 @@ class ShareActivity : Activity() {
         }
         actionSlot = FrameLayout(this).apply {
             minimumHeight = dp(54)
+            setPadding(dp(12), 0, dp(12), dp(16))
             addView(lateActions, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
             addView(action, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         }
-        pane.addView(actionSlot, LinearLayout.LayoutParams(-1, -2))
         sheet = ScrollView(this).apply {
             isClickable = true
             isFillViewport = false
             isVerticalScrollBarEnabled = false
             clipChildren = false
-            clipToPadding = false
-            setPadding(dp(12), 0, dp(12), dp(16))
+            clipToPadding = true
+            setPadding(dp(12), 0, dp(12), dp(70))
             addView(pane, FrameLayout.LayoutParams(-1, -2))
         }
         sheetShell = SheetShell(this).apply {
@@ -268,6 +282,7 @@ class ShareActivity : Activity() {
                 }
             }
             addView(sheet, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            addView(actionSlot, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 if (bottom - top != oldBottom - oldTop) applyVisualState()
             }
@@ -275,7 +290,11 @@ class ShareActivity : Activity() {
         sheet.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) applyVisualState()
         }
-        host.addView(sheetShell, FrameLayout.LayoutParams(-1, -1))
+        host.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) updateCardMaxHeight()
+            if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) host.invalidate()
+        }
+        host.addView(sheetShell, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL))
         root.setOnApplyWindowInsetsListener { _, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -293,8 +312,21 @@ class ShareActivity : Activity() {
     private fun applyInsets(left: Int, top: Int, right: Int, bottom: Int) {
         bottomInset = bottom
         host.setPadding(left, top, right, 0)
-        sheet.setPadding(dp(12), 0, dp(12), dp(16) + bottom)
+        sheet.setPadding(dp(12), 0, dp(12), dp(70) + bottom)
+        actionSlot.setPadding(dp(12), 0, dp(12), dp(16) + bottom)
         detail?.setPadding(0, 0, 0, bottom)
+        updateCardMaxHeight()
+    }
+
+    private fun updateCardMaxHeight() {
+        if (!::host.isInitialized || !::card.isInitialized) return
+        val hostH = if (host.height > 0) host.height else resources.displayMetrics.heightPixels
+        val usable = (hostH - host.paddingTop).coerceAtLeast(0)
+        if (usable == 0) return
+        val stripH = if (stripFrame.visibility == View.VISIBLE) dp(72) else 0
+        val footerH = if (footerRow.height > 0) footerRow.height else dp(48)
+        val fixed = dp(34) + card.nonPictureHeight() + stripH + footerH + dp(70) + bottomInset
+        card.maxPictureHeight = (usable - fixed).coerceAtLeast(0)
     }
 
     private fun enter() {
@@ -313,7 +345,8 @@ class ShareActivity : Activity() {
             sheetShell.visibility = View.VISIBLE
             if (reduceMotion) {
                 sheetShell.alpha = 0f
-                sheetShell.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+                sheetShell.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator())
+                    .setUpdateListener { host.invalidate() }.start()
                 scrim.alpha = 0f
                 scrim.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
             } else {
@@ -442,7 +475,11 @@ class ShareActivity : Activity() {
         if (flow.page != Page.SHEET && detail == null) showDetail(flow.page, animate = false)
         val visibleSettings = stripSettings(data)
         if (visibleSettings.isNotEmpty()) strip.setSettings(visibleSettings)
-        if (data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS) card.updateNumber(cardNumber(data))
+        when (data.kind) {
+            ShareKind.PLAYLIST -> card.updateNumber(cardNumber(data), data.playlistLabels(selected).cardLabel)
+            ShareKind.LINKS -> card.updateNumber(cardNumber(data))
+            else -> Unit
+        }
         footer.text = flow.error ?: if (Store.needsShareFolder(this)) "Choose a folder" else "Saves to ${Store.shareFolderName(this)}"
         footer.setTextColor(getColor(if (flow.error == null) R.color.muted else R.color.error))
         if (customizeButton.visibility != View.VISIBLE) {
@@ -464,7 +501,6 @@ class ShareActivity : Activity() {
         }
         updateAction(action, data, enabled)
         detail?.let { expanded ->
-            updateAction(expanded.action, data, enabled)
             expanded.status.text = flow.error.orEmpty()
             expanded.status.visibility = if (flow.error != null) View.VISIBLE else View.GONE
             if (flow.page == Page.CHOOSER) {
@@ -517,7 +553,7 @@ class ShareActivity : Activity() {
         previewDrawn = true
         val (label, number) = when (data.kind) {
             ShareKind.VIDEO -> (if (data.duration != null) "Length" else "") to stashDuration(data.duration).orEmpty()
-            ShareKind.PLAYLIST -> "Videos" to cardNumber(data)
+            ShareKind.PLAYLIST -> data.playlistLabels(selected).cardLabel to cardNumber(data)
             ShareKind.LINKS -> "Links" to cardNumber(data)
             ShareKind.FILE -> "" to stashSize(data.bytes(settings)).orEmpty()
             ShareKind.LIVE -> "Stream" to "Live"
@@ -528,8 +564,9 @@ class ShareActivity : Activity() {
         if (stripSettings(data).isNotEmpty()) {
             val beforeHeight = sheet.height
             stripFrame.visibility = View.VISIBLE
+            updateCardMaxHeight()
             if (animateReady && !reduceMotion && beforeHeight > 0) {
-                stripFrame.alpha = 0f
+                strip.alpha = 0f
                 sheetShell.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
                     override fun onPreDraw(): Boolean {
                         sheetShell.viewTreeObserver.removeOnPreDrawListener(this)
@@ -553,20 +590,20 @@ class ShareActivity : Activity() {
                                 })
                                 start()
                             }
-                            stripFrame.animate().cancel()
-                            stripFrame.animate().alpha(1f).setStartDelay(80).setDuration(200).setInterpolator(stashEase).start()
+                            strip.animate().cancel()
+                            strip.animate().alpha(1f).setStartDelay(80).setDuration(200).setInterpolator(stashEase).start()
                         } else {
-                            stripFrame.alpha = 1f
+                            strip.alpha = 1f
                         }
                         return true
                     }
                 })
             } else if (animateReady) {
-                stripFrame.alpha = 0f
-                stripFrame.animate().cancel()
-                stripFrame.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+                strip.alpha = 0f
+                strip.animate().cancel()
+                strip.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
             } else {
-                stripFrame.alpha = 1f
+                strip.alpha = 1f
             }
         }
     }
@@ -607,7 +644,11 @@ class ShareActivity : Activity() {
         waitForThumbnailUntil = 0L
         previewDrawn = false
         stripFrame.animate().cancel()
+        strip.animate().cancel()
+        strip.alpha = 1f
+        stripFrame.alpha = 1f
         stripFrame.visibility = View.GONE
+        updateCardMaxHeight()
         action.animate().cancel()
         lateActions.animate().cancel()
         action.visibility = View.VISIBLE
@@ -656,7 +697,7 @@ class ShareActivity : Activity() {
         val label = when {
             flow.busy -> "Stashing…"
             n == 0 -> "Stash"
-            data.kind == ShareKind.PLAYLIST -> if (n == 1) "Stash 1 video" else "Stash $n videos"
+            data.kind == ShareKind.PLAYLIST -> data.playlistLabels(selected).actionLabel
             data.kind == ShareKind.LINKS || data.kind == ShareKind.FILE && n > 1 -> if (n == 1) "Stash 1 item" else "Stash $n items"
             data.kind == ShareKind.LIVE -> "Stash live"
             else -> "Stash"
@@ -689,7 +730,8 @@ class ShareActivity : Activity() {
         else -> if (hasConfigurableMedia(data)) listOf(format(data), quality(data), subtitles(data)) else emptyList()
     }
 
-    private fun hasConfigurableMedia(data: ShareSnapshot) = data.rows.any { it.available && !it.fixed }
+    private fun hasConfigurableMedia(data: ShareSnapshot) = data.rows.any { it.available && !it.fixed } &&
+        (data.kind != ShareKind.PLAYLIST || data.playlistLabels(selected).hasMediaChoices)
 
     private fun formatLabel(mode: String, compat: Boolean) = when {
         mode == "audio" && compat -> "Audio · M4A"
@@ -778,10 +820,10 @@ class ShareActivity : Activity() {
         }
         val full = StashDetail(this, when {
             page == Page.CUSTOMIZE -> "Customize"
-            data.kind == ShareKind.PLAYLIST -> "Choose videos"
+            data.kind == ShareKind.PLAYLIST -> data.playlistLabels().chooserTitle
             flow.request.hasAttachments -> "Choose files"
             else -> "Choose links"
-        }, back = ::back) { requestAction(Action.STASH) }.apply {
+        }, back = ::back).apply {
             setPadding(0, 0, 0, bottomInset)
             alpha = 0f
         }
@@ -800,9 +842,17 @@ class ShareActivity : Activity() {
                 }
             }.also { full.body.addView(it, LinearLayout.LayoutParams(-1, -1)) }
         }
-        sheetShell.addView(full, FrameLayout.LayoutParams(-1, -1))
+        val actionIndex = sheetShell.indexOfChild(actionSlot).let { if (it >= 0) it else sheetShell.childCount }
+        sheetShell.addView(full, actionIndex, FrameLayout.LayoutParams(-1, -1))
         applyVisualState()
         return full
+    }
+
+    private fun clearPendingExpandLayout() {
+        pendingExpandOnLayout?.let { listener ->
+            if (::sheetShell.isInitialized) sheetShell.removeOnLayoutChangeListener(listener)
+            pendingExpandOnLayout = null
+        }
     }
 
     private fun ensureCustomizePrepared() {
@@ -813,8 +863,12 @@ class ShareActivity : Activity() {
 
     private fun showDetail(page: Page, animate: Boolean = true) {
         if (snapshot == null || flow.busy || flow.receipt != null || dismissing) return
-        if (detail != null && flow.page == page && expandProgress > 0.5f) return
+        if (detail != null && flow.page == page && expandProgress == 1f && expandAnimator?.isRunning != true) return
         menus.dismiss()
+        clearPendingExpandLayout()
+        entryAnimator?.cancel()
+        dismissOffset = 0f
+        scrim.alpha = 1f
         expandAnimator?.cancel()
         val full = if (detail != null && flow.page == page) detail!! else prepareDetail(page)
         flow.page = page
@@ -836,19 +890,23 @@ class ShareActivity : Activity() {
         } else if (sheetShell.height > 0) {
             animateExpandTo(1f, 300L)
         } else {
-            sheetShell.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            val listener = object : View.OnLayoutChangeListener {
                 override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                     if (sheetShell.height == 0) return
                     sheetShell.removeOnLayoutChangeListener(this)
+                    if (pendingExpandOnLayout === this) pendingExpandOnLayout = null
                     animateExpandTo(1f, 300L)
                 }
-            })
+            }
+            pendingExpandOnLayout = listener
+            sheetShell.addOnLayoutChangeListener(listener)
         }
     }
 
     private fun closeDetail(animate: Boolean = true) {
         val full = detail ?: return
         menus.dismiss()
+        clearPendingExpandLayout()
         expandAnimator?.cancel()
         flow.page = Page.SHEET
         sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -860,6 +918,11 @@ class ShareActivity : Activity() {
         }
         if (reduceMotion) {
             expandProgress = 0f
+            grab.alpha = 1f
+            card.alpha = 1f
+            stripFrame.alpha = 1f
+            footerRow.alpha = 1f
+            sheet.translationY = 0f
             applyVisualState(syncAlpha = false)
             sheet.animate().cancel()
             full.animate().cancel()
@@ -873,7 +936,7 @@ class ShareActivity : Activity() {
     }
 
     private fun settleToExpanded() {
-        val data = snapshot ?: return
+        val data = snapshot ?: return springToCompact()
         if (detail == null) {
             prepareDetail(Page.CUSTOMIZE)
             flow.page = Page.CUSTOMIZE
@@ -883,7 +946,11 @@ class ShareActivity : Activity() {
             render()
         }
         sheet.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        if (data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS) card.updateNumber(cardNumber(data))
+        when (data.kind) {
+            ShareKind.PLAYLIST -> card.updateNumber(cardNumber(data), data.playlistLabels(selected).cardLabel)
+            ShareKind.LINKS -> card.updateNumber(cardNumber(data))
+            else -> Unit
+        }
         val remaining = (1f - expandProgress).coerceIn(0.25f, 1f)
         animateExpandTo(1f, (280L * remaining).roundToLong().coerceIn(140L, 280L))
     }
@@ -938,12 +1005,13 @@ class ShareActivity : Activity() {
 
     private fun animateExpandTo(target: Float, durationMs: Long, onEnd: (() -> Unit)? = null) {
         expandAnimator?.cancel()
-        val start = expandProgress
-        if (start == target) {
+        if (reduceMotion || expandProgress == target) {
+            expandProgress = target
             applyVisualState()
             onEnd?.invoke()
             return
         }
+        val start = expandProgress
         expandAnimator = ValueAnimator.ofFloat(start, target).apply {
             duration = durationMs
             interpolator = stashEase
@@ -1001,16 +1069,27 @@ class ShareActivity : Activity() {
         if (!::sheetShell.isInitialized) return
         grab.translationY = stripOffset
         card.translationY = stripOffset
+        val p = expandProgress.coerceIn(0f, 1f)
         val top = currentSheetTop()
         sheetShell.translationY = dismissOffset
         sheetShell.invalidateOutline()
+        host.invalidate()
         if (syncAlpha) {
-            sheet.alpha = (1f - expandProgress * 2.2f).coerceIn(0f, 1f)
-            sheet.translationY = -expandProgress * dp(24)
+            sheet.alpha = 1f
+            grab.alpha = (1f - p / 0.2f).coerceIn(0f, 1f)
+            val compactAlpha = (1f - p / 0.35f).coerceIn(0f, 1f)
+            card.alpha = compactAlpha
+            if (stripFrame.visibility == View.VISIBLE) stripFrame.alpha = compactAlpha
+            footerRow.alpha = compactAlpha
+            sheet.translationY = -(p / 0.35f).coerceIn(0f, 1f) * dp(16)
         }
         detail?.let { expanded ->
-            if (syncAlpha) expanded.alpha = ((expandProgress - 0.15f) / 0.85f).coerceIn(0f, 1f)
+            val detailFraction = ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
+            val rise = if (reduceMotion || !syncAlpha) 0f else (1f - detailFraction) * dp(16)
+            if (syncAlpha) expanded.alpha = detailFraction
             expanded.translationY = top
+            expanded.header.translationY = rise
+            expanded.body.translationY = rise
             expanded.bottomBar.translationY = -top
         }
     }
@@ -1020,6 +1099,7 @@ class ShareActivity : Activity() {
         dismissing = true
         ui.removeCallbacksAndMessages(null)
         menus.dismiss(immediate = true)
+        clearPendingExpandLayout()
         entryAnimator?.cancel()
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
@@ -1029,6 +1109,7 @@ class ShareActivity : Activity() {
         if (reduceMotion) {
             scrim.animate().alpha(0f).setDuration(200).setInterpolator(LinearInterpolator()).start()
             sheetShell.animate().alpha(0f).setDuration(200).setInterpolator(LinearInterpolator())
+                .setUpdateListener { host.invalidate() }
                 .withEndAction { finish() }.start()
             return
         }
@@ -1262,6 +1343,16 @@ class ShareActivity : Activity() {
     @Deprecated("Platform Back API on Android 12 and below")
     override fun onBackPressed() = back()
 
+    override fun onPause() {
+        super.onPause()
+        if (::sheetShell.isInitialized) sheetShell.settleInterruptedDrag()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && ::sheetShell.isInitialized) sheetShell.settleInterruptedDrag()
+    }
+
     override fun onStop() {
         super.onStop()
         if (handoff && !isFinishing) finish()
@@ -1305,11 +1396,53 @@ class ShareActivity : Activity() {
         flow.update = null
         ui.removeCallbacksAndMessages(null)
         menus.dismiss(immediate = true)
+        clearPendingExpandLayout()
         entryAnimator?.cancel()
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
         stripAnimator?.cancel()
         super.onDestroy()
+    }
+
+    private inner class SheetHost(ctx: Context) : FrameLayout(ctx) {
+        private val flarePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ctx.getColor(R.color.bg) }
+        private val flarePath = Path()
+        private val flareRadius = dp(24).toFloat()
+
+        init {
+            setWillNotDraw(false)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (sheetShell.visibility != View.VISIBLE || sheetShell.width <= 0 || sheetShell.height <= 0) return
+            if (sheetShell.width >= width) return
+            val b = sheetShell.bottom + sheetShell.translationY
+            if (b <= 0f) return
+            val r = flareRadius
+            flarePaint.alpha = (sheetShell.alpha * 255f).roundToInt().coerceIn(0, 255)
+            val l = sheetShell.left.toFloat()
+            if (l > 0f) {
+                flarePath.rewind()
+                flarePath.moveTo(l, b - r)
+                flarePath.lineTo(l + 1f, b - r)
+                flarePath.lineTo(l + 1f, b)
+                flarePath.lineTo(l - r, b)
+                flarePath.arcTo(l - 2f * r, b - 2f * r, l, b, 90f, -90f, false)
+                flarePath.close()
+                canvas.drawPath(flarePath, flarePaint)
+            }
+            val rt = sheetShell.right.toFloat()
+            if (rt < width.toFloat()) {
+                flarePath.rewind()
+                flarePath.moveTo(rt, b - r)
+                flarePath.lineTo(rt - 1f, b - r)
+                flarePath.lineTo(rt - 1f, b)
+                flarePath.lineTo(rt + r, b)
+                flarePath.arcTo(rt, b - 2f * r, rt + 2f * r, b, 90f, 90f, false)
+                flarePath.close()
+                canvas.drawPath(flarePath, flarePaint)
+            }
+        }
     }
 
     private inner class SheetShell(ctx: Context) : FrameLayout(ctx) {
@@ -1321,6 +1454,12 @@ class ShareActivity : Activity() {
         private var dragStartDismiss = 0f
         private var touchInGrab = false
         private var tracker: VelocityTracker? = null
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val available = MeasureSpec.getSize(widthMeasureSpec)
+            val capped = min(available, dp(460))
+            super.onMeasure(MeasureSpec.makeMeasureSpec(capped, MeasureSpec.EXACTLY), heightMeasureSpec)
+        }
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             if (dismissing) return true
@@ -1344,27 +1483,7 @@ class ShareActivity : Activity() {
                     tracker = VelocityTracker.obtain().apply { addMovement(ev) }
                     return false
                 }
-                MotionEvent.ACTION_MOVE -> {
-                    if (activePointerId == MotionEvent.INVALID_POINTER_ID) return false
-                    tracker?.addMovement(ev)
-                    val dx = ev.rawX - downX
-                    val dy = ev.rawY - downY
-                    if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
-                        if (detail == null || expandProgress < 0.5f) {
-                            val canDragDown = dy > 0f && (touchInGrab || !sheet.canScrollVertically(-1))
-                            val canDragUp = dy < 0f && (touchInGrab || !sheet.canScrollVertically(1))
-                            if (canDragDown || canDragUp) {
-                                beginDrag(DragMode.FROM_COMPACT, ev)
-                                if (canDragUp) ensureCustomizePrepared()
-                                return true
-                            }
-                        } else if (dy > 0f && (isInDetailHeader(ev) || !canDetailScrollUp())) {
-                            beginDrag(DragMode.FROM_DETAIL, ev)
-                            return true
-                        }
-                    }
-                    return false
-                }
+                MotionEvent.ACTION_MOVE -> return maybeStartDrag(ev)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     activePointerId = MotionEvent.INVALID_POINTER_ID
                     recycleTracker()
@@ -1374,16 +1493,48 @@ class ShareActivity : Activity() {
             return false
         }
 
+        private fun maybeStartDrag(ev: MotionEvent): Boolean {
+            if (activePointerId == MotionEvent.INVALID_POINTER_ID) return false
+            tracker?.addMovement(ev)
+            val dx = ev.rawX - downX
+            val dy = ev.rawY - downY
+            if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                if (detail == null || expandProgress < 0.5f) {
+                    val canDragDown = dy > 0f && (touchInGrab || !sheet.canScrollVertically(-1))
+                    val canDragUp = dy < 0f && canExpandToCustomize() && (touchInGrab || !sheet.canScrollVertically(1))
+                    if (canDragDown || canDragUp) {
+                        beginDrag(DragMode.FROM_COMPACT, ev)
+                        if (canDragUp) ensureCustomizePrepared()
+                        return true
+                    }
+                } else if (dy > 0f && (isInDetailHeader(ev) || !canDetailScrollUp())) {
+                    beginDrag(DragMode.FROM_DETAIL, ev)
+                    return true
+                }
+            }
+            return false
+        }
+
         override fun onTouchEvent(ev: MotionEvent): Boolean {
             if (dismissing) return true
             if (dragMode == DragMode.IDLE) {
-                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                    activePointerId = ev.getPointerId(0)
-                    downX = ev.rawX
-                    downY = ev.rawY
-                    recycleTracker()
-                    tracker = VelocityTracker.obtain().apply { addMovement(ev) }
-                    return true
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        activePointerId = ev.getPointerId(0)
+                        downX = ev.rawX
+                        downY = ev.rawY
+                        touchInGrab = detail == null && isInDragHandle(ev)
+                        recycleTracker()
+                        tracker = VelocityTracker.obtain().apply { addMovement(ev) }
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (maybeStartDrag(ev)) return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        recycleTracker()
+                    }
                 }
                 return super.onTouchEvent(ev)
             }
@@ -1448,7 +1599,7 @@ class ShareActivity : Activity() {
                         val compact = compactHeight().coerceAtLeast(1f)
                         when {
                             dismissOffset > compact * 0.30f || (dismissOffset > 0f && vy > flingVelocity) -> dismissSheet()
-                            expandProgress > 0.30f || (expandProgress > 0f && vy < -flingVelocity) -> settleToExpanded()
+                            (expandProgress > 0.30f && vy <= flingVelocity) || (expandProgress > 0f && vy < -flingVelocity) -> settleToExpanded()
                             else -> springToCompact()
                         }
                     } else {
@@ -1461,7 +1612,18 @@ class ShareActivity : Activity() {
             return true
         }
 
+        fun settleInterruptedDrag() {
+            if (dragMode == DragMode.IDLE) return
+            val mode = dragMode
+            dragMode = DragMode.IDLE
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+            recycleTracker()
+            if (dismissing) return
+            if (mode == DragMode.FROM_DETAIL) settleToExpanded() else springToCompact()
+        }
+
         private fun beginDrag(mode: DragMode, ev: MotionEvent) {
+            clearPendingExpandLayout()
             entryAnimator?.cancel()
             expandAnimator?.cancel()
             dismissAnimator?.cancel()

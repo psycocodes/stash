@@ -187,13 +187,20 @@ object ShareProbe {
         val items = if (kind == ShareKind.PLAYLIST) {
             first.getJSONArray("entries").objects().map { entry ->
                 val url = entry.str("url")
-                JSONObject().put("kind", "VIDEO").put("title", entry.str("title") ?: url ?: "Unavailable video")
+                val entryKind = entry.str("kind")?.lowercase(Locale.ROOT)
+                val unavailable = when (entryKind) {
+                    "photo" -> "Unavailable photo"
+                    "audio" -> "Unavailable audio"
+                    else -> "Unavailable video"
+                }
+                JSONObject().put("kind", "VIDEO").put("title", entry.str("title") ?: url ?: unavailable)
                     .put("url", url ?: JSONObject.NULL).put("options", first.getJSONObject("options"))
                     .put("siteKey", first.getString("siteKey")).put("remembered", first.optBoolean("remembered"))
                     .apply {
+                        entryKind?.let { put("mediaKind", it) }
                         entry.str("thumbnail")?.let { put("thumbnail", it) }
                         entry.longOrNull("duration")?.takeIf { it >= 0 }?.let { put("duration", it) }
-                        if (url == null) put("error", "Unavailable video")
+                        if (url == null) put("error", unavailable)
                     }
             }
         } else rows

@@ -3,8 +3,21 @@ package dev.download.app
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 enum class ShareKind { VIDEO, PLAYLIST, LINKS, FILE, LIVE }
+
+enum class ShareMediaKind {
+    VIDEO, PHOTO, AUDIO;
+
+    companion object {
+        fun fromProbe(value: String?): ShareMediaKind = when (value?.lowercase(Locale.ROOT)) {
+            "photo" -> PHOTO
+            "audio" -> AUDIO
+            else -> VIDEO
+        }
+    }
+}
 
 data class ShareSettings(
     val mode: String = "video",
@@ -54,6 +67,7 @@ data class ShareItem(
     val bytes: Long?,
     val available: Boolean,
     val error: String?,
+    val kind: ShareMediaKind = ShareMediaKind.VIDEO,
 )
 
 /** A projected extractor result. The JSON is also the persisted notification snapshot. */
@@ -85,8 +99,11 @@ class ShareSnapshot internal constructor(internal val data: JSONObject) {
     val settings: ShareSettings = initialSettings(firstSettings)
     val items = rows.map { row ->
         ShareItem(row.title, row.data.str("thumbnail"), row.data.longOrNull("duration"),
-            row.bytes(settings), row.available, row.data.str("error"))
+            row.bytes(settings), row.available, row.data.str("error"), row.mediaKind)
     }
+
+    internal fun playlistLabels(selected: Set<Int> = this.selected): PlaylistLabels =
+        playlistLabels(rows.map { it.mediaKind }, selected.sorted().mapNotNull { rows.getOrNull(it)?.mediaKind })
 
     fun bytes(settings: ShareSettings, selected: Set<Int> = this.selected): Long? =
         totalSize(selected.map { rows.getOrNull(it)?.bytes(settings) })
@@ -110,6 +127,7 @@ class ShareSnapshot internal constructor(internal val data: JSONObject) {
 
 internal class ShareRow(val data: JSONObject) {
     val kind = ShareKind.valueOf(data.getString("kind"))
+    val mediaKind: ShareMediaKind = ShareMediaKind.fromProbe(data.str("mediaKind"))
     val title = data.getString("title")
     val available = data.isNull("error")
     val fixed = kind == ShareKind.FILE || kind == ShareKind.LIVE
@@ -140,6 +158,38 @@ internal fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 internal fun JSONArray.strings() = (0 until length()).map { getString(it) }
 internal fun JSONObject.longOrNull(key: String) = if (isNull(key)) null else getLong(key)
 internal fun JSONObject.intOrNull(key: String) = if (isNull(key)) null else getInt(key)
+
+internal data class PlaylistLabels(
+    val cardLabel: String,
+    val actionLabel: String,
+    val chooserTitle: String,
+    val hasMediaChoices: Boolean,
+)
+
+internal fun playlistLabels(allKinds: List<ShareMediaKind>, selectedKinds: List<ShareMediaKind>): PlaylistLabels {
+    val effective = selectedKinds.ifEmpty { allKinds }
+    val distinctSelected = effective.distinct()
+    val distinctAll = allKinds.distinct()
+    val n = selectedKinds.size
+    val cardLabel = when (distinctSelected.singleOrNull()) {
+        ShareMediaKind.PHOTO -> "Photos"
+        ShareMediaKind.VIDEO -> "Videos"
+        else -> "Items"
+    }
+    val actionLabel = when {
+        n == 0 -> "Stash"
+        distinctSelected.singleOrNull() == ShareMediaKind.PHOTO -> if (n == 1) "Stash 1 photo" else "Stash $n photos"
+        distinctSelected.singleOrNull() == ShareMediaKind.VIDEO -> if (n == 1) "Stash 1 video" else "Stash $n videos"
+        else -> if (n == 1) "Stash 1 item" else "Stash $n items"
+    }
+    val chooserTitle = when (distinctAll.singleOrNull()) {
+        ShareMediaKind.PHOTO -> "Choose photos"
+        ShareMediaKind.VIDEO -> "Choose videos"
+        else -> "Choose items"
+    }
+    val hasMediaChoices = distinctSelected.singleOrNull() != ShareMediaKind.PHOTO
+    return PlaylistLabels(cardLabel, actionLabel, chooserTitle, hasMediaChoices)
+}
 
 internal fun pickThumbnail(top: String?, fallbacks: Iterable<String?>): String? =
     top?.takeIf(String::isNotBlank) ?: fallbacks.firstNotNullOfOrNull { it?.takeIf(String::isNotBlank) }

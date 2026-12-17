@@ -34,9 +34,17 @@ class StashCard(context: Context) : FrameLayout(context) {
     private val surface = context.getColor(R.color.surface)
     private val baseWidth = Ui.dp(context, 328)
     private val basePictureHeight = Ui.dp(context, 200)
+    private val minPictureHeight = Ui.dp(context, 76)
     private val flapOverlap = Ui.dp(context, 50)
     private var pictureHeight = basePictureHeight
     private var flapOffset = pictureHeight - flapOverlap
+    var maxPictureHeight: Int = Int.MAX_VALUE
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
     private val inset = Ui.dp(context, 16)
     private val ready = ReadyLayer()
     private val skeleton = SkeletonLayer()
@@ -62,7 +70,8 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
         val cardWidth = MeasureSpec.getSize(spec)
         if (cardWidth > 0) {
-            val newPictureHeight = scaleCardPictureHeight(cardWidth, baseWidth, basePictureHeight)
+            val scaled = scaleCardPictureHeight(cardWidth, baseWidth, basePictureHeight)
+            val newPictureHeight = capCardPictureHeight(scaled, maxPictureHeight, minPictureHeight)
             if (newPictureHeight != pictureHeight) {
                 pictureHeight = newPictureHeight
                 flapOffset = (pictureHeight - flapOverlap).coerceAtLeast(0)
@@ -71,6 +80,11 @@ class StashCard(context: Context) : FrameLayout(context) {
             }
         }
         super.onMeasure(spec, heightMeasureSpec)
+    }
+
+    fun nonPictureHeight(): Int {
+        val bodyH = if (ready.bodyHeight() > 0) ready.bodyHeight() else Ui.dp(context, 125)
+        return (bodyH - flapOverlap).coerceAtLeast(Ui.dp(context, 64))
     }
 
     fun reset() {
@@ -111,7 +125,10 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
     }
 
-    fun updateNumber(number: String) {
+    fun updateNumber(number: String, keyLabel: String? = null) {
+        if (keyLabel != null) {
+            ready.setKeyLabel(keyLabel, fileSize)
+        }
         val unit = if (fileSize) number.lastIndexOf(' ') else -1
         ready.number.text = if (unit > 0) SpannableString(number).apply {
             setSpan(RelativeSizeSpan(14f / 30f), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -259,9 +276,19 @@ class StashCard(context: Context) : FrameLayout(context) {
             body.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> flap.invalidate() }
         }
 
+        fun bodyHeight(): Int = body.measuredHeight
+
+        fun setKeyLabel(key: String, file: Boolean) {
+            label.text = key.uppercase(Locale.ROOT)
+            label.visibility = if (file || key.isBlank()) GONE else VISIBLE
+        }
+
         fun applyMetrics() {
             picture.layoutParams = (picture.layoutParams as LayoutParams).apply { height = pictureHeight }
             body.layoutParams = (body.layoutParams as LayoutParams).apply { topMargin = flapOffset }
+            stat.layoutParams = (stat.layoutParams as LayoutParams).apply {
+                topMargin = Ui.dp(context, if (pictureHeight < Ui.dp(context, 120)) 8 else 14)
+            }
             flap.invalidate()
         }
 
@@ -424,3 +451,6 @@ class StashCard(context: Context) : FrameLayout(context) {
 
 internal fun scaleCardPictureHeight(cardWidth: Int, baseWidth: Int, baseHeight: Int): Int =
     (cardWidth.toDouble() * baseHeight / baseWidth.coerceAtLeast(1)).roundToInt()
+
+internal fun capCardPictureHeight(scaledHeight: Int, maxHeight: Int, minHeight: Int): Int =
+    scaledHeight.coerceAtMost(maxOf(maxHeight, minHeight))

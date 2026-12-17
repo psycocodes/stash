@@ -40,8 +40,7 @@ internal fun stashDuration(seconds: Long?): String? {
     else String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
 }
 
-internal class StashDetail(ctx: Context, title: String, back: () -> Unit, stash: () -> Unit) : LinearLayout(ctx) {
-    val action = stashAction(ctx, "Stash", stash)
+internal class StashDetail(ctx: Context, title: String, back: () -> Unit) : LinearLayout(ctx) {
     val count = stashText(ctx, "", 12, R.color.text_2, 500, true)
     val status = stashText(ctx, "", 13, R.color.error).apply {
         visibility = GONE
@@ -66,10 +65,8 @@ internal class StashDetail(ctx: Context, title: String, back: () -> Unit, stash:
     val bottomBar = LinearLayout(ctx).apply {
         orientation = VERTICAL
         setBackgroundColor(ctx.getColor(R.color.bg))
+        setPadding(0, 0, 0, ctx.dp(80))
         addView(status, LayoutParams(-1, -2).apply { setMargins(ctx.dp(16), ctx.dp(6), ctx.dp(16), 0) })
-        addView(action, LayoutParams(-1, -2).apply {
-            setMargins(ctx.dp(16), ctx.dp(10), ctx.dp(16), ctx.dp(16))
-        })
     }
 
     init {
