@@ -116,7 +116,7 @@ internal class StashCustomize(ctx: Context, private val menus: StashMenus) : Scr
             addView(metaText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(3) })
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(12) })
     }
-    private val groups = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    val groups = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
 
     init {
         isVerticalScrollBarEnabled = false
@@ -230,7 +230,6 @@ internal class StashOneItem(
             setMargins(0, 0, ctx.dp(8), ctx.dp(8))
         })
     }
-    private val groupLabel = stashLabel(ctx, "Just this video")
     private val rows = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         clipToOutline = true
@@ -243,7 +242,6 @@ internal class StashOneItem(
         isVerticalScrollBarEnabled = false
         addView(content)
         content.addView(imageFrame, LayoutParams(-1, ctx.dp(150)).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(14)) })
-        content.addView(groupLabel, LayoutParams(-1, -2).apply { setMargins(ctx.dp(20), 0, ctx.dp(20), ctx.dp(6)) })
         content.addView(rows, LayoutParams(-1, -2).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(12)) })
         content.addView(resetButton, LayoutParams(-1, ctx.dp(46)).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(12)) })
     }
@@ -252,7 +250,6 @@ internal class StashOneItem(
         thumbnailUrl: String?,
         fallbackBitmap: Bitmap?,
         duration: Long?,
-        sectionTitle: String,
         settings: List<StashSetting>,
         customized: Boolean,
     ) {
@@ -272,7 +269,6 @@ internal class StashOneItem(
         } else if (thumbnailUrl == null) {
             bigImage.setImageBitmap(fallbackBitmap)
         }
-        groupLabel.text = sectionTitle
         rows.removeAllViews()
         settings.forEach { setting ->
             if (rows.childCount > 0) rows.addView(View(context).apply { setBackgroundColor(context.getColor(R.color.outline)) }, LayoutParams(-1, context.dp(1)))
