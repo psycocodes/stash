@@ -1,25 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Folder-tab card body echoing the card's cubic S-curve flap, strictly inside the 66dp safe zone. -->
-    <path
-        android:fillColor="#202023"
-        android:pathData="M29,68V44Q29,38 35,38H44C50,38 50,44 56,44H73Q79,44 79,50V68Q79,74 73,74H35Q29,74 29,68Z" />
-    <!-- Crisp rim with a clean opening at the top where the mark drops in. -->
-    <path
-        android:strokeColor="#545459"
-        android:strokeWidth="1.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M48.5,40C47.2,38.5 45.8,38 44,38H35Q29,38 29,44V68Q29,74 35,74H73Q79,74 79,68V50Q79,44 73,44H59.5" />
-    <!-- Stash mark dropping into the folder-tab shape. -->
-    <path
-        android:strokeColor="#F2F2F0"
-        android:strokeWidth="3.4"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M54,30V61M46.5,53.5L54,61.5L61.5,53.5" />
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Stash logo: pixel down-arrow from the brand art (Logo/Bare.png), centred in the 66dp safe zone. -->
+    <path android:fillColor="#F2F2F0" android:fillAlpha="0.85" android:pathData="M51.16,35.00h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="1" android:pathData="M51.16,41.46h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="1" android:pathData="M51.16,47.93h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="0.88" android:pathData="M38.23,54.39h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="1" android:pathData="M51.16,54.39h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="0.88" android:pathData="M64.08,54.39h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="1" android:pathData="M44.69,60.85h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="1" android:pathData="M51.16,60.85h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="1" android:pathData="M57.62,60.85h5.69v5.69h-5.69z" />
+    <path android:fillColor="#F2F2F0" android:fillAlpha="1" android:pathData="M51.16,67.31h5.69v5.69h-5.69z" />
 </vector>
