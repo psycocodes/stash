@@ -1,5 +1,7 @@
 package dev.download.app
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -19,6 +21,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
@@ -27,6 +30,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 internal val stashEase = PathInterpolator(.2f, .8f, .2f, 1f)
 private val caretEase = PathInterpolator(.3f, .7f, .2f, 1f)
@@ -83,8 +87,19 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         setTextColor(Ui.color(ctx, R.color.on_accent))
         includeFontPadding = false
         gravity = Gravity.CENTER
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
         setPadding(ctx.dp(20), 0, ctx.dp(20), 0)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    internal fun setCompactStyle(compact: Boolean) {
+        val pad = context.dp(if (compact) 8 else 20)
+        val size = if (compact) 14f else 16f
+        listOf(current, outgoing).forEach {
+            it.setPadding(pad, 0, pad, 0)
+            it.textSize = size
+        }
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -182,12 +197,249 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
 internal fun stashAction(ctx: Context, label: String, click: () -> Unit) =
     StashActionButton(ctx, click).apply { setLabel(label, null, true) }
 
-internal fun stashGhost(ctx: Context, label: String, click: () -> Unit) = stashText(ctx, label, 16, weight = 600).apply {
+internal fun stashGhost(ctx: Context, label: String, click: () -> Unit) = stashText(ctx, label, 15, weight = 600).apply {
     gravity = Gravity.CENTER
+    maxLines = 1
+    ellipsize = TextUtils.TruncateAt.END
+    setPadding(ctx.dp(8), 0, ctx.dp(8), 0)
     background = Ui.ripple(ctx, Ui.rounded(ctx, 0, 27, 0xFF3A3A3A.toInt()), 27)
     minHeight = ctx.dp(54)
     isFocusable = true
     setOnClickListener { click() }
+}
+
+/** Single pill that pinches/splits in the middle into two halves (D1: 360 ms, decelerate) and merges back. */
+internal class StashSplitActionBar(
+    ctx: Context,
+    onSingle: () -> Unit,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+) : FrameLayout(ctx) {
+    val single = StashActionButton(ctx, onSingle)
+    val left = stashGhost(ctx, "Notify me", onLeft).apply {
+        visibility = INVISIBLE
+        alpha = 0f
+    }
+    val right = StashActionButton(ctx, onRight).apply {
+        setCompactStyle(true)
+        visibility = INVISIBLE
+        alpha = 0f
+    }
+    var maxWidthDp = 328
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+    private val gapPx = ctx.dp(8)
+    private val splitEase = DecelerateInterpolator()
+    private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private var splitProgress = 0f
+    private var targetSplit = false
+    private var splitAnimator: ValueAnimator? = null
+    private var animStartRightAlpha = 1f
+    private var animTargetRightAlpha = 1f
+    private var onMergedCallback: (() -> Unit)? = null
+
+    val isSplit: Boolean get() = targetSplit
+
+    init {
+        clipChildren = false
+        clipToPadding = false
+        addView(left, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
+        addView(right, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
+        addView(single, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
+    }
+
+    fun activeButton(): View = if (targetSplit && splitProgress >= 0.5f) right else single
+
+    fun setState(
+        singleLabel: String,
+        singleSize: String?,
+        singleEnabled: Boolean,
+        singleLive: Boolean,
+        split: Boolean,
+        leftLabel: String,
+        rightLabel: String,
+        splitEnabled: Boolean,
+        animate: Boolean = true,
+        onMerged: (() -> Unit)? = null,
+    ) {
+        single.setLabel(singleLabel, singleSize, singleEnabled, live = singleLive)
+        left.text = leftLabel
+        left.isEnabled = splitEnabled
+        left.alpha = if (split && splitProgress == 1f) (if (splitEnabled) 1f else 0.35f) else left.alpha
+        right.setLabel(rightLabel, null, splitEnabled)
+        if (targetSplit != split) {
+            setSplit(split, animate, onMerged)
+        } else if (!split && splitProgress == 0f) {
+            onMerged?.invoke()
+        } else if (split && splitProgress == 1f) {
+            left.isEnabled = splitEnabled
+            left.alpha = if (splitEnabled) 1f else 0.35f
+        }
+    }
+
+    fun setSplit(split: Boolean, animate: Boolean = true, onMerged: (() -> Unit)? = null) {
+        targetSplit = split
+        onMergedCallback = if (!split) onMerged else null
+        splitAnimator?.cancel()
+        splitAnimator = null
+        val target = if (split) 1f else 0f
+        if (!animate || reducedMotion || splitProgress == target) {
+            splitProgress = target
+            syncVisibility()
+            requestLayout()
+            if (!split) onMergedCallback?.also { onMergedCallback = null }?.invoke()
+            return
+        }
+        animStartRightAlpha = if (split && splitProgress == 0f) single.alpha else right.alpha
+        animTargetRightAlpha = if (split) right.targetAlpha else single.targetAlpha
+        val start = splitProgress
+        splitAnimator = ValueAnimator.ofFloat(start, target).apply {
+            duration = 360L
+            interpolator = splitEase
+            addUpdateListener { anim ->
+                splitProgress = anim.animatedValue as Float
+                syncVisibility()
+                requestLayout()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled) {
+                        splitProgress = target
+                        syncVisibility()
+                        requestLayout()
+                        if (!split) onMergedCallback?.also { onMergedCallback = null }?.invoke()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun syncVisibility() {
+        val t = splitProgress
+        when {
+            t <= 0f -> {
+                single.visibility = VISIBLE
+                single.alpha = single.targetAlpha
+                left.visibility = INVISIBLE
+                left.alpha = 0f
+                right.visibility = INVISIBLE
+                right.alpha = 0f
+            }
+            t >= 1f -> {
+                single.visibility = INVISIBLE
+                left.visibility = VISIBLE
+                left.alpha = if (left.isEnabled) 1f else 0.35f
+                right.visibility = VISIBLE
+                right.alpha = right.targetAlpha
+            }
+            else -> {
+                single.visibility = INVISIBLE
+                left.visibility = VISIBLE
+                left.alpha = ((t - 0.15f) / 0.85f).coerceIn(0f, 1f) * (if (left.isEnabled) 1f else 0.35f)
+                right.visibility = VISIBLE
+                right.alpha = animStartRightAlpha + (animTargetRightAlpha - animStartRightAlpha) * t
+            }
+        }
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val available = (MeasureSpec.getSize(widthMeasureSpec) - context.dp(8)).coerceAtLeast(0)
+        val width = min(available, context.dp(maxWidthDp))
+        val halfW = ((width - gapPx) / 2).coerceAtLeast(1)
+        val compact = width < context.dp(240)
+        left.textSize = if (compact) 13.5f else 15f
+        single.setCompactStyle(compact)
+        right.setCompactStyle(true)
+        val hSpec = MeasureSpec.makeMeasureSpec(context.dp(54), MeasureSpec.EXACTLY)
+        single.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), hSpec)
+        left.measure(MeasureSpec.makeMeasureSpec(halfW, MeasureSpec.EXACTLY), hSpec)
+        val rightW = (width - ((halfW + gapPx) * splitProgress).roundToInt()).coerceAtLeast(halfW)
+        right.measure(MeasureSpec.makeMeasureSpec(rightW, MeasureSpec.EXACTLY), hSpec)
+        setMeasuredDimension(width, single.measuredHeight)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        val h = b - t
+        val halfW = ((w - gapPx) / 2).coerceAtLeast(1)
+        single.layout(0, 0, w, h)
+        left.layout(0, 0, halfW, h)
+        val rightLeft = ((halfW + gapPx) * splitProgress).roundToInt().coerceIn(0, w - halfW)
+        right.layout(rightLeft, 0, w, h)
+    }
+
+    override fun onDetachedFromWindow() {
+        splitAnimator?.cancel()
+        splitAnimator = null
+        super.onDetachedFromWindow()
+    }
+}
+
+/** Format O1: "FORMAT FOR ALL" mono label + single-line 4-part segmented bar while loading. */
+internal class StashFormatRow(
+    ctx: Context,
+    private val onSelect: (LoadingFormatPreset) -> Unit,
+) : LinearLayout(ctx) {
+    private val bar: LinearLayout
+    private val buttons = mutableMapOf<LoadingFormatPreset, TextView>()
+    private var selected = LoadingFormatPreset.DEFAULT
+
+    init {
+        orientation = VERTICAL
+        addView(stashLabel(ctx, "Format for all"), LayoutParams(-1, -2).apply {
+            setMargins(ctx.dp(4), 0, ctx.dp(4), ctx.dp(5))
+        })
+        bar = LinearLayout(ctx).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rounded(ctx, ctx.getColor(R.color.surface), 20, ctx.getColor(R.color.outline))
+            val pad = ctx.dp(3)
+            setPadding(pad, pad, pad, pad)
+        }
+        LoadingFormatPreset.entries.forEach { preset ->
+            val btn = stashText(ctx, preset.label, 12, R.color.text_2, 400).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                isFocusable = true
+                setOnClickListener {
+                    if (selected != preset) {
+                        setPreset(preset)
+                        onSelect(preset)
+                    }
+                }
+            }
+            buttons[preset] = btn
+            bar.addView(btn, LayoutParams(0, ctx.dp(34), 1f))
+        }
+        addView(bar, LayoutParams(-1, -2))
+        setPreset(LoadingFormatPreset.DEFAULT)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec)
+        val size = if (w in 1 until context.dp(260)) 11f else 12.5f
+        val targetPx = Ui.sp(context, size)
+        buttons.values.forEach { if (kotlin.math.abs(it.textSize - targetPx) > 0.5f) it.textSize = size }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    fun setPreset(preset: LoadingFormatPreset) {
+        selected = preset
+        buttons.forEach { (p, btn) ->
+            val on = p == preset
+            btn.typeface = Ui.font(context, if (on) 600 else 400)
+            btn.setTextColor(context.getColor(if (on) R.color.on_accent else R.color.text_2))
+            btn.background = if (on) Ui.rounded(context, context.getColor(R.color.accent), 16) else null
+        }
+    }
 }
 
 internal data class StashChoice(val label: String, val detail: String?, val selected: Boolean, val choose: () -> Unit)

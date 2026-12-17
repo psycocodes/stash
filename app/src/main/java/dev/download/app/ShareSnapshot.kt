@@ -159,6 +159,87 @@ internal fun JSONArray.strings() = (0 until length()).map { getString(it) }
 internal fun JSONObject.longOrNull(key: String) = if (isNull(key)) null else getLong(key)
 internal fun JSONObject.intOrNull(key: String) = if (isNull(key)) null else getInt(key)
 
+enum class LoadingFormatPreset(val label: String) {
+    DEFAULT("Default"),
+    BEST("Best"),
+    SMALLEST("Smallest"),
+    AUDIO("Audio"),
+}
+
+internal data class LoadingButtonState(
+    val singleLabel: String,
+    val singleEnabled: Boolean,
+    val split: Boolean,
+    val leftLabel: String,
+    val rightLabel: String,
+)
+
+internal fun loadingButtonState(
+    hasAttachments: Boolean,
+    linkCount: Int,
+    looksLikePlaylist: Boolean,
+    slowElapsed: Boolean,
+): LoadingButtonState = when {
+    hasAttachments -> LoadingButtonState("Stash", singleEnabled = false, split = false, leftLabel = "", rightLabel = "")
+    linkCount > 1 -> LoadingButtonState("Stash $linkCount links", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "Stash $linkCount links")
+    looksLikePlaylist -> LoadingButtonState("Stash all", singleEnabled = true, split = slowElapsed, leftLabel = "Notify me", rightLabel = "Stash all")
+    else -> LoadingButtonState("Stash", singleEnabled = false, split = slowElapsed, leftLabel = "Notify me", rightLabel = "Stash anyway")
+}
+
+internal fun applyLoadingFormat(snapshot: ShareSnapshot, preset: LoadingFormatPreset): ShareSettings {
+    val base = snapshot.settings
+    if (preset == LoadingFormatPreset.DEFAULT || snapshot.choices.isEmpty()) return base
+    val chosen = when (preset) {
+        LoadingFormatPreset.DEFAULT -> null
+        LoadingFormatPreset.BEST -> snapshot.choices
+            .filter { it.mode == "video" }
+            .sortedWith(compareBy<ShareChoice> { it.compat }.thenByDescending { it.maxHeight ?: Int.MAX_VALUE }.thenByDescending { it.height ?: Int.MAX_VALUE })
+            .firstOrNull()
+        LoadingFormatPreset.SMALLEST -> snapshot.choices
+            .filter { it.mode == "video" }
+            .sortedWith(compareBy<ShareChoice> { it.bytes ?: Long.MAX_VALUE }.thenBy { it.maxHeight ?: Int.MAX_VALUE }.thenBy { it.compat })
+            .firstOrNull()
+        LoadingFormatPreset.AUDIO -> snapshot.choices
+            .filter { it.mode == "audio" }
+            .sortedBy { it.compat != base.compat }
+            .firstOrNull()
+    } ?: return base
+    val updated = chosen.applyTo(base)
+    return if (updated.embedThumbnail && !snapshot.canEmbedThumbnail(updated)) updated.copy(embedThumbnail = false) else updated
+}
+
+private val urlPattern = Regex("""https?://[^\s<>"'\])]+""", RegexOption.IGNORE_CASE)
+
+internal fun extractShareUrls(text: String): List<String> = urlPattern.findAll(text)
+    .map { it.value.trimEnd('.', ',', ';', ':', '!', '?') }
+    .distinct()
+    .toList()
+
+internal fun looksLikePlaylistUrl(url: String): Boolean {
+    val lower = url.lowercase(Locale.ROOT)
+    return "list=" in lower || "/playlist" in lower || "/sets/" in lower
+}
+
+internal fun stashActionLabel(
+    kind: ShareKind,
+    allKinds: List<ShareMediaKind>,
+    selectedKinds: List<ShareMediaKind>,
+    selectedCount: Int,
+    hasAttachments: Boolean,
+    isGif: Boolean = false,
+): String = when {
+    selectedCount == 0 -> "Stash"
+    kind == ShareKind.PLAYLIST -> playlistLabels(allKinds, selectedKinds).actionLabel
+    kind == ShareKind.LINKS -> when {
+        hasAttachments -> if (selectedCount == 1) "Stash 1 file" else "Stash $selectedCount files"
+        else -> if (selectedCount == 1) "Stash 1 link" else "Stash $selectedCount links"
+    }
+    kind == ShareKind.FILE -> "Stash file"
+    kind == ShareKind.LIVE -> "Record live"
+    isGif -> "Stash GIF"
+    else -> "Stash video"
+}
+
 internal data class PlaylistLabels(
     val cardLabel: String,
     val actionLabel: String,
@@ -179,6 +260,7 @@ internal fun playlistLabels(allKinds: List<ShareMediaKind>, selectedKinds: List<
     }
     val actionLabel = when {
         n == 0 -> "Stash"
+        distinctSelected.size > 1 -> "Stash post"
         distinctSelected.singleOrNull() == ShareMediaKind.PHOTO -> if (n == 1) "Stash 1 photo" else "Stash $n photos"
         distinctSelected.singleOrNull() == ShareMediaKind.VIDEO -> if (n == 1) "Stash 1 video" else "Stash $n videos"
         else -> if (n == 1) "Stash 1 item" else "Stash $n items"

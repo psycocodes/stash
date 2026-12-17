@@ -16,6 +16,7 @@ import android.graphics.Canvas
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Path
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -63,6 +64,9 @@ class ShareActivity : Activity() {
         var error: String? = null
         var receipt: ShareReceipt? = null
         var deferred = false
+        var loadingFormat = LoadingFormatPreset.DEFAULT
+        val loadingUrls: List<String> = if (request.hasAttachments) emptyList() else extractShareUrls(request.text)
+        val loadingLooksPlaylist: Boolean = loadingUrls.any(::looksLikePlaylistUrl)
         var thumbnail: Bitmap? = null
         var thumbnailPending = false
         var waitingForFolder: Action? = null
@@ -74,7 +78,7 @@ class ShareActivity : Activity() {
             if (preview != null) return
             preview = result
             result.getOrNull()?.let { snapshot ->
-                if (settings == null) settings = snapshot.settings
+                if (settings == null) settings = applyLoadingFormat(snapshot, loadingFormat)
                 selected = selected?.intersect(snapshot.selected) ?: snapshot.selected
                 snapshot.thumbnail?.let { url ->
                     thumbnailPending = true
@@ -102,13 +106,14 @@ class ShareActivity : Activity() {
     private lateinit var grab: FrameLayout
     private lateinit var card: StashCard
     private lateinit var strip: StashStrip
+    private lateinit var formatRow: StashFormatRow
     private lateinit var stripFrame: FrameLayout
     private lateinit var footerRow: LinearLayout
     private lateinit var footer: TextView
     private lateinit var customizeButton: TextView
     private lateinit var actionSlot: FrameLayout
-    private lateinit var action: StashActionButton
-    private lateinit var lateActions: LinearLayout
+    private lateinit var actionBar: StashSplitActionBar
+    private val action: StashActionButton get() = actionBar.single
     private lateinit var menus: StashMenus
     private lateinit var scrim: View
     private var detail: StashDetail? = null
@@ -125,7 +130,6 @@ class ShareActivity : Activity() {
     private var dragMode = DragMode.IDLE
     private var dismissing = false
     private var previewDrawn = false
-    private var lateDrawn = false
     private var shownCompletion = false
     private var drawnThumbnail: Bitmap? = null
     private var waitForThumbnailUntil = 0L
@@ -176,13 +180,6 @@ class ShareActivity : Activity() {
         } else {
             firstLayoutCompleted = true
             animateReady = flow.preview == null
-            if (flow.preview == null && flow.slow && !flow.request.hasAttachments) {
-                lateDrawn = true
-                action.visibility = View.INVISIBLE
-                action.alpha = 0f
-                lateActions.visibility = View.VISIBLE
-                lateActions.alpha = 1f
-            }
             render()
         }
         scheduleSlowState()
@@ -212,10 +209,17 @@ class ShareActivity : Activity() {
         card = StashCard(this)
         pane.addView(card, LinearLayout.LayoutParams(-1, -2))
         strip = StashStrip(this, menus)
+        formatRow = StashFormatRow(this) { preset ->
+            flow.loadingFormat = preset
+        }.apply {
+            setPreset(flow.loadingFormat)
+            visibility = View.GONE
+        }
         stripFrame = FrameLayout(this).apply {
             clipChildren = true
             visibility = View.GONE
             addView(strip, FrameLayout.LayoutParams(-1, dp(60), Gravity.BOTTOM))
+            addView(formatRow, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         }
         pane.addView(stripFrame, LinearLayout.LayoutParams(-1, dp(72)))
         footer = stashText(this, "Looking at the link…", 13, R.color.muted).apply {
@@ -239,28 +243,19 @@ class ShareActivity : Activity() {
             addView(customizeButton, LinearLayout.LayoutParams(-2, dp(48)))
         }
         pane.addView(footerRow, LinearLayout.LayoutParams(-1, -2))
-        action = object : StashActionButton(this, { requestAction(Action.STASH) }) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val maxWidth = (MeasureSpec.getSize(widthMeasureSpec) - dp(8)).coerceAtLeast(0)
-                val capped = min(maxWidth, dp(328))
-                super.onMeasure(MeasureSpec.makeMeasureSpec(capped, MeasureSpec.EXACTLY), heightMeasureSpec)
-            }
-        }.apply { setLabel("Stash", null, false) }
-        lateActions = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(stashGhost(context, "Notify me") { requestAction(Action.NOTIFY) }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(stashAction(context, "Stash anyway") { requestAction(Action.ANYWAY) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
-            visibility = View.INVISIBLE
-            alpha = 0f
-        }
+        actionBar = StashSplitActionBar(
+            this,
+            onSingle = { requestAction(Action.STASH) },
+            onLeft = { requestAction(Action.NOTIFY) },
+            onRight = { requestAction(Action.ANYWAY) },
+        )
         actionSlot = FrameLayout(this).apply {
             minimumHeight = dp(54)
             clipChildren = false
             clipToPadding = false
             setBackgroundColor(getColor(R.color.bg))
             setPadding(dp(12), 0, dp(12), dp(16))
-            addView(lateActions, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
-            addView(action, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            addView(actionBar, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         }
         sheet = ScrollView(this).apply {
             isClickable = true
@@ -454,6 +449,43 @@ class ShareActivity : Activity() {
                 return
             }
             val late = flow.slow && !flow.request.hasAttachments
+            if (!flow.request.hasAttachments) {
+                val urls = flow.loadingUrls
+                val hosts = urls.mapNotNull { u ->
+                    Uri.parse(u).host?.lowercase(java.util.Locale.ROOT)?.removePrefix("www.")?.takeIf(String::isNotBlank)
+                }.distinct()
+                when {
+                    urls.size > 1 -> card.setLoadingInfo(
+                        "Reading ${urls.size} links…",
+                        hosts.joinToString(" · "),
+                        "LINKS",
+                        "${urls.size}",
+                    )
+                    flow.loadingLooksPlaylist -> card.setLoadingInfo(
+                        "Reading the link…",
+                        listOfNotNull(hosts.firstOrNull(), "still listing").joinToString(" · "),
+                    )
+                    else -> card.setLoadingInfo(
+                        "Reading the link…",
+                        hosts.firstOrNull().orEmpty(),
+                    )
+                }
+                if (stripFrame.visibility != View.VISIBLE || formatRow.visibility != View.VISIBLE) {
+                    stripFrame.visibility = View.VISIBLE
+                    formatRow.visibility = View.VISIBLE
+                    strip.visibility = View.GONE
+                    formatRow.setPreset(flow.loadingFormat)
+                    updateCardMaxHeight()
+                }
+            } else {
+                card.setLoadingInfo("Reading the file…", "")
+                if (stripFrame.visibility == View.VISIBLE) {
+                    stripFrame.visibility = View.GONE
+                    formatRow.visibility = View.GONE
+                    strip.visibility = View.GONE
+                    updateCardMaxHeight()
+                }
+            }
             footer.text = flow.error ?: when {
                 flow.busy -> "Getting it ready"
                 late -> "Taking longer than usual"
@@ -461,16 +493,23 @@ class ShareActivity : Activity() {
                 else -> "Looking at the link…"
             }
             footer.setTextColor(getColor(if (flow.error != null) R.color.error else R.color.muted))
-            if (late && !lateDrawn) {
-                lateDrawn = true
-                crossfadeButtons(toLate = true)
-            } else if (!late && !lateDrawn) {
-                action.visibility = View.VISIBLE
-                action.alpha = 1f
-                lateActions.visibility = View.INVISIBLE
-                lateActions.alpha = 0f
-            }
-            for (i in 0 until lateActions.childCount) lateActions.getChildAt(i).isEnabled = enabled
+            val btn = loadingButtonState(
+                flow.request.hasAttachments,
+                flow.loadingUrls.size,
+                flow.loadingLooksPlaylist,
+                late,
+            )
+            actionBar.setState(
+                singleLabel = if (flow.busy) "Stashing…" else btn.singleLabel,
+                singleSize = null,
+                singleEnabled = btn.singleEnabled && enabled,
+                singleLive = false,
+                split = btn.split && !flow.busy,
+                leftLabel = btn.leftLabel,
+                rightLabel = btn.rightLabel,
+                splitEnabled = enabled,
+                animate = !pendingReadyEntry,
+            )
             return
         }
         if (!previewDrawn && flow.thumbnailPending && animateReady && !flow.slow) {
@@ -510,13 +549,8 @@ class ShareActivity : Activity() {
         }
         customizeButton.isEnabled = enabled
         updateAction(action, data, enabled)
-        if (lateDrawn) {
-            lateDrawn = false
-            crossfadeButtons(toLate = false)
-        } else {
-            action.visibility = View.VISIBLE
-            lateActions.visibility = View.INVISIBLE
-            lateActions.alpha = 0f
+        if (actionBar.isSplit) {
+            actionBar.setSplit(false, animate = !reduceMotion)
         }
         detail?.let { expanded ->
             expanded.status.text = flow.error.orEmpty()
@@ -544,30 +578,6 @@ class ShareActivity : Activity() {
         }
     }
 
-    private fun crossfadeButtons(toLate: Boolean) {
-        action.cancelAlphaAnimator()
-        action.animate().cancel()
-        lateActions.animate().cancel()
-        val interp = if (reduceMotion) LinearInterpolator() else stashEase
-        val shift = if (reduceMotion) 0f else dp(6).toFloat()
-        val outShift = if (reduceMotion) 0f else -dp(4).toFloat()
-        if (toLate) {
-            lateActions.visibility = View.VISIBLE
-            lateActions.alpha = 0f
-            lateActions.translationY = shift
-            lateActions.animate().alpha(1f).translationY(0f).setDuration(if (reduceMotion) 200 else 240).setInterpolator(interp).start()
-            action.animate().alpha(0f).translationY(outShift).setDuration(if (reduceMotion) 200 else 180).setInterpolator(interp)
-                .withEndAction { if (lateDrawn) action.visibility = View.INVISIBLE }.start()
-        } else {
-            action.visibility = View.VISIBLE
-            action.alpha = 0f
-            action.translationY = if (reduceMotion) 0f else dp(4).toFloat()
-            action.animate().alpha(action.targetAlpha).translationY(0f).setDuration(if (reduceMotion) 200 else 240).setInterpolator(interp).start()
-            lateActions.animate().alpha(0f).translationY(outShift).setDuration(if (reduceMotion) 200 else 180).setInterpolator(interp)
-                .withEndAction { if (!lateDrawn) lateActions.visibility = View.INVISIBLE }.start()
-        }
-    }
-
     private fun reveal(data: ShareSnapshot) {
         previewDrawn = true
         val (label, number) = when (data.kind) {
@@ -580,9 +590,11 @@ class ShareActivity : Activity() {
         drawnThumbnail = flow.thumbnail
         card.reveal(source(data), meta(data), title(data), label, number, drawnThumbnail,
             live = data.kind == ShareKind.LIVE, file = data.kind == ShareKind.FILE, links = data.kind == ShareKind.LINKS, animate = animateReady)
+        formatRow.visibility = View.GONE
         if (stripSettings(data).isNotEmpty()) {
             val beforeHeight = sheet.height
             stripFrame.visibility = View.VISIBLE
+            strip.visibility = View.VISIBLE
             updateCardMaxHeight()
             if (animateReady && !reduceMotion && beforeHeight > 0) {
                 strip.alpha = 0f
@@ -625,20 +637,29 @@ class ShareActivity : Activity() {
                 strip.alpha = 1f
             }
         } else {
+            strip.visibility = View.GONE
+            stripFrame.visibility = View.GONE
             updateCardMaxHeight()
         }
     }
 
     private fun renderProbeError(failure: Throwable) {
         showPendingReadySheet()
-        if (lateDrawn) {
-            lateDrawn = false
-            crossfadeButtons(toLate = false)
-        } else {
-            lateActions.visibility = View.INVISIBLE
-            lateActions.alpha = 0f
-            action.visibility = View.VISIBLE
-        }
+        formatRow.visibility = View.GONE
+        strip.visibility = View.GONE
+        stripFrame.visibility = View.GONE
+        updateCardMaxHeight()
+        actionBar.setState(
+            singleLabel = "Stash",
+            singleSize = null,
+            singleEnabled = false,
+            singleLive = false,
+            split = false,
+            leftLabel = "",
+            rightLabel = "",
+            splitEnabled = false,
+            animate = !reduceMotion,
+        )
         if (!previewDrawn) {
             previewDrawn = true
             val subject = if (flow.request.hasAttachments) "Shared file" else "Shared link"
@@ -661,23 +682,17 @@ class ShareActivity : Activity() {
         flow.started = SystemClock.elapsedRealtime()
         flow.slow = false
         flow.error = null
-        lateDrawn = false
         waitForThumbnailUntil = 0L
         previewDrawn = false
         stripFrame.animate().cancel()
         strip.animate().cancel()
         strip.alpha = 1f
         stripFrame.alpha = 1f
+        strip.visibility = View.GONE
+        formatRow.visibility = View.GONE
         stripFrame.visibility = View.GONE
         updateCardMaxHeight()
-        action.cancelAlphaAnimator()
-        action.animate().cancel()
-        lateActions.animate().cancel()
-        action.visibility = View.VISIBLE
-        action.translationY = 0f
-        action.setLabel("Stash", null, false)
-        lateActions.visibility = View.INVISIBLE
-        lateActions.alpha = 0f
+        actionBar.setState("Stash", null, false, false, false, "", "", false, animate = false)
         customizeButton.animate().cancel()
         customizeButton.text = "Customize ›"
         customizeButton.visibility = View.GONE
@@ -716,13 +731,16 @@ class ShareActivity : Activity() {
     private fun updateAction(button: StashActionButton, data: ShareSnapshot, enabled: Boolean) {
         val size = stashSize(data.bytes(settings, selected))
         val n = selected.size
-        val label = when {
-            flow.busy -> "Stashing…"
-            n == 0 -> "Stash"
-            data.kind == ShareKind.PLAYLIST -> data.playlistLabels(selected).actionLabel
-            data.kind == ShareKind.LINKS || data.kind == ShareKind.FILE && n > 1 -> if (n == 1) "Stash 1 item" else "Stash $n items"
-            data.kind == ShareKind.LIVE -> "Stash live"
-            else -> "Stash"
+        val label = if (flow.busy) {
+            "Stashing…"
+        } else {
+            stashActionLabel(
+                kind = data.kind,
+                allKinds = data.rows.map { it.mediaKind },
+                selectedKinds = selected.sorted().mapNotNull { data.rows.getOrNull(it)?.mediaKind },
+                selectedCount = n,
+                hasAttachments = flow.request.hasAttachments,
+            )
         }
         button.setLabel(label, size.takeUnless { flow.busy }, enabled && n > 0, live = data.kind == ShareKind.LIVE && !flow.busy)
     }
@@ -1190,9 +1208,15 @@ class ShareActivity : Activity() {
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
     }
 
-    private fun requestAction(request: Action) {
+    private fun requestAction(rawRequest: Action) {
         if (flow.busy || flow.receipt != null || flow.waitingForFolder != null || flow.waitingForNotifications != null) return
+        val request = when {
+            rawRequest == Action.STASH && snapshot == null -> Action.ANYWAY
+            rawRequest == Action.ANYWAY && snapshot != null -> Action.STASH
+            else -> rawRequest
+        }
         if (request == Action.STASH && (snapshot == null || selected.isEmpty())) return
+        if (request == Action.ANYWAY && snapshot == null && !flow.loadingLooksPlaylist && flow.loadingUrls.size <= 1 && !flow.slow) return
         flow.error = null
         if (request != Action.NOTIFY && Store.needsShareFolder(this)) {
             pickFolder(request)
@@ -1236,9 +1260,15 @@ class ShareActivity : Activity() {
         val state = flow
         if (request != Action.STASH) {
             state.busy = true
+            val formatPreset = state.loadingFormat
+            if (request == Action.ANYWAY && actionBar.isSplit) {
+                actionBar.setSplit(false, animate = !reduceMotion)
+            }
             render()
             Thread {
-                val result = runCatching { ShareProbe.defer(app, state.request, stash = request == Action.ANYWAY) }
+                val result = runCatching {
+                    ShareProbe.defer(app, state.request, stash = request == Action.ANYWAY, loadingFormat = formatPreset)
+                }
                 Handler(Looper.getMainLooper()).post {
                     state.busy = false
                     result.fold(onSuccess = { state.deferred = true },
@@ -1400,6 +1430,7 @@ class ShareActivity : Activity() {
         outState.putString("waitingForFolder", flow.waitingForFolder?.name)
         outState.putString("waitingForNotifications", flow.waitingForNotifications?.name)
         outState.putBoolean("askedForNotifications", flow.askedForNotifications)
+        outState.putString("loadingFormat", flow.loadingFormat.name)
     }
 
     private fun restore(state: Flow, saved: Bundle?) {
@@ -1413,6 +1444,9 @@ class ShareActivity : Activity() {
         state.waitingForFolder = saved.getString("waitingForFolder")?.let(Action::valueOf)
         state.waitingForNotifications = saved.getString("waitingForNotifications")?.let(Action::valueOf)
         state.askedForNotifications = saved.getBoolean("askedForNotifications")
+        saved.getString("loadingFormat")?.let {
+            runCatching { LoadingFormatPreset.valueOf(it) }.getOrNull()?.let { p -> state.loadingFormat = p }
+        }
     }
 
     override fun onDestroy() {

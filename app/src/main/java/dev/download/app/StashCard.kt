@@ -142,6 +142,10 @@ class StashCard(context: Context) : FrameLayout(context) {
         if (revealed) ready.picture.setBitmap(bitmap)
     }
 
+    fun setLoadingInfo(headline: String, detail: String, statLabel: String = "", statNumber: String = "") {
+        skeleton.bind(headline, detail, statLabel, statNumber)
+    }
+
     private fun playOpening() {
         dissolve?.cancel()
         dissolve = null
@@ -359,23 +363,89 @@ class StashCard(context: Context) : FrameLayout(context) {
         private val field = FrostedField(context, skeleton = true)
         private val flap = FlapLayer { (width * 180f / 328f).roundToInt() }
         private val placeholderRadius = Ui.dp(context, 6).toFloat()
+        private val headlineView = Ui.text(context, "heading").apply {
+            textSize = 17f
+            setTextColor(context.getColor(R.color.muted))
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        private val detailView = Ui.text(context, "meta").apply {
+            setTextColor(context.getColor(R.color.muted))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        private val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(inset, Ui.dp(context, 14), inset, inset)
+            addView(headlineView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            addView(detailView, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(context, 4)
+            })
+        }
+        private val statLabelView = Ui.text(context, "mono").apply {
+            setTextColor(0xb3ffffff.toInt())
+            letterSpacing = 0.08f
+            maxLines = 1
+        }
+        private val statNumberView = Ui.text(context, "heading").apply {
+            textSize = 30f
+            setTextColor(Color.WHITE)
+            maxLines = 1
+            fontFeatureSettings = "'tnum'"
+            setShadowLayer(Ui.dp(context, 10).toFloat(), 0f, 1f, 0x55000000)
+        }
+        private val stat = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            visibility = GONE
+            addView(statLabelView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = Ui.dp(context, 2)
+            })
+            addView(statNumberView, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        }
+        private var hasTextInfo = false
 
         init {
             addView(field, LayoutParams(LayoutParams.MATCH_PARENT, pictureHeight))
             addView(flap, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            addView(body, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = flapOffset })
+            addView(stat, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT).apply {
+                topMargin = Ui.dp(context, 14)
+                rightMargin = inset
+                leftMargin = inset
+            })
+        }
+
+        fun bind(headline: String, detail: String, statLabel: String, statNumber: String) {
+            hasTextInfo = headline.isNotBlank() || detail.isNotBlank()
+            headlineView.text = headline
+            detailView.text = detail
+            detailView.visibility = if (detail.isBlank()) GONE else VISIBLE
+            body.visibility = if (hasTextInfo) VISIBLE else GONE
+            statLabelView.text = statLabel.uppercase(Locale.ROOT)
+            statLabelView.visibility = if (statLabel.isBlank()) GONE else VISIBLE
+            statNumberView.text = statNumber
+            stat.visibility = if (statNumber.isBlank()) GONE else VISIBLE
+            invalidate()
         }
 
         fun applyMetrics() {
             field.layoutParams = (field.layoutParams as LayoutParams).apply { height = pictureHeight }
+            body.layoutParams = (body.layoutParams as LayoutParams).apply { topMargin = flapOffset }
+            stat.layoutParams = (stat.layoutParams as LayoutParams).apply {
+                topMargin = Ui.dp(context, if (pictureHeight < Ui.dp(context, 120)) 8 else 14)
+            }
             flap.invalidate()
         }
 
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
-            drawLine(canvas, 12, 120, 14)
-            drawLine(canvas, 34, 84, 10)
-            drawLine(canvas, 60, 270, 16)
-            drawLine(canvas, 84, 190, 16)
+            if (!hasTextInfo) {
+                drawLine(canvas, 12, 120, 14)
+                drawLine(canvas, 34, 84, 10)
+                drawLine(canvas, 60, 270, 16)
+                drawLine(canvas, 84, 190, 16)
+            }
         }
 
         private fun drawLine(canvas: Canvas, top: Int, length: Int, lineHeight: Int) {

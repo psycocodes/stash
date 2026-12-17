@@ -46,10 +46,14 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
                 DownloadWorker.drain.lockInterruptibly()
                 try {
                     if (isStopped) return Result.retry()
-                    val ids = submit(state, snapshot)
+                    val preset = state.str("formatPreset")?.let { runCatching { LoadingFormatPreset.valueOf(it) }.getOrNull() }
+                        ?: LoadingFormatPreset.DEFAULT
+                    val settings = applyLoadingFormat(snapshot, preset)
+                    val automatic = preset == LoadingFormatPreset.DEFAULT
+                    val ids = submit(state, snapshot, settings, automatic)
                     jobId = ids.firstOrNull()
                     val sizes = snapshot.rows.filter { it.available && it.url != null }
-                        .associate { it.url!! to it.bytes(it.options(snapshot.settings, automatic = true)) }
+                        .associate { it.url!! to it.bytes(it.options(settings, automatic = automatic)) }
                     val done = runBatch(ids, sizes) ?: return Result.retry()
                     postCompletion(done, jobId, snapshot.title)
                 } finally {
@@ -74,7 +78,7 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
         return if (runCatching { ShareProbe.write(ctx, requestId, state) }.isSuccess) Result.success() else Result.retry()
     }
 
-    private fun submit(state: JSONObject, snapshot: ShareSnapshot): Set<Long> {
+    private fun submit(state: JSONObject, snapshot: ShareSnapshot, settings: ShareSettings, automatic: Boolean): Set<Long> {
         state.optJSONArray("ids")?.let { values -> return (0 until values.length()).map(values::getLong).toSet() }
         // A process kill during native submission may leave jobs without a receipt. The worker
         // can recover those through the queue without silently submitting a duplicate batch.
@@ -84,8 +88,8 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
         }
         state.put("submitting", true)
         ShareProbe.write(ctx, requestId, state)
-        val ids = ShareProbe.submit(ctx, snapshot, snapshot.settings, snapshot.selected,
-            ShareOutput.read(state.getJSONObject("output")), automatic = true)
+        val ids = ShareProbe.submit(ctx, snapshot, settings, snapshot.selected,
+            ShareOutput.read(state.getJSONObject("output")), automatic = automatic)
         state.put("ids", JSONArray(ids)).remove("submitting")
         ShareProbe.write(ctx, requestId, state)
         return ids.toSet()

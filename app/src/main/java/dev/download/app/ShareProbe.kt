@@ -78,7 +78,12 @@ object ShareProbe {
         future(context.applicationContext, request).thenAccept { result -> main.post { callback(result) } }
     }
 
-    fun defer(context: Context, request: ShareRequest, stash: Boolean) {
+    fun defer(
+        context: Context,
+        request: ShareRequest,
+        stash: Boolean,
+        loadingFormat: LoadingFormatPreset = LoadingFormatPreset.DEFAULT,
+    ) {
         if (request.hasAttachments) throw CoreError("Keep the sheet open to save shared files")
         val ctx = context.applicationContext
         val output = if (stash) Store.shareOutput(ctx) else null
@@ -90,6 +95,7 @@ object ShareProbe {
             }
         if (file.exists()) return
         val state = JSONObject().put("text", request.text).put("stash", stash)
+            .put("formatPreset", loadingFormat.name)
         if (output != null) state.put("output", output.json())
         write(ctx, request.id, state)
         deferred[request.id] = request

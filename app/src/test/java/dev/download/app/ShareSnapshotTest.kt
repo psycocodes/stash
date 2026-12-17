@@ -112,7 +112,7 @@ class ShareSnapshotTest {
 
         val mixed = listOf(ShareMediaKind.PHOTO, ShareMediaKind.VIDEO)
         assertEquals(
-            PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true, metaLabel = "post"),
+            PlaylistLabels("Items", "Stash post", "Choose items", hasMediaChoices = true, metaLabel = "post"),
             playlistLabels(mixed, mixed),
         )
         assertEquals(
@@ -126,7 +126,7 @@ class ShareSnapshotTest {
 
         val audioAndVideo = listOf(ShareMediaKind.AUDIO, ShareMediaKind.VIDEO)
         assertEquals(
-            PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true, metaLabel = "post"),
+            PlaylistLabels("Items", "Stash post", "Choose items", hasMediaChoices = true, metaLabel = "post"),
             playlistLabels(audioAndVideo, audioAndVideo),
         )
 
@@ -135,5 +135,48 @@ class ShareSnapshotTest {
             PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true, metaLabel = "playlist"),
             playlistLabels(twoAudio, twoAudio),
         )
+    }
+
+    @Test fun buttonWordingW2AcrossAllKinds() {
+        assertEquals("Stash video", stashActionLabel(ShareKind.VIDEO, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, false))
+        assertEquals("Stash GIF", stashActionLabel(ShareKind.VIDEO, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, false, isGif = true))
+        assertEquals("Record live", stashActionLabel(ShareKind.LIVE, listOf(ShareMediaKind.AUDIO), listOf(ShareMediaKind.AUDIO), 1, false))
+        assertEquals("Stash file", stashActionLabel(ShareKind.FILE, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, true))
+        assertEquals("Stash 3 links", stashActionLabel(ShareKind.LINKS, listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), 3, false))
+        assertEquals("Stash 3 files", stashActionLabel(ShareKind.LINKS, listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), 3, true))
+        assertEquals("Stash", stashActionLabel(ShareKind.PLAYLIST, listOf(ShareMediaKind.VIDEO), emptyList(), 0, false))
+    }
+
+    @Test fun loadingSplitStateFollowsSpecD1() {
+        // Single link: disabled "Stash" until 2s, then split Notify me | Stash anyway
+        assertEquals(
+            LoadingButtonState("Stash", singleEnabled = false, split = false, leftLabel = "Notify me", rightLabel = "Stash anyway"),
+            loadingButtonState(hasAttachments = false, linkCount = 1, looksLikePlaylist = false, slowElapsed = false),
+        )
+        assertEquals(
+            LoadingButtonState("Stash", singleEnabled = false, split = true, leftLabel = "Notify me", rightLabel = "Stash anyway"),
+            loadingButtonState(hasAttachments = false, linkCount = 1, looksLikePlaylist = false, slowElapsed = true),
+        )
+        // Playlist still listing: "Stash all" works at once, splits at 2s
+        assertEquals(
+            LoadingButtonState("Stash all", singleEnabled = true, split = false, leftLabel = "Notify me", rightLabel = "Stash all"),
+            loadingButtonState(hasAttachments = false, linkCount = 1, looksLikePlaylist = true, slowElapsed = false),
+        )
+        assertEquals(
+            LoadingButtonState("Stash all", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "Stash all"),
+            loadingButtonState(hasAttachments = false, linkCount = 1, looksLikePlaylist = true, slowElapsed = true),
+        )
+        // Several links: split immediately while any link is being read
+        assertEquals(
+            LoadingButtonState("Stash 3 links", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "Stash 3 links"),
+            loadingButtonState(hasAttachments = false, linkCount = 3, looksLikePlaylist = false, slowElapsed = false),
+        )
+    }
+
+    @Test fun loadingUrlExtractionAndPlaylistDetection() {
+        val urls = extractShareUrls("Check https://x.com/a/status/1 and https://youtube.com/playlist?list=PL123.")
+        assertEquals(listOf("https://x.com/a/status/1", "https://youtube.com/playlist?list=PL123"), urls)
+        assertFalse(looksLikePlaylistUrl(urls[0]))
+        assertTrue(looksLikePlaylistUrl(urls[1]))
     }
 }
