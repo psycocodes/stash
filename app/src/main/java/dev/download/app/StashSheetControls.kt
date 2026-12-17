@@ -65,11 +65,14 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         visibility = INVISIBLE
         alpha = 0f
     }
-    private var lastKey: Triple<String, Boolean, Boolean>? = null
+    private var lastKey: String? = null
     private var lastAlpha: Float? = null
     private var alphaAnimator: ValueAnimator? = null
+    private var dotsAnimator: ValueAnimator? = null
+    private val dotsView = DotsView(ctx).apply { visibility = GONE }
     private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
-    internal val targetAlpha: Float get() = if (isEnabled) 1f else .35f
+    private var keepOpaque = false
+    internal val targetAlpha: Float get() = if (isEnabled || keepOpaque) 1f else .35f
 
     init {
         background = Ui.ripple(ctx, Ui.rounded(ctx, Ui.color(ctx, R.color.accent), 27), 27)
@@ -78,7 +81,20 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         isFocusable = true
         addView(outgoing, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         addView(current, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        setOnClickListener { click() }
+        addView(dotsView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        setOnClickListener {
+            pressFeedback()
+            click()
+        }
+    }
+
+    internal fun pressFeedback() {
+        if (reducedMotion) return
+        animate().cancel()
+        animate().scaleX(0.96f).scaleY(0.96f).setDuration(80L).setInterpolator(stashEase)
+            .withEndAction {
+                animate().scaleX(1f).scaleY(1f).setDuration(140L).setInterpolator(stashEase).start()
+            }.start()
     }
 
     private fun labelView(ctx: Context) = TextView(ctx).apply {
@@ -107,10 +123,61 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         info.className = "android.widget.Button"
     }
 
-    fun setLabel(label: String, size: String?, enabled: Boolean, live: Boolean = false) {
+    fun setBusyDots(enabled: Boolean = false) {
+        keepOpaque = true
+        isEnabled = enabled
+        contentDescription = "Adding to queue"
+        syncTargetAlpha()
+        val key = "__dots__"
+        if (lastKey == key) return
+        lastKey = key
+        current.animate().cancel()
+        outgoing.animate().cancel()
+        outgoing.visibility = INVISIBLE
+        current.visibility = INVISIBLE
+        dotsView.visibility = VISIBLE
+        if (!reducedMotion && dotsAnimator == null) {
+            dotsAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 900L
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    dotsView.phase = it.animatedValue as Float
+                }
+                start()
+            }
+        }
+    }
+
+    fun setLabel(label: String, size: String?, enabled: Boolean, live: Boolean = false, checked: Boolean = false, opaque: Boolean = false) {
+        keepOpaque = opaque || checked
+        stopDots()
+        current.visibility = VISIBLE
         val ctx = context
         val content = SpannableStringBuilder()
-        if (live) {
+        if (checked) {
+            content.append("  ").setSpan(object : ReplacementSpan() {
+                private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ctx.getColor(R.color.on_accent)
+                    style = Paint.Style.STROKE
+                    strokeWidth = ctx.dp(2).toFloat()
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                }
+                private val checkPath = Path()
+                override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?) = ctx.dp(22)
+                override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+                    val s = ctx.dp(15).toFloat()
+                    val left = x + ctx.dp(1)
+                    val cy = (top + bottom) / 2f
+                    checkPath.rewind()
+                    checkPath.moveTo(left + s * 0.12f, cy + s * 0.03f)
+                    checkPath.lineTo(left + s * 0.38f, cy + s * 0.30f)
+                    checkPath.lineTo(left + s * 0.88f, cy - s * 0.25f)
+                    canvas.drawPath(checkPath, checkPaint)
+                }
+            }, 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        } else if (live) {
             content.append("  ").setSpan(object : ReplacementSpan() {
                 override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?) = ctx.dp(18)
                 override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
@@ -138,26 +205,11 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         val desc = listOfNotNull(label, size).joinToString(" ")
         contentDescription = desc
         isEnabled = enabled
+        syncTargetAlpha()
 
-        val target = targetAlpha
-        if (lastAlpha != target) {
-            lastAlpha = target
-            cancelAlphaAnimator()
-            if (isLaidOut && visibility == VISIBLE) {
-                alphaAnimator = ValueAnimator.ofFloat(alpha, target).apply {
-                    duration = if (reducedMotion) 200L else 180L
-                    interpolator = if (reducedMotion) LinearInterpolator() else stashEase
-                    addUpdateListener { alpha = it.animatedValue as Float }
-                    start()
-                }
-            } else {
-                alpha = target
-            }
-        }
-
-        val key = Triple(desc, live, size != null)
+        val key = "$desc|$live|$checked|${size != null}"
         if (lastKey == key) return
-        val hadContent = lastKey != null
+        val hadContent = lastKey != null && lastKey != "__dots__"
         lastKey = key
         current.animate().cancel()
         outgoing.animate().cancel()
@@ -183,6 +235,30 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         }
     }
 
+    private fun syncTargetAlpha() {
+        val target = targetAlpha
+        if (lastAlpha != target) {
+            lastAlpha = target
+            cancelAlphaAnimator()
+            if (isLaidOut && visibility == VISIBLE) {
+                alphaAnimator = ValueAnimator.ofFloat(alpha, target).apply {
+                    duration = if (reducedMotion) 200L else 180L
+                    interpolator = if (reducedMotion) LinearInterpolator() else stashEase
+                    addUpdateListener { alpha = it.animatedValue as Float }
+                    start()
+                }
+            } else {
+                alpha = target
+            }
+        }
+    }
+
+    private fun stopDots() {
+        dotsAnimator?.cancel()
+        dotsAnimator = null
+        dotsView.visibility = GONE
+    }
+
     internal fun cancelAlphaAnimator() {
         alphaAnimator?.cancel()
         alphaAnimator = null
@@ -190,7 +266,34 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
 
     override fun onDetachedFromWindow() {
         cancelAlphaAnimator()
+        stopDots()
         super.onDetachedFromWindow()
+    }
+
+    private class DotsView(ctx: Context) : View(ctx) {
+        private val dotRadius = ctx.dp(3).toFloat()
+        private val spacing = ctx.dp(12).toFloat()
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ctx.getColor(R.color.on_accent) }
+        var phase = 0f
+            set(value) { field = value; invalidate() }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension(context.dp(40), context.dp(16))
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val cx = width / 2f
+            val cy = height / 2f
+            for (i in 0..2) {
+                val offset = (phase - i * 0.16f).let { if (it < 0f) it + 1f else it }
+                val pulse = when {
+                    offset < 0.4f -> kotlin.math.sin(offset / 0.4f * Math.PI).toFloat()
+                    else -> 0f
+                }
+                paint.alpha = ((0.25f + 0.75f * pulse) * 255).roundToInt()
+                canvas.drawCircle(cx + (i - 1) * spacing, cy, dotRadius, paint)
+            }
+        }
     }
 }
 
@@ -253,6 +356,24 @@ internal class StashSplitActionBar(
     }
 
     fun activeButton(): View = if (targetSplit && splitProgress >= 0.5f) right else single
+
+    fun setBusyDots(mergeFromSplit: Boolean = true) {
+        single.setBusyDots(enabled = false)
+        right.setBusyDots(enabled = false)
+        left.isEnabled = false
+        if (targetSplit && mergeFromSplit) {
+            setSplit(false, animate = true)
+        }
+    }
+
+    fun setAdded(label: String) {
+        single.setLabel(label, null, enabled = false, checked = true, opaque = true)
+        right.setLabel(label, null, enabled = false, checked = true, opaque = true)
+        left.isEnabled = false
+        if (targetSplit) {
+            setSplit(false, animate = true)
+        }
+    }
 
     fun setState(
         singleLabel: String,
@@ -438,6 +559,81 @@ internal class StashFormatRow(
             btn.typeface = Ui.font(context, if (on) 600 else 400)
             btn.setTextColor(context.getColor(if (on) R.color.on_accent else R.color.text_2))
             btn.background = if (on) Ui.rounded(context, context.getColor(R.color.accent), 16) else null
+        }
+    }
+}
+
+/** X3 exit: button lifts off, shrinks into a ~56x20dp pill at the top center status bar. */
+internal class StashFlyPillView(
+    ctx: Context,
+    private val label: String,
+    private val startX: Float,
+    private val startY: Float,
+    private val startW: Float,
+    private val startH: Float,
+    private val endX: Float,
+    private val endY: Float,
+    private val endW: Float,
+    private val endH: Float,
+) : View(ctx) {
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ctx.getColor(R.color.on_accent)
+        typeface = Ui.font(ctx, 600)
+        textSize = Ui.sp(ctx, 16)
+    }
+    private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ctx.getColor(R.color.on_accent)
+        style = Paint.Style.STROKE
+        strokeWidth = ctx.dp(2).toFloat()
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val checkPath = Path()
+    private val yEase = PathInterpolator(0.3f, 0f, 0.2f, 1f)
+    private val argb = android.animation.ArgbEvaluator()
+    private val startColor = ctx.getColor(R.color.accent)
+    private val endColor = 0xFF2A2A2E.toInt()
+    private val rect = android.graphics.RectF()
+    var progress = 0f
+        set(value) {
+            field = value.coerceIn(0f, 1f)
+            invalidate()
+        }
+
+    override fun onDraw(canvas: Canvas) {
+        val e = stashEase.getInterpolation(progress)
+        val ye = yEase.getInterpolation(progress)
+        val x = startX + (endX - startX) * e
+        val y = startY + (endY - startY) * ye
+        val w = startW + (endW - startW) * e
+        val h = startH + (endH - startH) * e
+        val r = h / 2f
+        val colorFrac = (progress / 0.75f).coerceIn(0f, 1f)
+        bgPaint.color = argb.evaluate(colorFrac, startColor, endColor) as Int
+        val viewAlpha = if (progress > 0.88f) ((1f - progress) / 0.12f).coerceIn(0f, 1f) else 1f
+        bgPaint.alpha = ((bgPaint.alpha) * viewAlpha).roundToInt()
+        rect.set(x, y, x + w, y + h)
+        canvas.drawRoundRect(rect, r, r, bgPaint)
+
+        val labelAlpha = ((1f - progress / 0.35f).coerceIn(0f, 1f) * 255).roundToInt()
+        if (labelAlpha > 0) {
+            val checkSize = context.dp(15).toFloat()
+            val gap = context.dp(6).toFloat()
+            val textW = textPaint.measureText(label)
+            val totalW = checkSize + gap + textW
+            val cx = x + (w - totalW) / 2f
+            val cy = y + h / 2f
+            checkPaint.alpha = labelAlpha
+            checkPath.rewind()
+            checkPath.moveTo(cx + checkSize * 0.12f, cy + checkSize * 0.03f)
+            checkPath.lineTo(cx + checkSize * 0.38f, cy + checkSize * 0.30f)
+            checkPath.lineTo(cx + checkSize * 0.88f, cy - checkSize * 0.25f)
+            canvas.drawPath(checkPath, checkPaint)
+
+            textPaint.alpha = labelAlpha
+            val baseline = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+            canvas.drawText(label, cx + checkSize + gap, baseline, textPaint)
         }
     }
 }

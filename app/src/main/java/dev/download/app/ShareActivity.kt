@@ -30,6 +30,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
@@ -63,6 +64,7 @@ class ShareActivity : Activity() {
         var busy = false
         var error: String? = null
         var receipt: ShareReceipt? = null
+        var addedLabel: String? = null
         var deferred = false
         var loadingFormat = LoadingFormatPreset.DEFAULT
         val loadingUrls: List<String> = if (request.hasAttachments) emptyList() else extractShareUrls(request.text)
@@ -125,6 +127,8 @@ class ShareActivity : Activity() {
     private var dismissAnimator: ValueAnimator? = null
     private var stripAnimator: ValueAnimator? = null
     private var entryAnimator: ValueAnimator? = null
+    private var flyAnimator: ValueAnimator? = null
+    private var flyPill: StashFlyPillView? = null
     private var pendingExpandOnLayout: View.OnLayoutChangeListener? = null
     private var expandProgress = 0f
     private var dismissOffset = 0f
@@ -135,6 +139,7 @@ class ShareActivity : Activity() {
     private var shownCompletion = false
     private var drawnThumbnail: Bitmap? = null
     private var waitForThumbnailUntil = 0L
+    private var topInset = 0
     private var bottomInset = 0
     private var handoff = false
     private var animateReady = false
@@ -318,6 +323,7 @@ class ShareActivity : Activity() {
     }
 
     private fun applyInsets(left: Int, top: Int, right: Int, bottom: Int) {
+        topInset = top
         bottomInset = bottom
         host.setPadding(left, top, right, 0)
         actionSlot.setPadding(dp(12), 0, dp(12), dp(16) + bottom)
@@ -503,17 +509,21 @@ class ShareActivity : Activity() {
                 flow.loadingLooksPlaylist,
                 late,
             )
-            actionBar.setState(
-                singleLabel = if (flow.busy) "Stashing…" else btn.singleLabel,
-                singleSize = null,
-                singleEnabled = btn.singleEnabled && enabled,
-                singleLive = false,
-                split = btn.split && !flow.busy,
-                leftLabel = btn.leftLabel,
-                rightLabel = btn.rightLabel,
-                splitEnabled = enabled,
-                animate = !pendingReadyEntry,
-            )
+            if (flow.busy) {
+                actionBar.setBusyDots(mergeFromSplit = true)
+            } else {
+                actionBar.setState(
+                    singleLabel = btn.singleLabel,
+                    singleSize = null,
+                    singleEnabled = btn.singleEnabled && enabled,
+                    singleLive = false,
+                    split = btn.split,
+                    leftLabel = btn.leftLabel,
+                    rightLabel = btn.rightLabel,
+                    splitEnabled = enabled,
+                    animate = !pendingReadyEntry,
+                )
+            }
             return
         }
         if (!previewDrawn && flow.thumbnailPending && animateReady && !flow.slow) {
@@ -552,9 +562,13 @@ class ShareActivity : Activity() {
             }
         }
         customizeButton.isEnabled = enabled
-        updateAction(action, data, enabled)
-        if (actionBar.isSplit) {
-            actionBar.setSplit(false, animate = !reduceMotion)
+        if (flow.busy) {
+            actionBar.setBusyDots(mergeFromSplit = true)
+        } else {
+            updateAction(action, data, enabled)
+            if (actionBar.isSplit) {
+                actionBar.setSplit(false, animate = !reduceMotion)
+            }
         }
         detail?.let { expanded ->
             expanded.status.text = flow.error.orEmpty()
@@ -1286,6 +1300,7 @@ class ShareActivity : Activity() {
         val app = applicationContext
         val state = flow
         if (request != Action.STASH) {
+            val startedAt = SystemClock.elapsedRealtime()
             state.busy = true
             val formatPreset = state.loadingFormat
             if (request == Action.ANYWAY && actionBar.isSplit) {
@@ -1296,25 +1311,60 @@ class ShareActivity : Activity() {
                 val result = runCatching {
                     ShareProbe.defer(app, state.request, stash = request == Action.ANYWAY, loadingFormat = formatPreset)
                 }
-                Handler(Looper.getMainLooper()).post {
-                    state.busy = false
-                    result.fold(onSuccess = { state.deferred = true },
-                        onFailure = { state.error = it.message ?: "Could not start background work" })
-                    state.update?.invoke()
+                val mainHandler = Handler(Looper.getMainLooper())
+                mainHandler.post {
+                    result.fold(
+                        onSuccess = {
+                            if (request == Action.NOTIFY) {
+                                state.busy = false
+                                state.deferred = true
+                                state.update?.invoke()
+                            } else {
+                                val hold = if (reduceMotion) 0L else (450L - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
+                                mainHandler.postDelayed({
+                                    state.busy = false
+                                    state.addedLabel = "Added"
+                                    state.receipt = ShareReceipt(null)
+                                    state.update?.invoke()
+                                }, hold)
+                            }
+                        },
+                        onFailure = {
+                            state.busy = false
+                            state.error = it.message ?: "Could not start background work"
+                            state.update?.invoke()
+                        },
+                    )
                 }
             }.start()
             return
         }
         val data = snapshot ?: return
         val draftKey = currentDraftKey()
+        val startedAt = SystemClock.elapsedRealtime()
         state.busy = true
         render()
         Thread {
             val result = runCatching { ShareProbe.commitDraftOrSubmit(app, state.draft, data, draftKey) }
-            Handler(Looper.getMainLooper()).post {
-                state.busy = false
-                result.fold(onSuccess = { state.receipt = it }, onFailure = { state.error = it.message ?: "Could not stash" })
-                state.update?.invoke()
+            val mainHandler = Handler(Looper.getMainLooper())
+            mainHandler.post {
+                result.fold(
+                    onSuccess = { receipt ->
+                        val addedText = if (data.kind == ShareKind.LIVE) "Recording" else "Added"
+                        val hold = if (reduceMotion) 0L else (450L - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
+                        mainHandler.postDelayed({
+                            state.busy = false
+                            state.addedLabel = addedText
+                            state.receipt = receipt
+                            state.update?.invoke()
+                        }, hold)
+                    },
+                    onFailure = {
+                        state.busy = false
+                        state.error = it.message ?: "Could not stash"
+                        state.update?.invoke()
+                    },
+                )
             }
         }.start()
     }
@@ -1364,23 +1414,102 @@ class ShareActivity : Activity() {
         shownCompletion = true
         val data = snapshot
         if (data != null && !previewDrawn) reveal(data)
-        closeDetail(animate = false)
         val attachments = flow.request.hasAttachments
-        action.setLabel(if (attachments && receipt.failed == 0) "Stashed" else if (attachments) "Stash" else "Stashing…", null, false)
+        val addedLabel = flow.addedLabel ?: if (data?.kind == ShareKind.LIVE) "Recording" else "Added"
+        val importFailed = attachments && receipt.failed > 0
+        if (importFailed) {
+            closeDetail(animate = false)
+            actionBar.setState("Stash", null, false, false, false, "", "", false, animate = false)
+        } else {
+            actionBar.setAdded(addedLabel)
+        }
         footer.text = when {
-            !attachments -> "Added to queue"
+            !attachments -> "In your queue"
             receipt.failed == 0 -> "Saved to ${Store.shareFolderName(this)}"
             receipt.imported == 0 -> if (receipt.failed == 1) "Could not save the file" else "Could not save the files"
             else -> "Saved ${receipt.imported} of ${receipt.imported + receipt.failed} files"
         }
         footer.setTextColor(getColor(if (receipt.failed == 0) R.color.muted else R.color.error))
-        customizeButton.text = "View ›"
-        customizeButton.visibility = View.VISIBLE
-        customizeButton.isEnabled = true
-        customizeButton.setOnClickListener { viewQueue() }
-        val accessibility = getSystemService(AccessibilityManager::class.java)
-        val timeout = accessibility.getRecommendedTimeoutMillis(4200, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
-        ui.postDelayed({ if (!handoff) dismissSheet() }, timeout.toLong())
+        if (receipt.jobId != null) {
+            customizeButton.text = "View ›"
+            customizeButton.visibility = View.VISIBLE
+            customizeButton.isEnabled = true
+            customizeButton.setOnClickListener { viewQueue() }
+        } else {
+            customizeButton.visibility = View.GONE
+        }
+        if (importFailed) {
+            val accessibility = getSystemService(AccessibilityManager::class.java)
+            val timeout = accessibility.getRecommendedTimeoutMillis(4200, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
+            ui.postDelayed({ if (!handoff) dismissSheet() }, timeout.toLong())
+        } else {
+            val holdMs = if (reduceMotion) 350L else 750L
+            ui.postDelayed({ if (!handoff) exitWithX3(addedLabel) }, holdMs)
+        }
+    }
+
+    private fun exitWithX3(label: String) {
+        if (dismissing || isDestroyed || isFinishing) return
+        if (reduceMotion) {
+            dismissSheet()
+            return
+        }
+        val activeBtn = actionBar.activeButton()
+        val btnLoc = IntArray(2)
+        val rootLoc = IntArray(2)
+        activeBtn.getLocationInWindow(btnLoc)
+        root.getLocationInWindow(rootLoc)
+        val startW = activeBtn.width.toFloat()
+        val startH = activeBtn.height.toFloat()
+        if (startW <= 0f || startH <= 0f || root.width <= 0) {
+            dismissSheet()
+            return
+        }
+        dismissing = true
+        ui.removeCallbacksAndMessages(null)
+        menus.dismiss(immediate = true)
+        clearPendingExpandLayout()
+        entryAnimator?.cancel()
+        expandAnimator?.cancel()
+        dismissAnimator?.cancel()
+        stripAnimator?.cancel()
+        scrim.animate().cancel()
+        sheetShell.animate().cancel()
+
+        val startX = (btnLoc[0] - rootLoc[0]).toFloat()
+        val startY = (btnLoc[1] - rootLoc[1]).toFloat()
+        val endW = dp(56).toFloat()
+        val endH = dp(20).toFloat()
+        val endX = (root.width - endW) / 2f
+        val endY = if (topInset >= dp(24)) (topInset - endH) / 2f else dp(6).toFloat()
+
+        val pill = StashFlyPillView(this, label, startX, startY, startW, startH, endX, endY, endW, endH)
+        flyPill = pill
+        root.addView(pill, FrameLayout.LayoutParams(-1, -1))
+        actionBar.visibility = View.INVISIBLE
+
+        val travel = visibleSheetHeight().coerceAtLeast(dp(240).toFloat())
+        val startOffset = dismissOffset
+        scrim.animate().alpha(0f).setDuration(360L).setInterpolator(LinearInterpolator()).start()
+        flyAnimator?.cancel()
+        flyAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 480L
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                pill.progress = f
+                dismissOffset = startOffset + (travel - startOffset) * stashEase.getInterpolation(f)
+                applyVisualState(syncAlpha = false)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    (pill.parent as? ViewGroup)?.removeView(pill)
+                    if (flyPill === pill) flyPill = null
+                    finish()
+                }
+            })
+            start()
+        }
     }
 
     private fun viewQueue() {
@@ -1489,6 +1618,9 @@ class ShareActivity : Activity() {
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
         stripAnimator?.cancel()
+        flyAnimator?.cancel()
+        flyPill?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        flyPill = null
         super.onDestroy()
     }
 
