@@ -12,7 +12,9 @@ import android.os.Build
 import android.provider.DocumentsContract
 import androidx.annotation.RequiresApi
 import org.json.JSONObject
+import java.net.URI
 import java.util.Locale
+import kotlin.math.roundToInt
 
 internal data class OngoingNotificationModel(
     val title: String,
@@ -126,7 +128,7 @@ internal fun buildOngoingNotificationModel(
         title = title,
         text = itemTitle,
         subText = cleanSite,
-        chipText = "${percent ?: 0}%",
+        chipText = percent?.let { "$it%" }.orEmpty(),
         progress = percent ?: 0,
         max = 100,
         indeterminate = percent == null,
@@ -136,6 +138,110 @@ internal fun buildOngoingNotificationModel(
         paused = false,
         liveRecording = false,
     )
+}
+
+internal data class CoreJobSnapshot(
+    val id: Long,
+    val kind: String,
+    val url: String?,
+    val state: String,
+    val title: String?,
+    val site: String?,
+    val parent: Long?,
+    val progress: Double?,
+    val bytes: Long,
+    val liveRadio: Boolean,
+)
+
+internal fun JSONObject.toCoreJobSnapshot(): CoreJobSnapshot = CoreJobSnapshot(
+    id = getLong("id"),
+    kind = optString("kind"),
+    url = str("url"),
+    state = optString("state"),
+    title = str("title"),
+    site = str("site"),
+    parent = longOrNull("parent"),
+    progress = if (isNull("progress")) null else optDouble("progress", Double.NaN).takeIf { !it.isNaN() },
+    bytes = optLong("bytes", 0L),
+    liveRadio = optBoolean("live_radio"),
+)
+
+internal fun extractJobPercent(progress: Double?): Int? {
+    if (progress == null || progress.isNaN() || progress < 0.0) return null
+    return (progress * 100.0).roundToInt().coerceIn(0, 100)
+}
+
+internal fun siteHostForUrlAndSite(url: String?, site: String?): String? {
+    url?.let { raw ->
+        val h = runCatching { URI(raw).host }.getOrNull()?.lowercase(Locale.ROOT)?.removePrefix("www.")
+        if (!h.isNullOrBlank()) return h
+    }
+    return site?.takeIf { it.isNotBlank() }?.let { ShareProbe.siteLabel(it) }
+}
+
+internal fun siteHostForJob(job: JSONObject): String? = siteHostForUrlAndSite(job.str("url"), job.str("site"))
+
+internal fun mapJobsToOngoingNotification(
+    trackedJobs: List<CoreJobSnapshot>,
+    defaultSite: String? = null,
+    paused: Boolean = false,
+    liveElapsedSec: Long? = null,
+    fallbackTitle: String = "Download",
+): OngoingNotificationModel? {
+    if (trackedJobs.isEmpty()) return null
+    val running = trackedJobs.firstOrNull { it.state == "running" }
+    val active = trackedJobs.filter { it.state in setOf("queued", "running", "downloaded") }
+    val current = running ?: active.firstOrNull() ?: trackedJobs.firstOrNull() ?: return null
+    val isLive = current.liveRadio && current.bytes > 0L
+    val doneCount = trackedJobs.count { it.state == "done" }
+    val failedCount = trackedJobs.count { it.state == "failed" }
+    val pct = extractJobPercent(current.progress)
+    return buildOngoingNotificationModel(
+        itemTitle = current.title ?: current.url ?: fallbackTitle,
+        site = siteHostForUrlAndSite(current.url, current.site) ?: defaultSite,
+        percent = pct,
+        doneCount = doneCount,
+        failedCount = failedCount,
+        totalCount = trackedJobs.size,
+        paused = paused,
+        liveRecording = isLive,
+        liveElapsedSec = liveElapsedSec,
+    )
+}
+
+/** Tracks live job state incrementally via `Core.changes(since)` (falls back to full snapshot when requested). */
+internal class CoreJobFeed {
+    private var rev = 0L
+    private val jobs = LinkedHashMap<Long, CoreJobSnapshot>()
+
+    fun refresh(): List<CoreJobSnapshot> {
+        val delta = Core.ok(Core.changes(rev))
+        val nextRev = delta.optLong("rev", rev)
+        val full = delta.optBoolean("full", true)
+        val removed = buildList {
+            delta.optJSONArray("removed")?.let { arr ->
+                for (i in 0 until arr.length()) add(arr.getLong(i))
+            }
+        }
+        val changed = delta.optJSONArray("jobs")?.objects()?.map { it.toCoreJobSnapshot() }.orEmpty()
+        return applyDelta(nextRev, full, changed, removed)
+    }
+
+    internal fun applyDelta(
+        nextRev: Long,
+        full: Boolean,
+        changed: List<CoreJobSnapshot>,
+        removed: List<Long> = emptyList(),
+    ): List<CoreJobSnapshot> {
+        rev = nextRev
+        if (full) {
+            jobs.clear()
+        } else {
+            removed.forEach { jobs.remove(it) }
+        }
+        changed.forEach { jobs[it.id] = it }
+        return jobs.values.toList()
+    }
 }
 
 internal fun buildCompletionNotificationModel(
@@ -243,7 +349,7 @@ internal object StashNotifications {
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(ONGOING_CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(ONGOING_CHANNEL, "Stashing", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
             },
         )
@@ -344,6 +450,7 @@ internal object StashNotifications {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setColorized(false)
+            .apply { if (!model.liveRecording) setCategory(Notification.CATEGORY_PROGRESS) }
 
         if (model.liveRecording && liveJobId != null) {
             val stopIntent = Intent(ctx, StashNotificationReceiver::class.java)
@@ -393,7 +500,7 @@ internal object StashNotifications {
     @RequiresApi(36)
     private fun applyApi36LiveUpdate(builder: Notification.Builder, model: OngoingNotificationModel) {
         builder.setRequestPromotedOngoing(true)
-        builder.setShortCriticalText(model.chipText)
+        if (model.chipText.isNotEmpty()) builder.setShortCriticalText(model.chipText)
         val segTotal = model.doneSegments + model.failedSegments + model.pendingSegments
         if (segTotal > 1) {
             val specs = buildPlaylistSegmentSpecs(model.doneSegments, model.failedSegments, model.pendingSegments)
@@ -492,13 +599,7 @@ internal object StashNotifications {
         }
     }
 
-    fun siteHost(job: JSONObject): String? {
-        job.str("url")?.let { url ->
-            val h = Uri.parse(url).host?.lowercase(Locale.ROOT)?.removePrefix("www.")
-            if (!h.isNullOrBlank()) return h
-        }
-        return job.str("site")?.let { ShareProbe.siteLabel(it) }
-    }
+    fun siteHost(job: JSONObject): String? = siteHostForJob(job)
 
     private fun openResultIntent(ctx: Context, uri: Uri?, jobId: Long?): Intent {
         if (uri != null) {

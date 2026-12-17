@@ -171,6 +171,9 @@ class ShareSnapshotTest {
             LoadingButtonState("Stash 3 links", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "Stash 3 links"),
             loadingButtonState(hasAttachments = false, linkCount = 3, looksLikePlaylist = false, slowElapsed = false),
         )
+        assertFalse(shouldShowLoadingFormatRow(hasAttachments = false, slowElapsed = false))
+        assertTrue(shouldShowLoadingFormatRow(hasAttachments = false, slowElapsed = true))
+        assertFalse(shouldShowLoadingFormatRow(hasAttachments = true, slowElapsed = true))
     }
 
     @Test fun loadingUrlExtractionAndPlaylistDetection() {
@@ -270,5 +273,112 @@ class ShareSnapshotTest {
             PlaylistLabels("GIFs", "Stash 2 GIFs", "Choose GIFs", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(listOf(ShareMediaKind.GIF, ShareMediaKind.GIF), listOf(ShareMediaKind.GIF, ShareMediaKind.GIF)),
         )
+    }
+
+    @Test fun singleLineTitleHugsCardHeightWithoutEmptyBand() {
+        val oneLineBody = cardBodyHeightForLines(titleLines = 1, baseNonTitleBodyHeight = 77, singleLineHeight = 24)
+        val twoLineBody = cardBodyHeightForLines(titleLines = 2, baseNonTitleBodyHeight = 77, singleLineHeight = 24)
+        assertEquals(101, oneLineBody)
+        assertEquals(125, twoLineBody)
+        val oneLineCard = computeCardTotalHeight(pictureHeight = 200, bodyHeight = oneLineBody, flapOverlap = 50, deckGap = 14, isDeck = false)
+        val twoLineCard = computeCardTotalHeight(pictureHeight = 200, bodyHeight = twoLineBody, flapOverlap = 50, deckGap = 14, isDeck = false)
+        assertEquals(251, oneLineCard)
+        assertEquals(275, twoLineCard)
+        assertEquals(265, computeCardTotalHeight(pictureHeight = 200, bodyHeight = oneLineBody, flapOverlap = 50, deckGap = 14, isDeck = true))
+    }
+
+    @Test fun portraitCustomizeFitsSingleVideoOnNormalPhoneAndCapsOnSmallScreen() {
+        // Normal phone (~840dp usable height): single-video Customize (~690dp total) fits without scrolling
+        val normal = computePortraitExpandedHeight(
+            sheetMaxHeight = 840,
+            compactHeight = 510,
+            headerHeight = 60,
+            contentHeight = 526,
+            bottomBarHeight = 80,
+            bottomPadding = 24,
+        )
+        assertEquals(690, normal)
+        // Small screen (~640dp usable height): caps sensibly at 94% (~602dp) and scrolls
+        val small = computePortraitExpandedHeight(
+            sheetMaxHeight = 640,
+            compactHeight = 460,
+            headerHeight = 60,
+            contentHeight = 526,
+            bottomBarHeight = 80,
+            bottomPadding = 24,
+        )
+        assertEquals(602, small)
+    }
+
+    @Test fun notificationProgressMappingAndCoreDeltaFeed() {
+        val feed = CoreJobFeed()
+        val jobs1 = feed.applyDelta(
+            nextRev = 1L,
+            full = true,
+            changed = listOf(
+                CoreJobSnapshot(
+                    id = 1L,
+                    kind = "download",
+                    url = "https://x.com/u/status/1",
+                    state = "running",
+                    title = "Clip",
+                    site = "x",
+                    parent = null,
+                    progress = null,
+                    bytes = 0L,
+                    liveRadio = false,
+                ),
+            ),
+        )
+        val model1 = mapJobsToOngoingNotification(jobs1)!!
+        assertTrue(model1.indeterminate)
+        assertEquals("Stashing", model1.title)
+        assertEquals("", model1.chipText)
+        assertEquals("x.com", model1.subText)
+
+        val jobs2 = feed.applyDelta(
+            nextRev = 2L,
+            full = false,
+            changed = listOf(
+                CoreJobSnapshot(
+                    id = 1L,
+                    kind = "download",
+                    url = "https://x.com/u/status/1",
+                    state = "running",
+                    title = "Clip",
+                    site = "x",
+                    parent = null,
+                    progress = 0.584,
+                    bytes = 5840L,
+                    liveRadio = false,
+                ),
+            ),
+        )
+        val model2 = mapJobsToOngoingNotification(jobs2)!!
+        assertFalse(model2.indeterminate)
+        assertEquals("Stashing · 58%", model2.title)
+        assertEquals("58%", model2.chipText)
+        assertEquals(58, model2.progress)
+        assertEquals(100, model2.max)
+
+        val playlistFeed = CoreJobFeed()
+        val plJobs = playlistFeed.applyDelta(
+            nextRev = 3L,
+            full = true,
+            changed = listOf(
+                CoreJobSnapshot(10L, "download", "https://youtube.com/watch?v=1", "done", "One", "youtube", null, 1.0, 100L, false),
+                CoreJobSnapshot(11L, "download", "https://youtube.com/watch?v=2", "failed", "Two", "youtube", null, 0.2, 20L, false),
+                CoreJobSnapshot(12L, "download", "https://youtube.com/watch?v=3", "running", "Three", "youtube", null, 0.4, 40L, false),
+                CoreJobSnapshot(13L, "download", "https://youtube.com/watch?v=4", "queued", "Four", "youtube", null, null, 0L, false),
+            ),
+        )
+        val plModel = mapJobsToOngoingNotification(plJobs)!!
+        assertFalse(plModel.indeterminate)
+        assertEquals("Stashing · 1 of 4", plModel.title)
+        assertEquals("1/4", plModel.chipText)
+        assertEquals("Three · 1 couldn't be saved", plModel.text)
+        assertEquals(1, plModel.doneSegments)
+        assertEquals(1, plModel.failedSegments)
+        assertEquals(2, plModel.pendingSegments)
     }
 }

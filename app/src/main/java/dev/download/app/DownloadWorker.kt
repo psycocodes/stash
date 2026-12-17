@@ -85,65 +85,70 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         if (!Core.ok(Core.hasWork()).getBoolean("work") && Core.ok(Core.ready()).getJSONArray("jobs").length() == 0) {
             return Result.success()
         }
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val feed = CoreJobFeed()
         val initialActiveIds = activeLeafJobs().map { it.getLong("id") }.toMutableSet()
         val liveStartMs = mutableMapOf<Long, Long>()
         var lastShown: OngoingNotificationModel? = null
-        var lastIds = LongArray(0)
+        var lastNotifyAt = 0L
+        var foregroundStarted = false
+        val notifyLock = Any()
 
         fun snapshotStatus(): Pair<OngoingNotificationModel, Pair<LongArray, Long?>>? {
-            val all = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
-            all.filter { it.optString("kind") != "import" && it.optString("state") in setOf("queued", "running", "downloaded") }
-                .forEach { initialActiveIds += it.getLong("id") }
-            val tracked = all.filter { it.getLong("id") in initialActiveIds && it.optString("kind") != "playlist" }
+            val all = feed.refresh()
+            all.filter { it.kind != "import" && it.state in setOf("queued", "running", "downloaded") }
+                .forEach { initialActiveIds += it.id }
+            val tracked = all.filter { it.id in initialActiveIds && it.kind != "playlist" }
             if (tracked.isEmpty()) return null
-            val running = tracked.firstOrNull { it.optString("state") == "running" }
-            val active = tracked.filter { it.optString("state") in setOf("queued", "running", "downloaded") }
+            val running = tracked.firstOrNull { it.state == "running" }
+            val active = tracked.filter { it.state in setOf("queued", "running", "downloaded") }
             val current = running ?: active.firstOrNull() ?: return null
-            val currentId = current.getLong("id")
-            val isLive = current.optBoolean("live_radio") && current.optLong("bytes") > 0
+            val currentId = current.id
+            val isLive = current.liveRadio && current.bytes > 0
             val liveElapsedSec = if (isLive) {
                 val start = liveStartMs.getOrPut(currentId) { SystemClock.elapsedRealtime() }
                 ((SystemClock.elapsedRealtime() - start) / 1000L).coerceAtLeast(1L)
             } else null
-            val doneCount = tracked.count { it.optString("state") == "done" }
-            val failedCount = tracked.count { it.optString("state") == "failed" }
-            val pct = current.takeUnless { it.isNull("progress") }?.let { (it.getDouble("progress") * 100).toInt().coerceIn(0, 100) }
-            val model = buildOngoingNotificationModel(
-                itemTitle = current.str("title") ?: current.str("url") ?: "Download",
-                site = StashNotifications.siteHost(current),
-                percent = pct,
-                doneCount = doneCount,
-                failedCount = failedCount,
-                totalCount = tracked.size,
-                paused = false,
-                liveRecording = isLive,
-                liveElapsedSec = liveElapsedSec,
-            )
-            val ids = tracked.map { it.getLong("id") }.toLongArray()
+            val model = mapJobsToOngoingNotification(tracked, paused = false, liveElapsedSec = liveElapsedSec) ?: return null
+            val ids = tracked.map { it.id }.toLongArray()
             return model to (ids to currentId.takeIf { isLive })
         }
 
-        // Background starts can be refused (Android 12+); the work still runs, just without the notification.
-        runCatching {
-            val initial = snapshotStatus()
-            if (initial != null) {
-                lastShown = initial.first
-                lastIds = initial.second.first
-                setForegroundAsync(info(initial.first, initial.second.first, initial.second.second)).get()
-            } else {
-                setForegroundAsync(getForegroundInfo()).get()
+        fun publishStatus(force: Boolean = false) {
+            synchronized(notifyLock) {
+                val now = runCatching { snapshotStatus() }.getOrNull() ?: return
+                if (now.first == lastShown) return
+                val elapsed = SystemClock.elapsedRealtime() - lastNotifyAt
+                if (!force && lastNotifyAt > 0L && elapsed < 950L) return
+                val notif = StashNotifications.buildOngoing(
+                    ctx, now.first, now.second.first, now.second.second, NOTIFY_ID,
+                )
+                if (!foregroundStarted) {
+                    foregroundStarted = runCatching {
+                        setForegroundAsync(ForegroundInfo(NOTIFY_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)).get()
+                    }.isSuccess
+                    if (!foregroundStarted) {
+                        runCatching { nm.notify(NOTIFY_ID, notif) }
+                    }
+                } else {
+                    runCatching { nm.notify(NOTIFY_ID, notif) }
+                }
+                lastShown = now.first
+                lastNotifyAt = SystemClock.elapsedRealtime()
             }
+        }
+
+        val initial = runCatching { snapshotStatus() }.getOrNull()
+        if (initial != null) {
+            publishStatus(force = true)
+        } else {
+            foregroundStarted = runCatching { setForegroundAsync(getForegroundInfo()).get() }.isSuccess
         }
         val ticker = Thread {
             try {
                 while (true) {
                     Thread.sleep(1000)
-                    val now = runCatching { snapshotStatus() }.getOrNull()
-                    if (now != null && now.first != lastShown) {
-                        runCatching { setForegroundAsync(info(now.first, now.second.first, now.second.second)) }
-                        lastShown = now.first
-                        lastIds = now.second.first
-                    }
+                    publishStatus(force = false)
                 }
             } catch (_: InterruptedException) {
             }
@@ -152,6 +157,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         try {
             while (!isStopped) {
                 Finalizer.runAll(ctx)
+                publishStatus(force = false)
                 val ran = Core.ok(Core.runNext()).let { if (it.isNull("ran")) null else it.getLong("ran") }
                 if (ran == null) break
             }
@@ -162,7 +168,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
 
         val allAfter = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
         val trackedAfter = allAfter.filter { it.getLong("id") in initialActiveIds && it.optString("kind") != "playlist" }
-        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val trackedAfterSnapshots = trackedAfter.map { it.toCoreJobSnapshot() }
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         val offline = cm?.activeNetwork == null
 
@@ -170,25 +176,17 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
             val remaining = trackedAfter.filter { it.optString("state") in setOf("queued", "running", "paused") }
             if (remaining.isNotEmpty()) {
                 val first = remaining.first()
-                val pct = first.takeUnless { it.isNull("progress") }?.let { (it.getDouble("progress") * 100).toInt().coerceIn(0, 100) }
-                val doneCount = trackedAfter.count { it.optString("state") == "done" }
-                val failedCount = trackedAfter.count { it.optString("state") == "failed" }
-                val pausedModel = buildOngoingNotificationModel(
-                    itemTitle = first.str("title") ?: first.str("url") ?: "Download",
-                    site = StashNotifications.siteHost(first),
-                    percent = pct,
-                    doneCount = doneCount,
-                    failedCount = failedCount,
-                    totalCount = trackedAfter.size,
+                val pausedModel = mapJobsToOngoingNotification(
+                    trackedAfterSnapshots,
                     paused = offline || first.optString("state") == "paused",
-                    liveRecording = false,
-                    liveElapsedSec = null,
                 )
-                runCatching {
-                    nm.notify(
-                        NOTIFY_ID,
-                        StashNotifications.buildOngoing(ctx, pausedModel, remaining.map { it.getLong("id") }.toLongArray(), null, NOTIFY_ID),
-                    )
+                if (pausedModel != null) {
+                    runCatching {
+                        nm.notify(
+                            NOTIFY_ID,
+                            StashNotifications.buildOngoing(ctx, pausedModel, remaining.map { it.getLong("id") }.toLongArray(), null, NOTIFY_ID),
+                        )
+                    }
                 }
             }
             return Result.retry()
@@ -197,26 +195,14 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         val stillActive = trackedAfter.filter { it.optString("state") in setOf("queued", "running", "downloaded") }
         val pausedOnly = trackedAfter.filter { it.optString("state") == "paused" }
         if (stillActive.isEmpty() && pausedOnly.isNotEmpty()) {
-            val first = pausedOnly.first()
-            val pct = first.takeUnless { it.isNull("progress") }?.let { (it.getDouble("progress") * 100).toInt().coerceIn(0, 100) }
-            val doneCount = trackedAfter.count { it.optString("state") == "done" }
-            val failedCount = trackedAfter.count { it.optString("state") == "failed" }
-            val pausedModel = buildOngoingNotificationModel(
-                itemTitle = first.str("title") ?: first.str("url") ?: "Download",
-                site = StashNotifications.siteHost(first),
-                percent = pct,
-                doneCount = doneCount,
-                failedCount = failedCount,
-                totalCount = trackedAfter.size,
-                paused = true,
-                liveRecording = false,
-                liveElapsedSec = null,
-            )
-            runCatching {
-                nm.notify(
-                    NOTIFY_ID,
-                    StashNotifications.buildOngoing(ctx, pausedModel, pausedOnly.map { it.getLong("id") }.toLongArray(), null, NOTIFY_ID),
-                )
+            val pausedModel = mapJobsToOngoingNotification(trackedAfterSnapshots, paused = true)
+            if (pausedModel != null) {
+                runCatching {
+                    nm.notify(
+                        NOTIFY_ID,
+                        StashNotifications.buildOngoing(ctx, pausedModel, pausedOnly.map { it.getLong("id") }.toLongArray(), null, NOTIFY_ID),
+                    )
+                }
             }
         } else if (trackedAfter.isNotEmpty()) {
             runCatching { nm.cancel(NOTIFY_ID) }

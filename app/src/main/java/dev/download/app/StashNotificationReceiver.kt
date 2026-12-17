@@ -45,27 +45,16 @@ class StashNotificationReceiver : BroadcastReceiver() {
                 }
                 ids.forEach { id -> runCatching { Core.control(id, "pause") } }
                 if (ids.isNotEmpty() && notifyId > 0) {
-                    val jobs = Core.ok(Core.jobs()).getJSONArray("jobs").objects().filter { it.getLong("id") in ids }
-                    val first = jobs.firstOrNull()
-                    val title = first?.str("title") ?: first?.str("url") ?: "Download"
-                    val pct = first?.takeUnless { it.isNull("progress") }?.let { (it.getDouble("progress") * 100).toInt() }
-                    val done = jobs.count { it.optString("state") == "done" }
-                    val failed = jobs.count { it.optString("state") == "failed" }
-                    val model = buildOngoingNotificationModel(
-                        itemTitle = title,
-                        site = first?.let(StashNotifications::siteHost),
-                        percent = pct,
-                        doneCount = done,
-                        failedCount = failed,
-                        totalCount = jobs.size,
-                        paused = true,
-                        liveRecording = false,
-                        liveElapsedSec = null,
-                    )
-                    nm.notify(
-                        notifyId,
-                        StashNotifications.buildOngoing(ctx, model, ids.toLongArray(), null, notifyId, workName),
-                    )
+                    val jobs = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
+                        .filter { it.getLong("id") in ids }
+                        .map { it.toCoreJobSnapshot() }
+                    val model = mapJobsToOngoingNotification(jobs, paused = true)
+                    if (model != null) {
+                        nm.notify(
+                            notifyId,
+                            StashNotifications.buildOngoing(ctx, model, ids.toLongArray(), null, notifyId, workName),
+                        )
+                    }
                 }
             }
 
