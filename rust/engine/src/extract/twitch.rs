@@ -106,7 +106,7 @@ fn clip(http: &Http, slug: &str) -> Result<Extracted, String> {
         thumbnail: c["thumbnailURL"].as_str().map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -142,7 +142,7 @@ fn vod(http: &Http, id: &str, url: &str) -> Result<Extracted, String> {
         thumbnail: v["previewThumbnailURL"].as_str().map(str::to_string),
         formats: vec![hls_format(&master)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -173,7 +173,7 @@ fn live(http: &Http, login: &str) -> Result<Extracted, String> {
         thumbnail: s["previewImageURL"].as_str().map(str::to_string),
         formats: vec![hls_format(&master)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

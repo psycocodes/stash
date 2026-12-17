@@ -121,7 +121,7 @@ fn extract_song(http: &Http, id: &str, url: &str) -> Result<Extracted, String> {
         thumbnail: s["image"].as_str().map(|i| SIZE.replace(i, "-500x500.").into_owned()),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

@@ -143,7 +143,7 @@ fn parse_event(event_id: &str, url: &str, data: &Value) -> Result<Media, String>
         thumbnail: data["thumb_url"].as_str().filter(|u| u.starts_with("http")).map(str::to_string),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     })
 }
 

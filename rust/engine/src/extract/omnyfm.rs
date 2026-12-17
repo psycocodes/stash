@@ -89,7 +89,7 @@ fn parse_episode(clip: &Value, show: &str, slug: &str) -> Result<Media, String> 
         thumbnail: str_of(&clip["ImageUrl"]),
         formats: vec![file_format("audio", &audio, &ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

@@ -192,7 +192,7 @@ fn business(http: &Http, url: &str) -> Result<Extracted, String> {
         thumbnail: None,
         formats: vec![format],
         subtitles: vec![],
-        filename: Some(name),
+        filename: Some(name), live: false,
     }))
 }
 
@@ -250,7 +250,7 @@ fn personal(http: &Http, url: &str) -> Result<Extracted, String> {
         thumbnail: None,
         formats: vec![format],
         subtitles: vec![],
-        filename: Some(name),
+        filename: Some(name), live: false,
     }))
 }
 

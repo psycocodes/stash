@@ -190,7 +190,7 @@ fn extract_episode(http: &Http, id: &str, webpage_url: &str) -> Result<Extracted
         thumbnail,
         formats: vec![file_format("mp3", stream, "mp3")],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

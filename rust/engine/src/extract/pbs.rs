@@ -366,7 +366,7 @@ fn parse_kids_page(id: &str, url: &str, html: &str) -> Result<Media, String> {
         thumbnail: None,
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -556,7 +556,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         thumbnail: info["image_url"].as_str().filter(|u| u.starts_with("http")).map(str::to_string),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

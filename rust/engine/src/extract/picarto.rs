@@ -219,7 +219,7 @@ fn live(http: &Http, channel: &str) -> Result<Extracted, String> {
         thumbnail: None,
         formats: vec![hls_format(hls)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -256,7 +256,7 @@ fn vod(http: &Http, id: &str, url: &str) -> Result<Extracted, String> {
         thumbnail: Some(thumb.to_string()),
         formats: vec![hls_format(&hls)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

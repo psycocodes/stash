@@ -231,7 +231,7 @@ fn file_from_json(host: &str, id: &str, info: &Value) -> Result<Extracted, Strin
         thumbnail,
         formats: vec![format],
         subtitles: vec![],
-        filename: Some(name),
+        filename: Some(name), live: false,
     }))
 }
 

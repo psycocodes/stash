@@ -89,7 +89,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         thumbnail: d["thumbnailPath"].as_str().map(abs),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

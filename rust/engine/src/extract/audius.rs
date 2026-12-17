@@ -103,7 +103,7 @@ fn track(d: &Value, page: &str) -> Result<Extracted, String> {
         thumbnail: d["artwork"]["1000x1000"].as_str().map(str::to_string),
         formats: vec![file_format("stream", &format!("{API}/tracks/{id}/stream?app_name={APP_NAME}"), "mp3")],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

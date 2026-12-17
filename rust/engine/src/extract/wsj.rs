@@ -88,7 +88,7 @@ fn from_item(item: Option<&Value>, guid: &str, url: &str) -> Result<Extracted, S
         thumbnail,
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

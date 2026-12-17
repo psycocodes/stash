@@ -54,7 +54,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
             ..hls_format(master)
         }],
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

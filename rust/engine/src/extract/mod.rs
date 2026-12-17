@@ -262,11 +262,9 @@ pub fn site_for(url: &str) -> Option<&'static str> {
     })
 }
 
-/// Radio station extractors identify live media. For a direct audio link, require ICY headers.
-pub fn is_live_radio(m: &crate::model::Media) -> bool {
-    m.extractor == radiogarden::NAME
-        || (m.extractor == tunein::NAME && m.id.starts_with('s'))
-        || (m.extractor == generic::NAME && m.formats.first().is_some_and(|f| f.id == generic::RADIO_FORMAT))
+/// Whether the broadcast is on air now. Extractors set it where they know; radio needs ICY headers for a direct link.
+pub fn is_live(m: &crate::model::Media) -> bool {
+    m.live
 }
 
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {

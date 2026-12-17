@@ -64,7 +64,7 @@ fn track_media(t: &Value, artist: Option<String>) -> Result<Media, String> {
         thumbnail: t["albumId"].as_u64().map(|a| format!("https://usercontent.jamendo.com?type=album&id={a}&width=300&trackid={id}")),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
         id,
     })
 }

@@ -203,11 +203,13 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
             .or(ext_from_mime(&ct).map(str::to_string))
             .unwrap_or_else(|| "bin".into());
         let mut f = format("direct", &final_url, &ext, Protocol::Https);
-        if s.live && f.has_audio() && !f.has_video() {
+        let live = s.live && f.has_audio() && !f.has_video();
+        if live {
             f.id = RADIO_FORMAT.into();
         }
         f.filesize = s.content_length;
-        return Ok(Extracted::Media(simple_media(url, &final_url, name.clone(), vec![f], name)));
+        let m = Media { live, ..simple_media(url, &final_url, name.clone(), vec![f], name) };
+        return Ok(Extracted::Media(m));
     }
     let mut buf = Vec::new();
     s.reader.by_ref().take(HTML_LIMIT).read_to_end(&mut buf).map_err(|e| e.to_string())?;
@@ -330,6 +332,7 @@ fn simple_media(url: &str, final_url: &str, title: Option<String>, formats: Vec<
         formats,
         subtitles: vec![],
         filename,
+        live: false,
     }
 }
 

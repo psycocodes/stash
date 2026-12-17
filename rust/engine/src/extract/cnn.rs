@@ -132,7 +132,7 @@ fn media(http: &Http, p: &Player, app_id: Option<&str>, page_url: &str) -> Resul
         thumbnail: p.poster.clone(),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

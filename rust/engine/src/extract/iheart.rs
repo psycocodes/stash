@@ -59,7 +59,7 @@ fn episode_media(e: &Value, page: &str) -> Result<Media, String> {
         thumbnail: e["imageUrl"].as_str().map(str::to_string),
         formats: vec![file_format(ext, media_url, ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

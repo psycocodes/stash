@@ -19,7 +19,7 @@ pub fn probe(url: &str, options: &Options) -> Result<Value, String> {
             "kind": "PLAYLIST", "title": p.title, "site": p.extractor, "thumbnail": p.thumbnail, "entries": p.entries,
         })),
         Extracted::Media(m) => {
-            let live = extract::is_live_radio(&m);
+            let live = extract::is_live(&m);
             describe(&m, options, live)
         }
     }
@@ -99,12 +99,32 @@ mod tests {
         gif.url.push_str("?private");
         let media = Media {
             id: "gif".into(), title: "Loop".into(), uploader: None, duration: Some(3), extractor: "x".into(),
-            webpage_url: "https://x.com/a/status/1".into(), thumbnail: None, formats: vec![gif], subtitles: vec![], filename: None,
+            webpage_url: "https://x.com/a/status/1".into(), thumbnail: None, formats: vec![gif], subtitles: vec![], filename: None, live: false,
         };
         let metadata = describe(&media, &Options::default(), false).unwrap();
         let choices = metadata["choices"].as_array().unwrap();
         assert!(!choices.is_empty() && choices.iter().all(|c| c["ext"] == "gif"), "{metadata}");
         assert!(!metadata.to_string().contains("private"));
+    }
+
+    #[test]
+    fn a_broadcast_on_air_is_kind_live() {
+        let format = |protocol, id: &str| Format {
+            id: id.into(), url: "https://media.example.test/stream.m3u8?signature=secret".into(), protocol, ext: "ts".into(),
+            vcodec: Some("avc1".into()), acodec: Some("mp4a".into()), height: Some(720), fps: None, bitrate: None, filesize: None,
+            language: None, preferred: true, animated_gif: false, headers: vec![],
+        };
+        let mut media = Media {
+            id: "live".into(), title: "On air".into(), uploader: None, duration: None, extractor: "youtube".into(),
+            webpage_url: "https://www.youtube.com/watch?v=live".into(), thumbnail: None,
+            formats: vec![format(Protocol::Hls, "hls")], subtitles: vec![], filename: None, live: true,
+        };
+        let live = describe(&media, &Options::default(), extract::is_live(&media)).unwrap();
+        assert_eq!(live["kind"], "LIVE", "{live}");
+        media.live = false;
+        media.formats = vec![format(Protocol::Https, "https")];
+        let vod = describe(&media, &Options::default(), extract::is_live(&media)).unwrap();
+        assert_eq!(vod["kind"], "VIDEO", "{vod}");
     }
 
     #[test]
@@ -118,7 +138,7 @@ mod tests {
         let mut media = Media {
             id: "fixture".into(), title: "Real title".into(), uploader: Some("Creator".into()),
             duration: Some(60), extractor: "youtube".into(), webpage_url: "https://www.youtube.com/watch?v=sample".into(),
-            thumbnail: Some("https://example.test/thumbnail.jpg".into()), subtitles: vec![], filename: None,
+            thumbnail: Some("https://example.test/thumbnail.jpg".into()), subtitles: vec![], filename: None, live: false,
             formats: vec![
                 format("high", "mp4", Some("avc1"), None, Some(1080), Some(200)),
                 format("low", "mp4", Some("avc1"), Some("mp4a"), Some(360), Some(100)),

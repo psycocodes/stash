@@ -217,7 +217,7 @@ fn track(http: &Http, d: &Value, url: &str, secret: Option<&str>) -> Result<Extr
         thumbnail: d["artwork_url"].as_str().map(|a| a.replace("-large.", "-t500x500.")),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

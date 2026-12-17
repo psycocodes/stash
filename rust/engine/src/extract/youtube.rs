@@ -179,7 +179,7 @@ fn video_with(http: &Http, vid: &str, vd: &str, mut initial: Option<Value>) -> R
             continue;
         }
         // A live stream is recorded from its HLS playlist (muxed TS); its adaptive formats are segmented.
-        let live = pr.pointer("/videoDetails/isLive").and_then(Value::as_bool) == Some(true);
+        let live = live_now(&pr);
         let formats = match pr.pointer("/streamingData/hlsManifestUrl").and_then(Value::as_str) {
             Some(h) if live => {
                 let mut f = super::hls_format(h);
@@ -211,10 +211,16 @@ fn video_with(http: &Http, vid: &str, vd: &str, mut initial: Option<Value>) -> R
             thumbnail: Some(format!("https://i.ytimg.com/vi/{vid}/hqdefault.jpg")),
             formats,
             subtitles,
-            filename: None,
+            filename: None, live,
         });
     }
     Err(last_reason)
+}
+
+/// On air now. Ended streams and DVR replays report `isLive` false; upcoming ones fail playability first.
+fn live_now(pr: &Value) -> bool {
+    let d = &pr["videoDetails"];
+    d["isLive"].as_bool() == Some(true) && d["isUpcoming"].as_bool() != Some(true)
 }
 
 fn parse_codecs(mime: &str) -> (String, String, Vec<String>) {
@@ -489,6 +495,16 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!((items[0].title.as_deref(), items[0].duration), (Some("With length"), Some(834)));
         assert_eq!((items[1].title.as_deref(), items[1].duration), (Some("Live only"), None));
+    }
+
+    #[test]
+    fn live_now_is_only_a_broadcast_on_air() {
+        let live = json!({"videoDetails": {"isLive": true, "isLiveContent": true, "lengthSeconds": "0"}});
+        let ended = json!({"videoDetails": {"isLive": false, "isLiveContent": true, "lengthSeconds": "3600"}});
+        let vod = json!({"videoDetails": {"lengthSeconds": "600"}});
+        let upcoming = json!({"videoDetails": {"isUpcoming": true, "isLive": true, "isLiveContent": true}});
+        assert!(live_now(&live));
+        assert!(!live_now(&ended) && !live_now(&vod) && !live_now(&upcoming));
     }
 
     #[test]

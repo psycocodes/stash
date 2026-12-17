@@ -125,7 +125,7 @@ fn build_media(
         thumbnail: movie["thumbnail"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

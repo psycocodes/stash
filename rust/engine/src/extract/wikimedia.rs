@@ -197,7 +197,7 @@ fn parse_videoinfo(display_id: &str, url: &str, data: &Value) -> Result<Media, S
         thumbnail: None,
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     })
 }
 

@@ -109,6 +109,9 @@ pub struct Media {
     pub subtitles: Vec<Subtitle>,
     /// Name to use for single files that are not media (a direct PDF link, for example).
     pub filename: Option<String>,
+    /// A broadcast still on air: recorded until it ends or is stopped, and stopping keeps what was recorded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -261,7 +261,7 @@ fn live_media(http: &Http, user: &str, movie_id: Option<&str>, html: &str, webpa
         thumbnail: meta_content(html, "og:image").map(|s| normalize_url(&s)),
         formats: vec![twitcasting_hls(&hls)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -389,7 +389,7 @@ fn movie(http: &Http, user: &str, id: &str) -> Result<Extracted, String> {
         thumbnail,
         formats: vec![twitcasting_hls(&hls_url)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

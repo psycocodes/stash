@@ -239,7 +239,7 @@ mod tests {
                 Subtitle { lang: "en".into(), name: "English (auto)".into(), url: String::new(), ext: "vtt".into(), auto: true },
                 Subtitle { lang: "de".into(), name: "Deutsch".into(), url: String::new(), ext: "vtt".into(), auto: false },
             ],
-            filename: None,
+            filename: None, live: false,
         }
     }
 

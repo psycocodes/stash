@@ -199,7 +199,7 @@ fn from_content(c: &Value, fallback_id: &str, url: &str) -> Result<Extracted, St
         thumbnail,
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -231,7 +231,7 @@ fn from_livestream(data: &Value, channel: &str, url: &str) -> Result<Extracted, 
         thumbnail,
         formats: vec![hls_format(hls)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

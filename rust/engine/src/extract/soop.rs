@@ -102,7 +102,7 @@ fn from_doc(doc: &Value, id: &str, part: Option<usize>, url: &str) -> Result<Ext
         thumbnail: d["thumb"].as_str().filter(|t| t.starts_with("https://")).map(str::to_string),
         formats: vec![format],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

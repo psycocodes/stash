@@ -316,7 +316,7 @@ fn extract_file(http: &Http, key: &str, url: &str) -> Result<Extracted, ApiErr> 
         thumbnail: None,
         formats: vec![format],
         subtitles: vec![],
-        filename: Some(filename),
+        filename: Some(filename), live: false,
     }))
 }
 

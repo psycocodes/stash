@@ -202,7 +202,7 @@ fn parse_episode_html(html: &str, id: &str) -> Result<Media, String> {
         thumbnail,
         formats: vec![file_format(&ext, &audio_url, &ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -290,7 +290,7 @@ fn extract_episode(http: &Http, id: &str) -> Result<Extracted, String> {
         thumbnail,
         formats: vec![file_format(&ext, &audio_url, &ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

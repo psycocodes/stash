@@ -105,7 +105,7 @@ fn from_answer(d: &serde_json::Value, id: String, title: String, url: &str, thum
         thumbnail,
         formats: vec![f],
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

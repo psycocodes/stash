@@ -171,7 +171,7 @@ fn media(http: &Http, pid: &str, version: &str, title: String, duration: Option<
         thumbnail: thumb,
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

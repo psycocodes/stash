@@ -306,7 +306,7 @@ fn parse_track(v: &Value, default_webpage_url: &str) -> Result<Media, String> {
         thumbnail,
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

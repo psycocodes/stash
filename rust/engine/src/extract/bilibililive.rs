@@ -86,7 +86,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: info["user_cover"].as_str().filter(|t| !t.is_empty()).map(str::to_string),
         formats: vec![format],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: true,
     }))
 }
 
