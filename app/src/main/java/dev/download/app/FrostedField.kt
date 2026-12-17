@@ -131,9 +131,6 @@ internal class FrostedField(context: Context, private val skeleton: Boolean = fa
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), grain)
         drawShader(canvas, vignette)
         drawShader(canvas, edgeShade)
-        paint.color = 0x33ffffff
-        canvas.drawRect(0f, 0f, width.toFloat(), density, paint)
-        paint.color = Color.BLACK
     }
 
     private fun drawShader(canvas: Canvas, shader: Shader?) {

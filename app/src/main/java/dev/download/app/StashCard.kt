@@ -134,11 +134,11 @@ class StashCard(context: Context) : FrameLayout(context) {
             val deckPad = if (deck) deckGap else 0
             val newPictureHeight = if (heightMode == MeasureSpec.EXACTLY) {
                 val targetTotal = MeasureSpec.getSize(heightMeasureSpec) - deckPad
-                val bodyH = if (ready.bodyHeight() > 0) ready.bodyHeight() else Ui.dp(context, 110)
+                val bodyH = if (ready.bodyHeight() > 0) ready.bodyHeight() else Ui.dp(context, 102)
                 (targetTotal - (bodyH - flapOverlap)).coerceAtLeast(minPictureHeight)
             } else {
                 val scaled = scaleCardPictureHeight(cardWidth, baseWidth, basePictureHeight)
-                capCardPictureHeight(scaled, (maxPictureHeight - deckPad).coerceAtLeast(0), minPictureHeight)
+                capCardPictureHeight(scaled, maxPictureHeight.coerceAtLeast(0), minPictureHeight)
             }
             if (newPictureHeight != pictureHeight) {
                 pictureHeight = newPictureHeight
@@ -153,10 +153,17 @@ class StashCard(context: Context) : FrameLayout(context) {
     fun currentPictureHeight(): Int = pictureHeight
     fun cardBottomDeckOffset(): Int = if (deck) deckGap else 0
     fun cardCornerRadiusDp(): Int = if (compactLandscape) 20 else 24
+    fun cardFlapOverlapPx(): Int = flapOverlap
+
+    fun setContentFade(alpha: Float) {
+        val a = alpha.coerceIn(0f, 1f)
+        ready.setContentFade(a)
+        skeleton.setContentFade(a)
+    }
 
     fun nonPictureHeight(): Int {
-        val bodyH = if (ready.bodyHeight() > 0) ready.bodyHeight() else Ui.dp(context, 125)
-        return (bodyH - flapOverlap).coerceAtLeast(Ui.dp(context, 64)) + (if (deck) deckGap else 0)
+        val bodyH = if (ready.bodyHeight() > 0) ready.bodyHeight() else Ui.dp(context, 102)
+        return (bodyH - flapOverlap).coerceAtLeast(Ui.dp(context, 48)) + (if (deck) deckGap else 0)
     }
 
     fun reset() {
@@ -294,10 +301,9 @@ class StashCard(context: Context) : FrameLayout(context) {
         private val title = Ui.text(context, "heading").apply {
             textSize = 19f
             letterSpacing = -0.01f
-            setLines(2)
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setLineHeight(Ui.sp(context, 23.75).toInt())
-            minHeight = Ui.sp(context, 47.5).toInt()
         }
         private val label = Ui.text(context, "mono").apply {
             setTextColor(0xb3ffffff.toInt())
@@ -354,6 +360,11 @@ class StashCard(context: Context) : FrameLayout(context) {
 
         fun bodyHeight(): Int = body.measuredHeight
 
+        fun setContentFade(alpha: Float) {
+            body.alpha = alpha
+            stat.alpha = alpha
+        }
+
         fun setKeyLabel(key: String, file: Boolean) {
             label.text = key.uppercase(Locale.ROOT)
             label.visibility = if (file || key.isBlank()) GONE else VISIBLE
@@ -368,7 +379,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             title.textSize = if (compactLandscape) 15f else 19f
             val lh = if (compactLandscape) 18.75 else 23.75
             title.setLineHeight(Ui.sp(context, lh).toInt())
-            title.minHeight = Ui.sp(context, lh * 2).toInt()
+            title.minHeight = 0
             picture.layoutParams = (picture.layoutParams as LayoutParams).apply { height = pictureHeight }
             body.layoutParams = (body.layoutParams as LayoutParams).apply { topMargin = flapOffset }
             stat.layoutParams = (stat.layoutParams as LayoutParams).apply {
@@ -513,6 +524,11 @@ class StashCard(context: Context) : FrameLayout(context) {
             invalidate()
         }
 
+        fun setContentFade(alpha: Float) {
+            body.alpha = alpha
+            stat.alpha = alpha
+        }
+
         fun applyMetrics() {
             val padH = if (compactLandscape) Ui.dp(context, 14) else inset
             body.setPadding(padH, Ui.dp(context, if (compactLandscape) 10 else 14), padH, padH)
@@ -614,3 +630,17 @@ internal fun scaleCardPictureHeight(cardWidth: Int, baseWidth: Int, baseHeight: 
 
 internal fun capCardPictureHeight(scaledHeight: Int, maxHeight: Int, minHeight: Int): Int =
     scaledHeight.coerceAtMost(maxOf(maxHeight, minHeight))
+
+internal fun cardBodyHeightForLines(
+    titleLines: Int,
+    baseNonTitleBodyHeight: Int,
+    singleLineHeight: Int,
+): Int = baseNonTitleBodyHeight + titleLines.coerceIn(1, 2) * singleLineHeight
+
+internal fun computeCardTotalHeight(
+    pictureHeight: Int,
+    bodyHeight: Int,
+    flapOverlap: Int,
+    deckGap: Int,
+    isDeck: Boolean,
+): Int = pictureHeight + (bodyHeight - flapOverlap).coerceAtLeast(0) + (if (isDeck) deckGap else 0)
