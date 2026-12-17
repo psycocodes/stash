@@ -81,7 +81,7 @@ internal class StashLandscapeStrip(ctx: Context, private val menus: StashMenus) 
     }
 }
 
-/** Landscape Customize T4 (460x262dp): top tabs, 2x2 tiles / 2-col Items / One-Item, bottom-left preview chip. */
+/** Landscape Customize T4 (520x262dp): top tabs, 2x2 tiles / 2-col Items / One-Item, bottom-left preview chip. */
 internal class StashLandscapeT4(
     ctx: Context,
     private val menus: StashMenus,
@@ -171,7 +171,6 @@ internal class StashLandscapeT4(
 
     init {
         isClickable = true
-        setBackgroundColor(ctx.getColor(R.color.bg))
         topBar.addView(backButton, LinearLayout.LayoutParams(ctx.dp(36), ctx.dp(36)))
         topBar.addView(tabsBar, LinearLayout.LayoutParams(0, ctx.dp(36), 1f).apply { marginStart = ctx.dp(12) })
         topBar.addView(oneItemTitle, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(12); marginEnd = ctx.dp(8) })
@@ -189,23 +188,23 @@ internal class StashLandscapeT4(
             tabsBar.addView(tv, LinearLayout.LayoutParams(0, ctx.dp(30), 1f))
         }
 
-        addView(topBar, LayoutParams(ctx.dp(428), ctx.dp(36)).apply {
+        addView(topBar, LayoutParams(ctx.dp(488), ctx.dp(36)).apply {
             leftMargin = ctx.dp(16)
             topMargin = ctx.dp(12)
         })
-        addView(contentArea, LayoutParams(ctx.dp(428), ctx.dp(128)).apply {
+        addView(contentArea, LayoutParams(ctx.dp(488), ctx.dp(128)).apply {
             leftMargin = ctx.dp(16)
             topMargin = ctx.dp(58)
         })
-        addView(previewChip, LayoutParams(ctx.dp(206), ctx.dp(52)).apply {
+        addView(previewChip, LayoutParams(ctx.dp(220), ctx.dp(52)).apply {
             leftMargin = ctx.dp(16)
             topMargin = ctx.dp(194)
         })
-        addView(oneItemReset, LayoutParams(ctx.dp(206), ctx.dp(52)).apply {
+        addView(oneItemReset, LayoutParams(ctx.dp(220), ctx.dp(52)).apply {
             leftMargin = ctx.dp(16)
             topMargin = ctx.dp(194)
         })
-        addView(errorStatus, LayoutParams(ctx.dp(428), -2).apply {
+        addView(errorStatus, LayoutParams(ctx.dp(488), -2).apply {
             leftMargin = ctx.dp(16)
             topMargin = ctx.dp(178)
         })
@@ -359,12 +358,12 @@ internal class StashLandscapeT4(
         } else {
             bigImage.setImageBitmap(fallbackBitmap)
         }
-        row.addView(picFrame, LinearLayout.LayoutParams(context.dp(206), context.dp(124)))
+        row.addView(picFrame, LinearLayout.LayoutParams(context.dp(220), context.dp(124)))
 
         val group = StashLandscapeStrip(context, menus).apply {
             setSettings(settings)
         }
-        row.addView(group, LinearLayout.LayoutParams(context.dp(206), -2).apply { marginStart = context.dp(16) })
+        row.addView(group, LinearLayout.LayoutParams(context.dp(252), -2).apply { marginStart = context.dp(16) })
         contentArea.addView(row, LayoutParams(-1, -1))
     }
 

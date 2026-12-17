@@ -210,6 +210,9 @@ internal data class LoadingButtonState(
     val rightLabel: String,
 )
 
+internal fun shouldShowLoadingFormatRow(hasAttachments: Boolean, slowElapsed: Boolean): Boolean =
+    !hasAttachments && slowElapsed
+
 internal fun loadingButtonState(
     hasAttachments: Boolean,
     linkCount: Int,

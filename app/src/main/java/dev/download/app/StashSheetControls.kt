@@ -214,7 +214,7 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         lastKey = key
         current.animate().cancel()
         outgoing.animate().cancel()
-        if (isLaidOut && hadContent) {
+        if (isLaidOut && hadContent && visibility == VISIBLE) {
             outgoing.text = current.text
             outgoing.visibility = VISIBLE
             outgoing.alpha = 1f
@@ -336,19 +336,31 @@ internal class StashSplitActionBar(
                 requestLayout()
             }
         }
+    private val singleBg = single.background
+    private val leftBg = left.background
+    private val rightBg = right.background
     private val gapPx = ctx.dp(8)
     private val splitEase = DecelerateInterpolator()
     private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private val accentColor = ctx.getColor(R.color.accent)
+    private val bgColor = ctx.getColor(R.color.bg)
+    private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF3A3A3A.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = ctx.dp(1).toFloat()
+    }
+    private val pinchPath = Path()
+    private val capsuleRect = android.graphics.RectF()
     private var splitProgress = 0f
     private var targetSplit = false
     private var splitAnimator: ValueAnimator? = null
-    private var animStartRightAlpha = 1f
-    private var animTargetRightAlpha = 1f
     private var onMergedCallback: (() -> Unit)? = null
 
     val isSplit: Boolean get() = targetSplit
 
     init {
+        setWillNotDraw(false)
         clipChildren = false
         clipToPadding = false
         addView(left, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL))
@@ -364,6 +376,8 @@ internal class StashSplitActionBar(
         left.isEnabled = false
         if (targetSplit && mergeFromSplit) {
             setSplit(false, animate = true)
+        } else {
+            syncVisibility()
         }
     }
 
@@ -373,6 +387,8 @@ internal class StashSplitActionBar(
         left.isEnabled = false
         if (targetSplit) {
             setSplit(false, animate = true)
+        } else {
+            syncVisibility()
         }
     }
 
@@ -391,15 +407,14 @@ internal class StashSplitActionBar(
         single.setLabel(singleLabel, singleSize, singleEnabled, live = singleLive)
         left.text = leftLabel
         left.isEnabled = splitEnabled
-        left.alpha = if (split && splitProgress == 1f) (if (splitEnabled) 1f else 0.35f) else left.alpha
         right.setLabel(rightLabel, null, splitEnabled)
         if (targetSplit != split) {
             setSplit(split, animate, onMerged)
-        } else if (!split && splitProgress == 0f) {
-            onMerged?.invoke()
-        } else if (split && splitProgress == 1f) {
-            left.isEnabled = splitEnabled
-            left.alpha = if (splitEnabled) 1f else 0.35f
+        } else {
+            syncVisibility()
+            if (!split && splitProgress == 0f) {
+                onMerged?.invoke()
+            }
         }
     }
 
@@ -413,11 +428,10 @@ internal class StashSplitActionBar(
             splitProgress = target
             syncVisibility()
             requestLayout()
+            invalidate()
             if (!split) onMergedCallback?.also { onMergedCallback = null }?.invoke()
             return
         }
-        animStartRightAlpha = if (split && splitProgress == 0f) single.alpha else right.alpha
-        animTargetRightAlpha = if (split) right.targetAlpha else single.targetAlpha
         val start = splitProgress
         splitAnimator = ValueAnimator.ofFloat(start, target).apply {
             duration = 360L
@@ -426,6 +440,7 @@ internal class StashSplitActionBar(
                 splitProgress = anim.animatedValue as Float
                 syncVisibility()
                 requestLayout()
+                invalidate()
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
@@ -435,6 +450,7 @@ internal class StashSplitActionBar(
                         splitProgress = target
                         syncVisibility()
                         requestLayout()
+                        invalidate()
                         if (!split) onMergedCallback?.also { onMergedCallback = null }?.invoke()
                     }
                 }
@@ -445,8 +461,12 @@ internal class StashSplitActionBar(
 
     private fun syncVisibility() {
         val t = splitProgress
+        val leftTargetAlpha = if (left.isEnabled) 1f else 0.35f
         when {
             t <= 0f -> {
+                if (single.background !== singleBg) single.background = singleBg
+                if (left.background !== leftBg) left.background = leftBg
+                if (right.background !== rightBg) right.background = rightBg
                 single.visibility = VISIBLE
                 single.alpha = single.targetAlpha
                 left.visibility = INVISIBLE
@@ -455,20 +475,108 @@ internal class StashSplitActionBar(
                 right.alpha = 0f
             }
             t >= 1f -> {
+                if (single.background !== singleBg) single.background = singleBg
+                if (left.background !== leftBg) left.background = leftBg
+                if (right.background !== rightBg) right.background = rightBg
                 single.visibility = INVISIBLE
+                single.alpha = 0f
                 left.visibility = VISIBLE
-                left.alpha = if (left.isEnabled) 1f else 0.35f
+                left.alpha = leftTargetAlpha
                 right.visibility = VISIBLE
                 right.alpha = right.targetAlpha
             }
             else -> {
-                single.visibility = INVISIBLE
+                single.cancelAlphaAnimator()
+                right.cancelAlphaAnimator()
+                if (single.background != null) single.background = null
+                if (left.background != null) left.background = null
+                if (right.background != null) right.background = null
+                val pinch = (t / 0.45f).coerceIn(0f, 1f)
+                val sep = ((t - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                val dress = ((sep - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                single.visibility = VISIBLE
+                single.alpha = (1f - pinch) * single.targetAlpha
                 left.visibility = VISIBLE
-                left.alpha = ((t - 0.15f) / 0.85f).coerceIn(0f, 1f) * (if (left.isEnabled) 1f else 0.35f)
+                left.alpha = dress * leftTargetAlpha
                 right.visibility = VISIBLE
-                right.alpha = animStartRightAlpha + (animTargetRightAlpha - animStartRightAlpha) * t
+                right.alpha = dress * right.targetAlpha
             }
         }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val t = splitProgress
+        if (t <= 0f || t >= 1f || width <= 0 || height <= 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val r = h / 2f
+        val m = w / 2f
+        val pinch = (t / 0.45f).coerceIn(0f, 1f)
+        val sep = ((t - 0.45f) / 0.55f).coerceIn(0f, 1f)
+        val dress = ((sep - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        val leftTargetAlpha = if (left.isEnabled) 1f else 0.35f
+        val activeRightAlpha = right.targetAlpha
+
+        if (sep <= 0f) {
+            val fillAlpha = single.targetAlpha + (activeRightAlpha - single.targetAlpha) * pinch
+            shapePaint.color = accentColor
+            shapePaint.alpha = (fillAlpha * 255f).roundToInt().coerceIn(0, 255)
+            buildJoinedPinchPath(w, h, r, m, pinch)
+            canvas.drawPath(pinchPath, shapePaint)
+            return
+        }
+
+        val halfGap = (gapPx * sep) / 2f
+        val leftRight = (m - halfGap).coerceAtLeast(h)
+        val rightLeft = (m + halfGap).coerceAtMost(w - h)
+
+        // Left half transitions from accent capsule to outlined ghost capsule
+        val accentFrac = ((1f - dress) * activeRightAlpha).coerceIn(0f, 1f)
+        if (dress > 0f) {
+            capsuleRect.set(0f, 0f, leftRight, h)
+            shapePaint.color = bgColor
+            shapePaint.alpha = (dress * leftTargetAlpha * 255f).roundToInt().coerceIn(0, 255)
+            canvas.drawRoundRect(capsuleRect, r, r, shapePaint)
+        }
+        if (accentFrac > 0f) {
+            capsuleRect.set(0f, 0f, leftRight, h)
+            shapePaint.color = accentColor
+            shapePaint.alpha = (accentFrac * 255f).roundToInt().coerceIn(0, 255)
+            canvas.drawRoundRect(capsuleRect, r, r, shapePaint)
+        }
+        if (dress > 0f) {
+            val inset = strokePaint.strokeWidth / 2f
+            capsuleRect.set(inset, inset, leftRight - inset, h - inset)
+            strokePaint.alpha = (dress * leftTargetAlpha * 255f).roundToInt().coerceIn(0, 255)
+            canvas.drawRoundRect(capsuleRect, r - inset, r - inset, strokePaint)
+        }
+
+        // Right half stays accent capsule
+        capsuleRect.set(rightLeft, 0f, w, h)
+        shapePaint.color = accentColor
+        shapePaint.alpha = (activeRightAlpha * 255f).roundToInt().coerceIn(0, 255)
+        canvas.drawRoundRect(capsuleRect, r, r, shapePaint)
+    }
+
+    private fun buildJoinedPinchPath(w: Float, h: Float, r: Float, m: Float, p: Float) {
+        val d = p * r
+        val k = 0.552f * r
+        val c2x = (1f - p) * 0.35f * r
+        val topMidY = d
+        val botMidY = h - d
+        pinchPath.rewind()
+        pinchPath.moveTo(r, 0f)
+        pinchPath.lineTo(m - r, 0f)
+        pinchPath.cubicTo(m - r + k, 0f, m - c2x, d * (1f - 0.448f), m, topMidY)
+        pinchPath.cubicTo(m + c2x, d * (1f - 0.448f), m + r - k, 0f, m + r, 0f)
+        pinchPath.lineTo(w - r, 0f)
+        pinchPath.arcTo(w - 2f * r, 0f, w, h, -90f, 180f, false)
+        pinchPath.lineTo(m + r, h)
+        pinchPath.cubicTo(m + r - k, h, m + c2x, h - d * (1f - 0.448f), m, botMidY)
+        pinchPath.cubicTo(m - c2x, h - d * (1f - 0.448f), m - r + k, h, m - r, h)
+        pinchPath.lineTo(r, h)
+        pinchPath.arcTo(0f, 0f, 2f * r, h, 90f, 180f, false)
+        pinchPath.close()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -482,8 +590,7 @@ internal class StashSplitActionBar(
         val hSpec = MeasureSpec.makeMeasureSpec(context.dp(54), MeasureSpec.EXACTLY)
         single.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), hSpec)
         left.measure(MeasureSpec.makeMeasureSpec(halfW, MeasureSpec.EXACTLY), hSpec)
-        val rightW = (width - ((halfW + gapPx) * splitProgress).roundToInt()).coerceAtLeast(halfW)
-        right.measure(MeasureSpec.makeMeasureSpec(rightW, MeasureSpec.EXACTLY), hSpec)
+        right.measure(MeasureSpec.makeMeasureSpec(halfW, MeasureSpec.EXACTLY), hSpec)
         setMeasuredDimension(width, single.measuredHeight)
     }
 
@@ -491,10 +598,11 @@ internal class StashSplitActionBar(
         val w = r - l
         val h = b - t
         val halfW = ((w - gapPx) / 2).coerceAtLeast(1)
+        val sep = ((splitProgress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+        val shift = ((gapPx / 2f) * (1f - sep)).roundToInt()
         single.layout(0, 0, w, h)
-        left.layout(0, 0, halfW, h)
-        val rightLeft = ((halfW + gapPx) * splitProgress).roundToInt().coerceIn(0, w - halfW)
-        right.layout(rightLeft, 0, w, h)
+        left.layout(shift, 0, shift + halfW, h)
+        right.layout(w - halfW - shift, 0, w - shift, h)
     }
 
     override fun onDetachedFromWindow() {
@@ -644,10 +752,11 @@ internal class StashMorphProxyView(ctx: Context) : View(ctx) {
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ctx.getColor(R.color.surface) }
     private val picBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF26262A.toInt() }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val frostPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ctx.getColor(R.color.text)
         typeface = Ui.font(ctx, 500)
-        textSize = Ui.sp(ctx, 13.5f)
+        textSize = Ui.sp(ctx, 14f)
     }
     private val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ctx.getColor(R.color.muted)
@@ -658,8 +767,11 @@ internal class StashMorphProxyView(ctx: Context) : View(ctx) {
     private val picClip = Path()
     private val cardRect = android.graphics.RectF()
     private val picRect = android.graphics.RectF()
+    private val flapRect = android.graphics.RectF()
     private val srcRect = android.graphics.Rect()
     private val dstRect = android.graphics.RectF()
+    private var frostedSource: Bitmap? = null
+    private var frostedBitmap: Bitmap? = null
 
     var startCard = android.graphics.RectF()
     var endCard = android.graphics.RectF()
@@ -669,7 +781,23 @@ internal class StashMorphProxyView(ctx: Context) : View(ctx) {
     var endCardRadius = 0f
     var startPicRadius = 0f
     var endPicRadius = 0f
+    var startFlapOverlap = 0f
+    var landscape = false
+        set(value) {
+            if (field != value) {
+                field = value
+                titlePaint.textSize = Ui.sp(context, if (value) 13f else 14f)
+                metaPaint.textSize = Ui.sp(context, if (value) 11.5f else 12f)
+            }
+        }
     var bitmap: Bitmap? = null
+        set(value) {
+            if (field !== value) {
+                field = value
+                frostedBitmap = value?.let(::makeFrosted)
+                frostedSource = value
+            }
+        }
     var title: String = ""
     var meta: String = ""
     var progress: Float = 0f
@@ -678,10 +806,52 @@ internal class StashMorphProxyView(ctx: Context) : View(ctx) {
             invalidate()
         }
 
+    private fun makeFrosted(source: Bitmap): Bitmap {
+        val longSide = max(source.width, source.height).toFloat().coerceAtLeast(1f)
+        val w = (source.width * 40 / longSide).roundToInt().coerceIn(1, source.width)
+        val h = (source.height * 40 / longSide).roundToInt().coerceIn(1, source.height)
+        val scaled = Bitmap.createScaledBitmap(source, w, h, true)
+        val from = IntArray(w * h)
+        val to = IntArray(w * h)
+        scaled.getPixels(from, 0, w, 0, 0, w, h)
+        if (scaled !== source) scaled.recycle()
+        val dim = 0.62f
+        for (y in 0 until h) for (x in 0 until w) {
+            var r = 0
+            var g = 0
+            var b = 0
+            for (dy in -2..2) for (dx in -2..2) {
+                val p = from[(y + dy).coerceIn(0, h - 1) * w + (x + dx).coerceIn(0, w - 1)]
+                r += android.graphics.Color.red(p)
+                g += android.graphics.Color.green(p)
+                b += android.graphics.Color.blue(p)
+            }
+            to[y * w + x] = android.graphics.Color.rgb(
+                (r / 25f * dim).roundToInt().coerceIn(0, 255),
+                (g / 25f * dim).roundToInt().coerceIn(0, 255),
+                (b / 25f * dim).roundToInt().coerceIn(0, 255),
+            )
+        }
+        return Bitmap.createBitmap(to, w, h, Bitmap.Config.ARGB_8888)
+    }
+
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     private fun lerpRect(out: android.graphics.RectF, a: android.graphics.RectF, b: android.graphics.RectF, t: Float) {
         out.set(lerp(a.left, b.left, t), lerp(a.top, b.top, t), lerp(a.right, b.right, t), lerp(a.bottom, b.bottom, t))
+    }
+
+    private fun drawCenterCrop(canvas: Canvas, bmp: Bitmap, alphaInt: Int, paint: Paint) {
+        if (alphaInt <= 0) return
+        val scale = max(picRect.width() / bmp.width, picRect.height() / bmp.height)
+        val dw = bmp.width * scale
+        val dh = bmp.height * scale
+        val dx = picRect.centerX() - dw / 2f
+        val dy = picRect.centerY() - dh / 2f
+        srcRect.set(0, 0, bmp.width, bmp.height)
+        dstRect.set(dx, dy, dx + dw, dy + dh)
+        paint.alpha = alphaInt
+        canvas.drawBitmap(bmp, srcRect, dstRect, paint)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -692,6 +862,7 @@ internal class StashMorphProxyView(ctx: Context) : View(ctx) {
         val cardR = lerp(startCardRadius, endCardRadius, t)
         val picR = lerp(startPicRadius, endPicRadius, t)
 
+        cardPaint.alpha = 255
         canvas.drawRoundRect(cardRect, cardR, cardR, cardPaint)
         val savedCard = canvas.save()
         cardClip.rewind()
@@ -704,33 +875,43 @@ internal class StashMorphProxyView(ctx: Context) : View(ctx) {
         canvas.clipPath(picClip)
         val bmp = bitmap
         if (bmp != null) {
-            // Darken slightly at t=0, brighten to full unblurred thumbnail as t -> 1
-            val scale = kotlin.math.max(picRect.width() / bmp.width, picRect.height() / bmp.height)
-            val dw = bmp.width * scale
-            val dh = bmp.height * scale
-            val dx = picRect.centerX() - dw / 2f
-            val dy = picRect.centerY() - dh / 2f
-            srcRect.set(0, 0, bmp.width, bmp.height)
-            dstRect.set(dx, dy, dx + dw, dy + dh)
-            bitmapPaint.alpha = (255 * lerp(0.55f, 1f, t)).roundToInt()
-            canvas.drawBitmap(bmp, srcRect, dstRect, bitmapPaint)
+            val cropReveal = (t / 0.65f).coerceIn(0f, 1f)
+            val frosted = if (frostedSource === bmp) frostedBitmap else null
+            if (frosted != null && cropReveal < 1f) {
+                drawCenterCrop(canvas, frosted, ((1f - cropReveal) * 255f).roundToInt(), frostPaint)
+            }
+            if (cropReveal > 0f || frosted == null) {
+                val sharpAlpha = if (frosted != null) (cropReveal * 255f).roundToInt() else (lerp(0.58f, 1f, t) * 255f).roundToInt()
+                drawCenterCrop(canvas, bmp, sharpAlpha, bitmapPaint)
+            }
         } else {
             canvas.drawRect(picRect, picBgPaint)
         }
         canvas.restoreToCount(savedPic)
 
-        val textFrac = ((t - 0.55f) / 0.45f).coerceIn(0f, 1f)
+        val flapFade = (1f - t / 0.45f).coerceIn(0f, 1f)
+        if (flapFade > 0f && startFlapOverlap > 0f) {
+            val flapTop = (picRect.bottom - startFlapOverlap * flapFade).coerceAtLeast(cardRect.top)
+            if (cardRect.bottom > flapTop) {
+                flapRect.set(cardRect.left, flapTop, cardRect.right, cardRect.bottom)
+                cardPaint.alpha = (flapFade * 255f).roundToInt()
+                canvas.drawRect(flapRect, cardPaint)
+            }
+        }
+
+        val textFrac = ((t - 0.62f) / 0.38f).coerceIn(0f, 1f)
         if (textFrac > 0f && cardRect.right > picRect.right + context.dp(24)) {
-            val textLeft = picRect.right + context.dp(10)
-            val availW = (cardRect.right - context.dp(10) - textLeft).coerceAtLeast(0f)
+            val textGap = context.dp(if (landscape) 10 else 12)
+            val textLeft = picRect.right + textGap
+            val availW = (cardRect.right - context.dp(12) - textLeft).coerceAtLeast(0f)
             if (availW > 0f) {
                 titlePaint.alpha = (textFrac * 255).roundToInt()
                 metaPaint.alpha = (textFrac * 255).roundToInt()
                 val tText = TextUtils.ellipsize(title, titlePaint, availW, TextUtils.TruncateAt.END).toString()
                 val mText = TextUtils.ellipsize(meta, metaPaint, availW, TextUtils.TruncateAt.END).toString()
                 val cy = cardRect.centerY()
-                val titleBase = cy - context.dp(3)
-                val metaBase = cy + context.dp(14)
+                val titleBase = cy - context.dp(if (landscape) 2 else 3)
+                val metaBase = cy + context.dp(if (landscape) 13 else 15)
                 canvas.drawText(tText, textLeft, titleBase, titlePaint)
                 if (mText.isNotEmpty()) canvas.drawText(mText, textLeft, metaBase, metaPaint)
             }

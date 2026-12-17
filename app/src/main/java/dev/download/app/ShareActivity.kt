@@ -39,6 +39,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -147,6 +148,8 @@ class ShareActivity : Activity() {
     private var flyAnimator: ValueAnimator? = null
     private var flyPill: StashFlyPillView? = null
     private var pendingExpandOnLayout: View.OnLayoutChangeListener? = null
+    private var pendingExpandPreDraw: ViewTreeObserver.OnPreDrawListener? = null
+    private val morphEase = DecelerateInterpolator()
     private var expandProgress = 0f
     private var dismissOffset = 0f
     private var stripOffset = 0f
@@ -269,7 +272,7 @@ class ShareActivity : Activity() {
             onLeft = { requestAction(Action.NOTIFY) },
             onRight = { requestAction(Action.ANYWAY) },
         ).apply {
-            maxWidthDp = if (landscape) 206 else 328
+            maxWidthDp = if (landscape) 252 else 328
         }
         if (landscape) {
             strip = null
@@ -283,11 +286,13 @@ class ShareActivity : Activity() {
             pane.addView(grab, LinearLayout.LayoutParams(-1, dp(24)))
             val cols = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(222)
                 clipChildren = false
                 clipToPadding = false
                 setPadding(dp(16), 0, dp(16), dp(16))
             }
-            cols.addView(card, LinearLayout.LayoutParams(dp(206), dp(222)))
+            cols.addView(card, LinearLayout.LayoutParams(dp(220), -2).apply { gravity = Gravity.CENTER_VERTICAL })
             val rightCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 clipChildren = false
@@ -296,7 +301,7 @@ class ShareActivity : Activity() {
                 addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
                 addView(View(context), LinearLayout.LayoutParams(-1, dp(52)))
             }
-            cols.addView(rightCol, LinearLayout.LayoutParams(dp(206), dp(222)).apply { marginStart = dp(16) })
+            cols.addView(rightCol, LinearLayout.LayoutParams(dp(252), dp(222)).apply { marginStart = dp(16) })
             pane.addView(cols, LinearLayout.LayoutParams(-1, -2))
             actionSlot = FrameLayout(this).apply {
                 minimumHeight = dp(52)
@@ -363,13 +368,16 @@ class ShareActivity : Activity() {
             addView(sheet, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
             addView(morphProxy, FrameLayout.LayoutParams(-1, -1))
             if (landscape) {
-                addView(actionSlot, FrameLayout.LayoutParams(dp(234), -2, Gravity.BOTTOM or Gravity.END))
+                addView(actionSlot, FrameLayout.LayoutParams(dp(280), -2, Gravity.BOTTOM or Gravity.END))
             } else {
                 addView(actionSlot, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
             }
             addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
                 if (bottom - top != oldBottom - oldTop) applyVisualState()
             }
+        }
+        card.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) updateCardMaxHeight()
         }
         footerRow.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) updateCardMaxHeight()
@@ -402,13 +410,20 @@ class ShareActivity : Activity() {
     private fun applyInsets(left: Int, top: Int, right: Int, bottom: Int) {
         topInset = top
         bottomInset = bottom
-        host.setPadding(left, top, right, 0)
         if (isLandscape) {
+            val sym = max(left, right)
+            val screenW = resources.displayMetrics.widthPixels
+            if (screenW - 2 * sym >= dp(520)) {
+                host.setPadding(sym, top, sym, 0)
+            } else {
+                host.setPadding(left, top, right, 0)
+            }
             actionSlot.setPadding(dp(12), 0, dp(16), dp(16) + bottom)
             sheet.setPadding(0, 0, 0, bottom)
             (sheetShell.layoutParams as? FrameLayout.LayoutParams)?.height = dp(262) + bottom
             landscapeT4?.setPadding(0, 0, 0, bottom)
         } else {
+            host.setPadding(left, top, right, 0)
             actionSlot.setPadding(dp(12), 0, dp(12), dp(16) + bottom)
             detail?.setPadding(0, 0, 0, bottom)
         }
@@ -430,7 +445,7 @@ class ShareActivity : Activity() {
     private fun updateCardMaxHeight() {
         if (!::host.isInitialized || !::card.isInitialized) return
         if (isLandscape) {
-            card.maxPictureHeight = dp(222)
+            card.maxPictureHeight = (dp(222) - card.nonPictureHeight()).coerceAtLeast(dp(60))
             return
         }
         val hostH = if (host.height > 0) host.height else resources.displayMetrics.heightPixels
@@ -571,12 +586,22 @@ class ShareActivity : Activity() {
                         hosts.firstOrNull().orEmpty(),
                     )
                 }
-                if (stripFrame.visibility != View.VISIBLE || formatRow.visibility != View.VISIBLE) {
-                    stripFrame.visibility = View.VISIBLE
-                    formatRow.visibility = View.VISIBLE
+                if (shouldShowLoadingFormatRow(flow.request.hasAttachments, late)) {
+                    if (stripFrame.visibility != View.VISIBLE || formatRow.visibility != View.VISIBLE) {
+                        val beforeHeight = sheet.height
+                        stripFrame.visibility = View.VISIBLE
+                        formatRow.visibility = View.VISIBLE
+                        strip?.visibility = View.GONE
+                        landscapeStrip?.visibility = View.GONE
+                        formatRow.setPreset(flow.loadingFormat)
+                        updateCardMaxHeight()
+                        animateStripReveal(formatRow, beforeHeight, animate = !pendingReadyEntry)
+                    }
+                } else if (stripFrame.visibility == View.VISIBLE || formatRow.visibility == View.VISIBLE) {
+                    stripFrame.visibility = View.GONE
+                    formatRow.visibility = View.GONE
                     strip?.visibility = View.GONE
                     landscapeStrip?.visibility = View.GONE
-                    formatRow.setPreset(flow.loadingFormat)
                     updateCardMaxHeight()
                 }
             } else {
@@ -727,18 +752,10 @@ class ShareActivity : Activity() {
                     val item = data.items.getOrNull(idx) ?: return@let
                     expanded.titleView.text = item.title
                     expanded.count.text = "${idx + 1} of ${data.items.size}"
-                    val row = data.rows[idx]
-                    val sectionLabel = when (row.mediaKind) {
-                        ShareMediaKind.PHOTO -> "Just this photo"
-                        ShareMediaKind.GIF -> "Just this GIF"
-                        ShareMediaKind.AUDIO -> "Just this audio"
-                        else -> "Just this video"
-                    }
                     oneItem?.bind(
                         thumbnailUrl = item.thumbnail,
                         fallbackBitmap = drawnThumbnail,
                         duration = item.duration,
-                        sectionTitle = sectionLabel,
                         settings = oneItemSettings(data, idx),
                         customized = isItemCustomized(idx, settings, flow.itemOverrides),
                     )
@@ -748,6 +765,18 @@ class ShareActivity : Activity() {
                     expanded.count.text = ""
                     customize?.preview(title(data), miniMeta(data), drawnThumbnail)
                     val sections = mutableListOf<StashSection>()
+                    if (hasItems) {
+                        val itemsLabel = if (selected.size == totalCount) "All $totalCount" else "${selected.size} of $totalCount"
+                        sections += StashSection(
+                            "Select",
+                            listOf(
+                                StashSetting("Items", itemsLabel, open = {
+                                    flow.chooserReturnPage = Page.CUSTOMIZE
+                                    showDetail(Page.CHOOSER, animate = false)
+                                }),
+                            ),
+                        )
+                    }
                     if (mixed) {
                         if (download.isNotEmpty()) sections += StashSection("Videos", download)
                         sections += StashSection("Photos", listOf(StashSetting("Format", "Original")))
@@ -757,13 +786,6 @@ class ShareActivity : Activity() {
                     val savingList = savingSettings(data).toMutableList()
                     val toggles = mutableListOf<StashToggle>()
                     playlistFolderToggle?.let { toggles += it }
-                    if (hasItems) {
-                        val itemsLabel = if (selected.size == totalCount) "All $totalCount" else "${selected.size} of $totalCount"
-                        savingList += StashSetting("Items", itemsLabel, open = {
-                            flow.chooserReturnPage = Page.CUSTOMIZE
-                            showDetail(Page.CHOOSER, animate = false)
-                        })
-                    }
                     embed?.let { toggles += it }
                     rememberToggle?.let { toggles += it }
                     sections += StashSection("Saving", savingList, toggles)
@@ -870,50 +892,54 @@ class ShareActivity : Activity() {
             stripFrame.visibility = View.VISIBLE
             activeStrip.visibility = View.VISIBLE
             updateCardMaxHeight()
-            if (!isLandscape && animateReady && !reduceMotion && beforeHeight > 0) {
-                activeStrip.alpha = 0f
-                sheetShell.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        sheetShell.viewTreeObserver.removeOnPreDrawListener(this)
-                        val delta = (sheet.height - beforeHeight).toFloat()
-                        if (delta > 0f && !dismissing && expandProgress == 0f) {
-                            stripAnimator?.cancel()
-                            stripOffset = delta
-                            applyVisualState()
-                            stripAnimator = ValueAnimator.ofFloat(delta, 0f).apply {
-                                duration = 280
-                                interpolator = stashEase
-                                addUpdateListener {
-                                    stripOffset = it.animatedValue as Float
-                                    applyVisualState()
-                                }
-                                addListener(object : AnimatorListenerAdapter() {
-                                    override fun onAnimationEnd(animation: Animator) {
-                                        stripOffset = 0f
-                                        applyVisualState()
-                                    }
-                                })
-                                start()
-                            }
-                            activeStrip.animate().cancel()
-                            activeStrip.animate().alpha(1f).setStartDelay(80).setDuration(200).setInterpolator(stashEase).start()
-                        } else {
-                            activeStrip.alpha = 1f
-                        }
-                        return true
-                    }
-                })
-            } else if (animateReady) {
-                activeStrip.alpha = 0f
-                activeStrip.animate().cancel()
-                activeStrip.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
-            } else {
-                activeStrip.alpha = 1f
-            }
+            animateStripReveal(activeStrip, beforeHeight, animate = animateReady)
         } else {
             activeStrip?.visibility = View.GONE
             stripFrame.visibility = View.GONE
             updateCardMaxHeight()
+        }
+    }
+
+    private fun animateStripReveal(targetView: View, beforeHeight: Int, animate: Boolean) {
+        if (!isLandscape && animate && !reduceMotion && beforeHeight > 0) {
+            targetView.alpha = 0f
+            sheetShell.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    sheetShell.viewTreeObserver.removeOnPreDrawListener(this)
+                    val delta = (sheet.height - beforeHeight).toFloat()
+                    if (delta > 0f && !dismissing && expandProgress == 0f) {
+                        stripAnimator?.cancel()
+                        stripOffset = delta
+                        applyVisualState()
+                        stripAnimator = ValueAnimator.ofFloat(delta, 0f).apply {
+                            duration = 280
+                            interpolator = stashEase
+                            addUpdateListener {
+                                stripOffset = it.animatedValue as Float
+                                applyVisualState()
+                            }
+                            addListener(object : AnimatorListenerAdapter() {
+                                override fun onAnimationEnd(animation: Animator) {
+                                    stripOffset = 0f
+                                    applyVisualState()
+                                }
+                            })
+                            start()
+                        }
+                        targetView.animate().cancel()
+                        targetView.animate().alpha(1f).setStartDelay(80).setDuration(200).setInterpolator(stashEase).start()
+                    } else {
+                        targetView.alpha = 1f
+                    }
+                    return true
+                }
+            })
+        } else if (animate) {
+            targetView.alpha = 0f
+            targetView.animate().cancel()
+            targetView.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
+        } else {
+            targetView.alpha = 1f
         }
     }
 
@@ -1397,12 +1423,62 @@ class ShareActivity : Activity() {
             if (::sheetShell.isInitialized) sheetShell.removeOnLayoutChangeListener(listener)
             pendingExpandOnLayout = null
         }
+        pendingExpandPreDraw?.let { listener ->
+            if (::sheetShell.isInitialized) sheetShell.viewTreeObserver.removeOnPreDrawListener(listener)
+            pendingExpandPreDraw = null
+        }
     }
 
     private fun ensureCustomizePrepared() {
         if (detail != null || landscapeT4 != null || !canExpandToCustomize()) return
         prepareDetail(Page.CUSTOMIZE)
         render()
+    }
+
+    private fun isMorphReady(): Boolean {
+        if (isLandscape) {
+            val t4 = landscapeT4 ?: return false
+            return t4.previewChip.width > 0 && t4.chipCover.width > 0
+        }
+        val d = detail ?: return false
+        val c = customize ?: return false
+        return d.header.height > 0 && d.bottomBar.height > 0 && c.previewCard.width > 0 && c.cover.width > 0
+    }
+
+    private fun startExpandAfterLayout(full: View) {
+        val run = {
+            if (!isLandscape) {
+                detail?.let { expanded ->
+                    val targetBottomPad = (sheetShell.height.toFloat() - expandedHeight()).roundToInt().coerceAtLeast(0)
+                    if (expanded.body.paddingBottom != targetBottomPad) {
+                        expanded.body.setPadding(0, 0, 0, targetBottomPad)
+                    }
+                }
+            }
+            animateExpandTo(1f, 390L) {
+                morphActive = false
+                applyVisualState()
+            }
+        }
+        if (sheetShell.height > 0 && (!morphActive || isMorphReady())) {
+            run()
+        } else {
+            val preDraw = object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (sheetShell.height == 0 || (morphActive && !isMorphReady())) {
+                        full.requestLayout()
+                        return true
+                    }
+                    sheetShell.viewTreeObserver.removeOnPreDrawListener(this)
+                    if (pendingExpandPreDraw === this) pendingExpandPreDraw = null
+                    run()
+                    return true
+                }
+            }
+            pendingExpandPreDraw = preDraw
+            sheetShell.viewTreeObserver.addOnPreDrawListener(preDraw)
+            full.requestLayout()
+        }
     }
 
     private fun showDetail(page: Page, animate: Boolean = true) {
@@ -1440,25 +1516,9 @@ class ShareActivity : Activity() {
             sheet.alpha = 0f
             full.alpha = 0f
             full.animate().alpha(1f).setDuration(200).setInterpolator(LinearInterpolator()).start()
-        } else if (sheetShell.height > 0) {
-            animateExpandTo(1f, 300L) {
-                morphActive = false
-                applyVisualState()
-            }
         } else {
-            val listener = object : View.OnLayoutChangeListener {
-                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
-                    if (sheetShell.height == 0) return
-                    sheetShell.removeOnLayoutChangeListener(this)
-                    if (pendingExpandOnLayout === this) pendingExpandOnLayout = null
-                    animateExpandTo(1f, 300L) {
-                        morphActive = false
-                        applyVisualState()
-                    }
-                }
-            }
-            pendingExpandOnLayout = listener
-            sheetShell.addOnLayoutChangeListener(listener)
+            applyVisualState()
+            startExpandAfterLayout(full)
         }
     }
 
@@ -1483,6 +1543,7 @@ class ShareActivity : Activity() {
             expandProgress = 0f
             grab.alpha = 1f
             card.alpha = 1f
+            card.setContentFade(1f)
             stripFrame.alpha = 1f
             footerRow.alpha = 1f
             sheet.translationY = 0f
@@ -1495,7 +1556,7 @@ class ShareActivity : Activity() {
                 .withEndAction { removeDetailIfSettled() }.start()
         } else {
             morphActive = wasCustomize
-            animateExpandTo(0f, 300L) {
+            animateExpandTo(0f, if (wasCustomize) 390L else 300L) {
                 morphActive = false
                 removeDetailIfSettled()
                 applyVisualState()
@@ -1590,7 +1651,7 @@ class ShareActivity : Activity() {
         val start = expandProgress
         expandAnimator = ValueAnimator.ofFloat(start, target).apply {
             duration = durationMs
-            interpolator = stashEase
+            interpolator = if (morphActive) morphEase else stashEase
             addUpdateListener { anim ->
                 expandProgress = anim.animatedValue as Float
                 applyVisualState()
@@ -1640,10 +1701,9 @@ class ShareActivity : Activity() {
         val full = sheetShell.height.toFloat()
         if (full <= 0f) return 0f
         if (isLandscape) return compactHeight().coerceAtLeast(full)
-        val compact = compactHeight()
+        val compact = compactHeight().roundToInt()
         val fullDetail = detail ?: return full
-        val maxPortraitH = (full * 0.88f).coerceAtLeast(compact)
-        val w = sheetShell.width.takeIf { it > 0 } ?: return maxPortraitH
+        val w = sheetShell.width.takeIf { it > 0 } ?: return maxOf(compact, (full * 0.94f).roundToInt()).toFloat()
         val headerH = fullDetail.header.height.takeIf { it > 0 } ?: dp(60)
         val bottomH = fullDetail.bottomBar.height.takeIf { it > 0 } ?: max(dp(96), actionSlotHeight() + dp(12))
         val contentH = when (flow.page) {
@@ -1665,18 +1725,29 @@ class ShareActivity : Activity() {
             } ?: 0
             Page.CHOOSER -> {
                 val itemCount = snapshot?.items?.size ?: 0
-                if (itemCount > 6) maxPortraitH.roundToInt() else dp(120 + itemCount * 66)
+                if (itemCount > 6) 0 else dp(120 + itemCount * 66) - headerH - bottomH - fullDetail.paddingBottom
             }
             else -> 0
         }
-        if (contentH <= 0) return maxPortraitH
-        return (headerH + contentH + bottomH).toFloat().coerceIn(compact, maxPortraitH)
+        return computePortraitExpandedHeight(
+            sheetMaxHeight = full.roundToInt(),
+            compactHeight = compact,
+            headerHeight = headerH,
+            contentHeight = contentH,
+            bottomBarHeight = bottomH,
+            bottomPadding = fullDetail.paddingBottom,
+        ).toFloat()
     }
 
     private fun visibleSheetHeight(): Float {
         val compact = compactHeight()
         val expanded = expandedHeight()
-        return if (expanded > 0f) compact + (expanded - compact) * expandProgress else compact
+        val frac = if (morphActive && dragMode == DragMode.IDLE) {
+            ((expandProgress - 0.14f) / 0.68f).coerceIn(0f, 1f)
+        } else {
+            expandProgress
+        }
+        return if (expanded > 0f) compact + (expanded - compact) * frac else compact
     }
 
     private fun currentSheetTop(): Float {
@@ -1701,7 +1772,7 @@ class ShareActivity : Activity() {
         cardRect.offset(0f, -(sheet.translationY + card.translationY))
         val deckOff = card.cardBottomDeckOffset().toFloat()
         cardRect.bottom = (cardRect.bottom - deckOff).coerceAtLeast(cardRect.top)
-        val picBottom = cardRect.top + if (isLandscape) cardRect.height() * 0.56f else card.currentPictureHeight().toFloat()
+        val picBottom = (cardRect.top + card.currentPictureHeight().toFloat()).coerceAtMost(cardRect.bottom)
         val startPic = RectF(cardRect.left, cardRect.top, cardRect.right, picBottom)
         val targetView: Pair<View, View>? = if (isLandscape) {
             landscapeT4?.let { it.previewChip to it.chipCover }
@@ -1719,10 +1790,12 @@ class ShareActivity : Activity() {
             endContainerRect.offset(0f, dy)
             endThumbRect.offset(0f, dy)
         }
+        morphProxy.landscape = isLandscape
         morphProxy.startCard = cardRect
         morphProxy.startPic = startPic
         morphProxy.startCardRadius = dp(card.cardCornerRadiusDp()).toFloat()
         morphProxy.startPicRadius = dp(card.cardCornerRadiusDp()).toFloat()
+        morphProxy.startFlapOverlap = card.cardFlapOverlapPx().toFloat()
         morphProxy.endCard = endContainerRect
         morphProxy.endPic = endThumbRect
         morphProxy.endCardRadius = dp(if (isLandscape) 26 else 16).toFloat()
@@ -1744,41 +1817,80 @@ class ShareActivity : Activity() {
         sheetShell.invalidateOutline()
         host.invalidate()
         val canMorph = morphActive && syncMorphGeometry()
-        val showProxy = canMorph && p > 0.005f && p < 0.995f
+        val morphT = ((p - 0.14f) / 0.68f).coerceIn(0f, 1f)
+        val showProxy = canMorph && p > 0.14f && p < 0.82f
         if (showProxy) {
             morphProxy.visibility = View.VISIBLE
-            morphProxy.progress = p
+            morphProxy.progress = morphT
         } else {
             morphProxy.visibility = View.GONE
         }
         if (syncAlpha) {
             sheet.alpha = 1f
-            grab.alpha = (1f - p / 0.2f).coerceIn(0f, 1f)
-            val compactAlpha = (1f - p / 0.35f).coerceIn(0f, 1f)
-            card.alpha = if (showProxy) 0f else if (canMorph) (1f - p / 0.2f).coerceIn(0f, 1f) else compactAlpha
-            if (stripFrame.visibility == View.VISIBLE) stripFrame.alpha = compactAlpha
-            footerRow.alpha = compactAlpha
-            sheet.translationY = if (isLandscape) 0f else -(p / 0.35f).coerceIn(0f, 1f) * dp(16)
+            val rowsAlpha = if (canMorph) (1f - p / 0.18f).coerceIn(0f, 1f) else (1f - p / 0.35f).coerceIn(0f, 1f)
+            grab.alpha = if (canMorph) rowsAlpha else (1f - p / 0.2f).coerceIn(0f, 1f)
+            if (canMorph) {
+                card.setContentFade(rowsAlpha)
+                card.alpha = if (p <= 0.14f) 1f else 0f
+            } else {
+                card.setContentFade(1f)
+                card.alpha = rowsAlpha
+            }
+            if (stripFrame.visibility == View.VISIBLE) stripFrame.alpha = rowsAlpha
+            footerRow.alpha = rowsAlpha
+            sheet.translationY = if (isLandscape || canMorph) 0f else -(p / 0.35f).coerceIn(0f, 1f) * dp(16)
         }
         detail?.let { expanded ->
-            val detailFraction = if (canMorph) ((p - 0.15f) / 0.55f).coerceIn(0f, 1f)
-                else ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
-            val rise = if (reduceMotion || !syncAlpha || canMorph) 0f else (1f - detailFraction) * dp(16)
-            if (syncAlpha) expanded.alpha = detailFraction
+            if (canMorph) {
+                val contentAlpha = ((p - 0.80f) / 0.20f).coerceIn(0f, 1f)
+                if (syncAlpha) {
+                    expanded.alpha = if (p > 0.005f) 1f else 0f
+                    expanded.header.alpha = contentAlpha
+                    expanded.bottomBar.alpha = contentAlpha
+                    customize?.groups?.alpha = contentAlpha
+                }
+                expanded.header.translationY = 0f
+                expanded.body.translationY = 0f
+                customize?.previewCard?.alpha = if (p >= 0.82f) 1f else 0f
+            } else {
+                val detailFraction = ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                val rise = if (reduceMotion || !syncAlpha) 0f else (1f - detailFraction) * dp(16)
+                if (syncAlpha) {
+                    expanded.alpha = detailFraction
+                    expanded.header.alpha = 1f
+                    expanded.bottomBar.alpha = 1f
+                    customize?.groups?.alpha = 1f
+                }
+                expanded.header.translationY = rise
+                expanded.body.translationY = rise
+                customize?.previewCard?.alpha = 1f
+            }
             expanded.translationY = top
-            expanded.header.translationY = rise
-            expanded.body.translationY = rise
             expanded.bottomBar.translationY = -top
             val targetBottomPad = (sheetShell.height.toFloat() - expandedHeight()).roundToInt().coerceAtLeast(0)
             if (expanded.body.paddingBottom != targetBottomPad) {
                 expanded.body.setPadding(0, 0, 0, targetBottomPad)
             }
-            customize?.previewCard?.alpha = if (showProxy) 0f else 1f
         }
         landscapeT4?.let { t4 ->
-            val t4Fraction = if (canMorph) ((p - 0.15f) / 0.55f).coerceIn(0f, 1f) else p
-            if (syncAlpha) t4.alpha = t4Fraction
-            t4.previewChip.alpha = if (showProxy) 0f else 1f
+            if (canMorph) {
+                val contentAlpha = ((p - 0.80f) / 0.20f).coerceIn(0f, 1f)
+                if (syncAlpha) {
+                    t4.alpha = if (p > 0.005f) 1f else 0f
+                    t4.topBar.alpha = contentAlpha
+                    t4.contentArea.alpha = contentAlpha
+                    t4.errorStatus.alpha = contentAlpha
+                }
+                t4.previewChip.alpha = if (p >= 0.82f) 1f else 0f
+            } else {
+                if (syncAlpha) {
+                    t4.alpha = p
+                    t4.topBar.alpha = 1f
+                    t4.contentArea.alpha = 1f
+                    t4.errorStatus.alpha = 1f
+                }
+                t4.previewChip.alpha = 1f
+            }
         }
     }
 
@@ -2350,7 +2462,7 @@ class ShareActivity : Activity() {
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val available = MeasureSpec.getSize(widthMeasureSpec)
-            val capped = min(available, dp(460))
+            val capped = min(available, dp(if (isLandscape) 520 else 460))
             super.onMeasure(MeasureSpec.makeMeasureSpec(capped, MeasureSpec.EXACTLY), heightMeasureSpec)
         }
 
@@ -2591,4 +2703,20 @@ class ShareActivity : Activity() {
         const val PICK_FOLDER = 1
         const val NOTIFICATIONS = 2
     }
+}
+
+internal fun computePortraitExpandedHeight(
+    sheetMaxHeight: Int,
+    compactHeight: Int,
+    headerHeight: Int,
+    contentHeight: Int,
+    bottomBarHeight: Int,
+    bottomPadding: Int,
+    maxRatio: Float = 0.94f,
+): Int {
+    if (sheetMaxHeight <= 0) return 0
+    val maxPortraitH = maxOf(compactHeight, (sheetMaxHeight * maxRatio).roundToInt())
+    if (contentHeight <= 0) return maxPortraitH
+    val needed = headerHeight + contentHeight + bottomBarHeight + bottomPadding
+    return needed.coerceIn(compactHeight, maxPortraitH)
 }
