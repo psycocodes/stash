@@ -326,6 +326,20 @@ fn entry(id: &str, title: Option<String>, duration: Option<u64>) -> PlaylistEntr
     }
 }
 
+/// Length from the first thumbnail badge whose text parses ("13:54"); "LIVE" or "SHORTS" badges give None.
+fn badge_duration(v: &Value) -> Option<u64> {
+    match v {
+        Value::Object(m) => m
+            .get("thumbnailBadgeViewModel")
+            .and_then(|b| b["text"].as_str())
+            .and_then(parse_duration)
+            .map(|s| s as u64)
+            .or_else(|| m.values().find_map(badge_duration)),
+        Value::Array(a) => a.iter().find_map(badge_duration),
+        _ => None,
+    }
+}
+
 /// Collect playlist entries and continuation tokens from any browse response shape.
 fn walk(v: &Value, items: &mut Vec<PlaylistEntry>, tokens: &mut Vec<String>) {
     match v {
@@ -334,7 +348,8 @@ fn walk(v: &Value, items: &mut Vec<PlaylistEntry>, tokens: &mut Vec<String>) {
                 if l["contentType"].as_str() == Some("LOCKUP_CONTENT_TYPE_VIDEO") {
                     if let Some(id) = l["contentId"].as_str() {
                         let title = l.pointer("/metadata/lockupMetadataViewModel/title/content").and_then(Value::as_str);
-                        items.push(entry(id, title.map(str::to_string), None));
+                        let duration = badge_duration(&l["contentImage"]);
+                        items.push(entry(id, title.map(str::to_string), duration));
                     }
                 }
             }
@@ -446,6 +461,33 @@ mod tests {
         // No lengthSeconds: falls back to the lengthText "1:02".
         assert_eq!((items[1].title.as_deref(), items[1].duration), (Some("Second"), Some(62)));
         assert_eq!(first_thumbnail(&items).as_deref(), Some("https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg"));
+    }
+
+    #[test]
+    fn lockup_duration_comes_from_thumbnail_badge() {
+        // Trimmed from a live browse response: the length is a bottom-overlay badge text.
+        let page = json!({"contents": [
+            {"lockupViewModel": {
+                "contentId": "17WoOqgXsRM", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                "metadata": {"lockupMetadataViewModel": {"title": {"content": "With length"}}},
+                "contentImage": {"thumbnailViewModel": {"overlays": [
+                    {"thumbnailBottomOverlayViewModel": {"badges": [{"thumbnailBadgeViewModel": {"text": "LIVE"}}]}},
+                    {"thumbnailBottomOverlayViewModel": {"badges": [{"thumbnailBadgeViewModel": {"text": "13:54"}}]}},
+                ]}}
+            }},
+            {"lockupViewModel": {
+                "contentId": "bbbbbbbbbbb", "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+                "metadata": {"lockupMetadataViewModel": {"title": {"content": "Live only"}}},
+                "contentImage": {"thumbnailViewModel": {"overlays": [
+                    {"thumbnailBottomOverlayViewModel": {"badges": [{"thumbnailBadgeViewModel": {"text": "LIVE"}}]}},
+                ]}}
+            }},
+        ]});
+        let (mut items, mut tokens) = (Vec::new(), Vec::new());
+        walk(&page, &mut items, &mut tokens);
+        assert_eq!(items.len(), 2);
+        assert_eq!((items[0].title.as_deref(), items[0].duration), (Some("With length"), Some(834)));
+        assert_eq!((items[1].title.as_deref(), items[1].duration), (Some("Live only"), None));
     }
 
     #[test]
