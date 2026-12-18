@@ -9,7 +9,7 @@
 
 use super::file_format;
 use crate::http::Http;
-use crate::model::{Extracted, Media, Options, Playlist, PlaylistEntry};
+use crate::model::{first_thumbnail, Extracted, Media, Options, Playlist, PlaylistEntry};
 use aws_lc_rs::hmac;
 use regex::Regex;
 use serde_json::Value;
@@ -173,6 +173,7 @@ fn song_media(r: &Value, signed_url: &str, page: &str) -> Result<Media, String> 
         formats: vec![file_format(&ext, signed_url, &ext)],
         subtitles: vec![],
         filename: None,
+        live: false,
     })
 }
 
@@ -188,10 +189,17 @@ fn collection(r: &Value, default_artist: &str, fallback_title: &str) -> Result<P
                 .or_else(|| s(&t["uploader"]["url_slug"]))
                 .or_else(|| parent_uploader.clone())
                 .unwrap_or_else(|| default_artist.to_string());
-            Some(PlaylistEntry { url: format!("https://audiomack.com/{uploader}/song/{slug}"), title: s(&t["title"]) })
+            Some(PlaylistEntry {
+                url: format!("https://audiomack.com/{uploader}/song/{slug}"),
+                title: s(&t["title"]),
+                thumbnail: s(&t["image"]).or_else(|| s(&t["image_base"])),
+                duration: t["duration"].as_u64().or_else(|| t["duration"].as_str().and_then(|d| d.parse().ok())),
+                kind: Some("audio".into()),
+            })
         })
-        .collect();
-    Ok(Playlist { id, title: s(&r["title"]).unwrap_or_else(|| fallback_title.into()), extractor: NAME.into(), entries })
+        .collect::<Vec<_>>();
+    let thumbnail = s(&r["image"]).or_else(|| s(&r["image_base"])).or_else(|| first_thumbnail(&entries));
+    Ok(Playlist { id, title: s(&r["title"]).unwrap_or_else(|| fallback_title.into()), extractor: NAME.into(), entries, thumbnail })
 }
 
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {

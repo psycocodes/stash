@@ -216,6 +216,7 @@ fn media_from(post: &Value, video: &Value, play: &Value, id: &str, url: &str) ->
         formats,
         subtitles,
         filename: None,
+        live: false,
     }))
 }
 
