@@ -422,6 +422,8 @@ impl Engine {
                     if download::is_segmented(f) {
                         j.progress = t.map(|t| done as f32 / t.max(1) as f32);
                         if t.is_none() {
+                            // A playlist with no total is a live edge, even if the extractor did not say so.
+                            j.live = true;
                             j.bytes = done; // a live recording counts bytes
                         }
                     } else {
