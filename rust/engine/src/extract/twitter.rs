@@ -7,7 +7,7 @@
 //! posts need login, which v1 does not offer.
 
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol};
+use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, first_thumbnail};
 use regex::Regex;
 use serde_json::Value;
 use std::sync::{LazyLock, Mutex};
@@ -47,6 +47,59 @@ pub fn syndication_token(id: &str) -> String {
         fp -= d as f64;
     }
     s.replace('0', "")
+}
+
+/// Post title: the user and the tweet text without t.co links, or the user and id when empty.
+fn post_title(user: &str, id: &str, text: &str) -> String {
+    let title: String = text.split_whitespace().filter(|w| !w.starts_with("https://t.co/")).collect::<Vec<_>>().join(" ");
+    if title.is_empty() { format!("{user} {id}") } else { format!("{user} - {}", title.chars().take(80).collect::<String>()) }
+}
+
+/// One entry per carousel item: photos link to `/photo/{i}`, videos and GIFs to `/video/{i}`.
+fn carousel_entries(user: &str, id: &str, details: &[&Value]) -> Vec<PlaylistEntry> {
+    details
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let photo = d["type"].as_str() == Some("photo");
+            PlaylistEntry {
+                url: format!("https://x.com/{user}/status/{id}/{}/{}", if photo { "photo" } else { "video" }, i + 1),
+                title: None,
+                thumbnail: d["media_url_https"].as_str().map(str::to_string),
+                duration: d.pointer("/video_info/duration_millis").and_then(Value::as_u64).map(|ms| ms / 1000),
+                kind: Some(if photo { "photo" } else { "video" }.into()),
+            }
+        })
+        .collect()
+}
+
+/// The MP4 renditions of a video or animated GIF item. An animated GIF is served as a silent MP4,
+/// so it is marked for the platform finaliser to convert.
+fn variant_formats(d: &Value) -> Vec<Format> {
+    let gif = d["type"] == "animated_gif";
+    let mut formats = Vec::new();
+    for v in d.pointer("/video_info/variants").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(u), Some(ct)) = (v["url"].as_str(), v["content_type"].as_str()) else { continue };
+        let hls = ct.contains("mpegURL") || u.contains(".m3u8");
+        let height = DIMENSIONS.captures(u).and_then(|c| c[2].parse().ok());
+        formats.push(Format {
+            id: if hls { "hls".into() } else { format!("mp4-{}", v["bitrate"].as_u64().unwrap_or(0)) },
+            url: u.to_string(),
+            protocol: if hls { Protocol::Hls } else { Protocol::Https },
+            ext: "mp4".into(),
+            vcodec: Some("avc1".into()),
+            acodec: if gif { None } else { Some("mp4a".into()) },
+            height,
+            fps: None,
+            bitrate: v["bitrate"].as_u64(),
+            filesize: None,
+            language: None,
+            preferred: true,
+            animated_gif: gif,
+            headers: vec![],
+        });
+    }
+    formats
 }
 
 /// X's public web-app bearer token, the same one x.com's own scripts send before sign-in.
@@ -146,37 +199,15 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         return Err("This X post has no downloadable media".into());
     }
     if index.is_none() && details.len() > 1 {
-        let entries = (1..=details.len())
-            .map(|i| PlaylistEntry { url: format!("https://x.com/{user}/status/{id}/video/{i}"), title: None })
-            .collect();
-        return Ok(Extracted::Playlist(Playlist { id: id.clone(), title: format!("{user} - {id}"), extractor: NAME.into(), entries }));
+        let entries = carousel_entries(&user, &id, &details);
+        let thumbnail = first_thumbnail(&entries);
+        return Ok(Extracted::Playlist(Playlist { id: id.clone(), title: post_title(&user, &id, &text), extractor: NAME.into(), entries, thumbnail }));
     }
     let n = index.unwrap_or(1);
     let d = details.get(n - 1).ok_or_else(|| format!("This X post has no media item {n}"))?;
     let mut formats = Vec::new();
     match d["type"].as_str() {
-        Some("video") | Some("animated_gif") => {
-            for v in d.pointer("/video_info/variants").and_then(Value::as_array).into_iter().flatten() {
-                let (Some(u), Some(ct)) = (v["url"].as_str(), v["content_type"].as_str()) else { continue };
-                let hls = ct.contains("mpegURL") || u.contains(".m3u8");
-                let height = DIMENSIONS.captures(u).and_then(|c| c[2].parse().ok());
-                formats.push(Format {
-                    id: if hls { "hls".into() } else { format!("mp4-{}", v["bitrate"].as_u64().unwrap_or(0)) },
-                    url: u.to_string(),
-                    protocol: if hls { Protocol::Hls } else { Protocol::Https },
-                    ext: "mp4".into(),
-                    vcodec: Some("avc1".into()),
-                    acodec: if d["type"] == "animated_gif" { None } else { Some("mp4a".into()) },
-                    height,
-                    fps: None,
-                    bitrate: v["bitrate"].as_u64(),
-                    filesize: None,
-                    language: None,
-                    preferred: true,
-                    headers: vec![],
-                });
-            }
-        }
+        Some("video") | Some("animated_gif") => formats = variant_formats(d),
         _ => {
             let u = d["media_url_https"].as_str().ok_or("X photo has no URL")?;
             let ext = u.rsplit('.').next().unwrap_or("jpg").to_string();
@@ -193,15 +224,14 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
                 filesize: None,
                 language: None,
                 preferred: true,
+                animated_gif: false,
                 headers: vec![],
             });
         }
     }
-    let title: String = text.split_whitespace().filter(|w| !w.starts_with("https://t.co/")).collect::<Vec<_>>().join(" ");
-    let title = if title.is_empty() { format!("{user} {id}") } else { format!("{user} - {}", title.chars().take(80).collect::<String>()) };
     Ok(Extracted::Media(Media {
         id: if n > 1 { format!("{id}_{n}") } else { id.clone() },
-        title,
+        title: post_title(&user, &id, &text),
         uploader: Some(user),
         duration: d.pointer("/video_info/duration_millis").and_then(Value::as_u64).map(|ms| ms / 1000),
         extractor: NAME.into(),
@@ -209,7 +239,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: d["media_url_https"].as_str().map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -223,6 +253,41 @@ mod tests {
         assert_eq!(status_id("https://twitter.com/a/status/12/video/2"), Some(("12".into(), Some(2))));
         // Prefix matches the browser's Number.toString(36); the server accepted this token live.
         assert!(syndication_token("1790637656616943991").starts_with("4c9gcitu1v"));
+    }
+
+    #[test]
+    fn mixed_carousel_labels_photos_and_videos() {
+        let photo = serde_json::json!({"type": "photo", "media_url_https": "https://pbs.example/p.jpg"});
+        let video = serde_json::json!({"type": "video", "media_url_https": "https://pbs.example/v.jpg",
+            "video_info": {"duration_millis": 12345}});
+        let details = [&photo, &video];
+        let entries = carousel_entries("ADNanime", "99", &details);
+        assert_eq!(entries[0].url, "https://x.com/ADNanime/status/99/photo/1");
+        assert_eq!(entries[0].kind.as_deref(), Some("photo"));
+        assert_eq!(entries[0].thumbnail.as_deref(), Some("https://pbs.example/p.jpg"));
+        assert_eq!(entries[0].duration, None);
+        assert_eq!(entries[1].url, "https://x.com/ADNanime/status/99/video/2");
+        assert_eq!(entries[1].kind.as_deref(), Some("video"));
+        assert_eq!(entries[1].duration, Some(12));
+        assert_eq!(first_thumbnail(&entries).as_deref(), Some("https://pbs.example/p.jpg"));
+    }
+
+    #[test]
+    fn animated_gif_is_marked_and_keeps_the_mp4_download() {
+        let gif = serde_json::json!({"type": "animated_gif", "video_info": {"variants": [
+            {"url": "https://video.twimg.com/tweet_video/x.mp4", "content_type": "video/mp4", "bitrate": 0}]}});
+        let f = variant_formats(&gif);
+        assert_eq!((f.len(), f[0].ext.as_str(), f[0].acodec.is_none(), f[0].animated_gif), (1, "mp4", true, true));
+        let video = serde_json::json!({"type": "video", "video_info": {"variants": [
+            {"url": "https://video.twimg.com/ext_tw_video/1/pu/vid/320x320/a.mp4", "content_type": "video/mp4", "bitrate": 832000}]}});
+        let f = variant_formats(&video);
+        assert_eq!((f[0].id.as_str(), f[0].acodec.as_deref(), f[0].animated_gif), ("mp4-832000", Some("mp4a"), false));
+    }
+
+    #[test]
+    fn title_uses_user_and_text_without_tco_links() {
+        assert_eq!(post_title("u", "1", "hi https://t.co/x there"), "u - hi there");
+        assert_eq!(post_title("u", "1", "https://t.co/x"), "u 1");
     }
 
     #[test]

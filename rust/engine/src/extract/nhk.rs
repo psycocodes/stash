@@ -247,7 +247,7 @@ fn parse_episode(ep: &Value, is_video: bool, fallback_id: &str, lang: &str, url:
         thumbnail,
         formats: vec![format],
         subtitles,
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -290,7 +290,7 @@ fn extract_live(http: &Http, lang: &str, url: &str) -> Result<Media, String> {
         thumbnail: Some(if premium { LIVE_PREMIUM_THUMB } else { LIVE_THUMB }.into()),
         formats: vec![hls_format(master)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: true,
     })
 }
 

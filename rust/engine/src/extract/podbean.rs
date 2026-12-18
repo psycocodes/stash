@@ -55,7 +55,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: OG_IMAGE.captures(&page.body).map(|c| unescape_html(&c[1])),
         formats: vec![format],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

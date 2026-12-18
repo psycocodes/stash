@@ -79,7 +79,7 @@ fn recording(r: &Value, channel: &str, id: &str, page: &str) -> Result<Media, St
         thumbnail: s(&a["artwork_url"]),
         formats: vec![file_format(&ext, &url, &ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -112,7 +112,7 @@ fn event(r: &Value, stream: &str, content_type: &str, channel: &str, id: &str, p
         thumbnail: s(&a["artwork_url"]),
         formats: vec![file_format(ext, stream, ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }
 }
 

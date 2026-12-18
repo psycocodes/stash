@@ -7,8 +7,9 @@
 //! `room_init?id=510` (short id 510 is room 80397, `live_status` 1), `get_info` (title, `user_cover`)
 //! and `getRoomPlayInfo` (`ts` and `fmp4` `http_hls` streams, each in avc and hevc; URL is
 //! host + base_url + extra). The `getList` listing answered code -352 (risk control) and is not used.
-//! UNVERIFIED: the playlist itself. The bilivideo CDN accepted TLS and then sent no bytes from the
-//! test network, so no segment has been downloaded or recorded.
+//! Verified 2026-12-16 from India with no VPN (a live room, logged out): the `ts` playlist and a
+//! recording stopped with Ctrl-C (h264 1280x720 + aac, 16 s, ffmpeg decode clean). The bilivideo
+//! CDN sent no bytes on 2026-12-15, so segment delivery from this network is not always reliable.
 
 use super::hls_format;
 use crate::http::Http;
@@ -86,7 +87,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: info["user_cover"].as_str().filter(|t| !t.is_empty()).map(str::to_string),
         formats: vec![format],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: true,
     }))
 }
 

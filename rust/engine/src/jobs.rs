@@ -68,6 +68,9 @@ pub struct Output {
     /// Absent for non-media files and jobs downloaded by older versions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_media: Option<ExpectedMedia>,
+    /// Format the platform finaliser must convert the parts to, when `ext` is not a container it can copy to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convert: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +90,10 @@ pub struct Job {
     /// 0.0–1.0 when known.
     pub progress: Option<f32>,
     pub bytes: u64,
+    /// A live stream or radio being recorded: it has no total and ends when the stream does or is stopped.
+    /// Serialized as `live_radio`: the app reads that key, and saved jobs.log entries use it.
+    #[serde(default, rename = "live_radio", skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
     pub error: Option<String>,
     /// Requested caption languages that could not be saved alongside the media.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -187,8 +194,17 @@ impl Store {
         dir.join("jobs.log")
     }
 
-    pub fn load(dir: &Path) -> Result<Store, String> {
-        let mut st = match std::fs::read(Self::file(dir)) {
+    /// The store as another process last wrote it, for read-only views while that process owns the
+    /// folder: running jobs stay running, and nothing is written (no compaction, which would race the
+    /// owner's own writes). A log line being appended at this moment reads as cut short and is skipped.
+    pub fn read(dir: &Path) -> Result<Store, String> {
+        let mut st = Self::snapshot(dir)?;
+        st.replay(dir)?;
+        Ok(st)
+    }
+
+    fn snapshot(dir: &Path) -> Result<Store, String> {
+        Ok(match std::fs::read(Self::file(dir)) {
             Ok(b) => {
                 let mut st: Store = serde_json::from_slice(&b).map_err(|e| format!("job store is corrupt: {e}"))?;
                 st.snapshot_bytes = b.len() as u64;
@@ -196,7 +212,11 @@ impl Store {
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Store { next_id: 1, ..Store::default() },
             Err(e) => return Err(format!("cannot read job store: {e}")),
-        };
+        })
+    }
+
+    pub fn load(dir: &Path) -> Result<Store, String> {
+        let mut st = Self::snapshot(dir)?;
         let replayed = st.replay(dir)?;
         for j in &mut st.jobs {
             if j.state == State::Running {
@@ -374,6 +394,7 @@ impl Store {
             updated: t,
             progress: None,
             bytes: 0,
+            live: false,
             error: None,
             missing_subtitles: vec![],
             attempts: 0,
@@ -619,6 +640,7 @@ mod tests {
                     folder: None,
                     parts: ["video", "audio"].iter().map(|r| Part { role: Role::Media, path: format!("/data/user/0/dev.download.app/files/engine/work/{i}/{r}.mp4"), ext: "mp4".into(), lang: None }).collect(),
                     expected_media: None,
+                    convert: None,
                 });
             }
             let median = |mut v: Vec<f64>| {

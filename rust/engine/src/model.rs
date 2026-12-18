@@ -71,6 +71,9 @@ pub struct Format {
     pub language: Option<String>,
     /// False for secondary audio tracks or dynamic-range-compressed variants.
     pub preferred: bool,
+    /// X's animated GIF: a silent MP4 that the platform finaliser converts to a real GIF.
+    #[serde(default)]
+    pub animated_gif: bool,
     pub headers: Vec<(String, String)>,
 }
 
@@ -106,12 +109,24 @@ pub struct Media {
     pub subtitles: Vec<Subtitle>,
     /// Name to use for single files that are not media (a direct PDF link, for example).
     pub filename: Option<String>,
+    /// A broadcast still on air: recorded until it ends or is stopped, and stopping keeps what was recorded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlaylistEntry {
     pub url: String,
     pub title: Option<String>,
+    /// Absent in JSON written before this field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
+    /// Length in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<u64>,
+    /// Media kind: "video", "photo" or "audio". Absent when the source does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -120,6 +135,13 @@ pub struct Playlist {
     pub title: String,
     pub extractor: String,
     pub entries: Vec<PlaylistEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
+}
+
+/// Playlist thumbnail fallback when the source has none: the first entry that has one.
+pub fn first_thumbnail(entries: &[PlaylistEntry]) -> Option<String> {
+    entries.iter().find_map(|e| e.thumbnail.clone())
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,4 +149,29 @@ pub struct Playlist {
 pub enum Extracted {
     Media(Media),
     Playlist(Playlist),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn playlist_entry_kind_is_omitted_when_unknown() {
+        let bare = PlaylistEntry { url: "u".into(), title: None, thumbnail: None, duration: None, kind: None };
+        let json = serde_json::to_value(&bare).unwrap();
+        assert!(json.get("kind").is_none());
+        let back: PlaylistEntry = serde_json::from_value(json).unwrap();
+        assert_eq!(back, bare);
+        let photo = PlaylistEntry { kind: Some("photo".into()), ..bare };
+        assert_eq!(serde_json::to_value(&photo).unwrap()["kind"], "photo");
+    }
+
+    #[test]
+    fn playlist_json_without_thumbnails_still_loads() {
+        let old = r#"{"type":"playlist","id":"p","title":"t","extractor":"x","entries":[{"url":"u","title":"t"}]}"#;
+        let Extracted::Playlist(p) = serde_json::from_str(old).unwrap() else { panic!("not a playlist") };
+        assert_eq!((p.thumbnail, p.entries[0].thumbnail.clone(), p.entries[0].duration), (None, None, None));
+        // Absent fields stay absent when written back.
+        assert_eq!(serde_json::to_string(&p.entries[0]).unwrap(), r#"{"url":"u","title":"t"}"#);
+    }
 }

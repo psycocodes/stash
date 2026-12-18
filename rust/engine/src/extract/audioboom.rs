@@ -202,7 +202,7 @@ fn parse_episode_html(html: &str, id: &str) -> Result<Media, String> {
         thumbnail,
         formats: vec![file_format(&ext, &audio_url, &ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -290,7 +290,7 @@ fn extract_episode(http: &Http, id: &str) -> Result<Extracted, String> {
         thumbnail,
         formats: vec![file_format(&ext, &audio_url, &ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -340,14 +340,14 @@ fn parse_channel_rss(xml: &str, id: &str) -> Result<Playlist, String> {
             .or(link);
 
         let Some(url) = post_url else { continue };
-        entries.push(PlaylistEntry { url, title: ep_title });
+        entries.push(PlaylistEntry { kind: None, url, title: ep_title, thumbnail: None, duration: None });
     }
 
     if entries.is_empty() {
         return Err("This Audioboom channel has no public episodes".into());
     }
 
-    Ok(Playlist { id: id.to_string(), title, extractor: NAME.into(), entries })
+    Ok(Playlist { id: id.to_string(), title, extractor: NAME.into(), entries, thumbnail: None })
 }
 
 fn extract_channel(http: &Http, id: &str) -> Result<Extracted, String> {

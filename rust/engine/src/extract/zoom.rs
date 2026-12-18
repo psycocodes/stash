@@ -164,7 +164,7 @@ fn parse_recording_info(video_id: &str, base_url: &str, webpage_url: &str, data:
         thumbnail: None,
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -209,7 +209,7 @@ fn parse_clip(clip_id: &str, url: &str, data: &Value, cookies: &str) -> Result<M
             .map(str::to_string),
         formats: vec![fmt],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

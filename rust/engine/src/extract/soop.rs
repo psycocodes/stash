@@ -77,7 +77,8 @@ fn from_doc(doc: &Value, id: &str, part: Option<usize>, url: &str) -> Result<Ext
             id: id.into(),
             title,
             extractor: NAME.into(),
-            entries: (1..=files.len()).map(|n| PlaylistEntry { url: format!("{base}?part={n}"), title: Some(format!("part {n}")) }).collect(),
+            entries: (1..=files.len()).map(|n| PlaylistEntry { kind: None, url: format!("{base}?part={n}"), title: Some(format!("part {n}")), thumbnail: None, duration: None }).collect(),
+            thumbnail: None,
         }));
     }
     let n = part.unwrap_or(1);
@@ -101,7 +102,7 @@ fn from_doc(doc: &Value, id: &str, part: Option<usize>, url: &str) -> Result<Ext
         thumbnail: d["thumb"].as_str().filter(|t| t.starts_with("https://")).map(str::to_string),
         formats: vec![format],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

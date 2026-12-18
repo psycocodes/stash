@@ -75,7 +75,7 @@ fn base(id: &str, page: &str, v: &Value, (ext, url, title): (&str, &str, String)
         thumbnail: s(thumb),
         formats: vec![file_format(ext, url, ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }
 }
 

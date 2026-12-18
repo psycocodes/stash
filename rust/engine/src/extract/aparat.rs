@@ -92,7 +92,7 @@ fn from_doc(doc: &Value, id: &str, url: &str) -> Result<Extracted, String> {
         thumbnail: s("big_poster").map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

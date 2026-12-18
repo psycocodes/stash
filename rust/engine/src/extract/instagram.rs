@@ -73,7 +73,21 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
             id: code.clone(),
             title: user.as_deref().map_or_else(|| format!("Instagram post {code}"), |u| format!("Post by {u}")),
             extractor: NAME.into(),
-            entries: (1..=items.len()).map(|n| PlaylistEntry { url: format!("https://www.instagram.com/p/{code}/?img_index={n}"), title: None }).collect(),
+            entries: items
+                .iter()
+                .enumerate()
+                .map(|(i, item)| {
+                    let is_video = item["video_versions"].as_array().is_some_and(|a| !a.is_empty());
+                    PlaylistEntry {
+                        url: format!("https://www.instagram.com/p/{code}/?img_index={}", i + 1),
+                        title: None,
+                        thumbnail: item.pointer("/image_versions2/candidates/0/url").and_then(Value::as_str).map(str::to_string),
+                        duration: item["video_duration"].as_f64().map(|d| d.round() as u64),
+                        kind: Some(if is_video { "video" } else { "photo" }.into()),
+                    }
+                })
+                .collect(),
+            thumbnail: None,
         }));
     }
     let item = match index {
@@ -99,7 +113,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: item.pointer("/image_versions2/candidates/0/url").and_then(Value::as_str).map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

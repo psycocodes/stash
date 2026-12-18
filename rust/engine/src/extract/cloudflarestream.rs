@@ -116,7 +116,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: Some(format!("{base}thumbnails/thumbnail.jpg")),
         formats: vec![hls_format(&manifest)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

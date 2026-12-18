@@ -171,7 +171,7 @@ fn media(http: &Http, pid: &str, version: &str, title: String, duration: Option<
         thumbnail: thumb,
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -213,9 +213,9 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
                     let id = url.split(['?', '#']).next().unwrap_or(url).trim_end_matches('/').rsplit('/').next().unwrap_or("bbc").to_string();
                     let entries = clips
                         .into_iter()
-                        .map(|c| PlaylistEntry { url: format!("https://www.bbc.co.uk/programmes/{}", c.pid), title: Some(c.title) })
+                        .map(|c| PlaylistEntry { kind: None, url: format!("https://www.bbc.co.uk/programmes/{}", c.pid), title: Some(c.title), thumbnail: None, duration: None })
                         .collect();
-                    Ok(Extracted::Playlist(Playlist { id: id.clone(), title: id, extractor: NAME.into(), entries }))
+                    Ok(Extracted::Playlist(Playlist { id: id.clone(), title: id, extractor: NAME.into(), entries, thumbnail: None }))
                 }
             }
         }

@@ -64,7 +64,7 @@ fn parse_episode(id: &str, player: &Value, rss: &Value) -> Result<Media, String>
         thumbnail: str_of(&content["cover_image"]),
         formats: vec![file_format("audio", &audio, "mp3")],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

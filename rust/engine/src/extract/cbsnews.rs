@@ -460,7 +460,7 @@ fn build_media(
         thumbnail,
         formats: vec![format],
         subtitles,
-        filename: None,
+        filename: None, live: is_live,
     }))
 }
 

@@ -115,7 +115,7 @@ fn media(id: &str, d: &Value, duration: Option<u64>, src: &str, page_url: &str, 
         thumbnail: thumb.and_then(Value::as_str).map(str::to_string),
         formats: vec![hls_format(src)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

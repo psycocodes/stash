@@ -83,7 +83,7 @@ fn from_data(data: &Value, preplay: &Value, id: &str, url: &str) -> Result<Extra
         thumbnail: data["videoPosterImage"]["src"].as_str().filter(|u| u.starts_with("https://")).map(str::to_string),
         formats: vec![hls_format(play)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

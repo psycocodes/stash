@@ -10,6 +10,7 @@ pub mod archiveorg;
 pub mod ard;
 pub mod art19;
 pub mod audioboom;
+pub mod audiomack;
 pub mod audius;
 pub mod arte;
 pub mod bandcamp;
@@ -109,6 +110,7 @@ pub mod vidyard;
 pub mod vimeo;
 pub mod vocaroo;
 pub mod wikimedia;
+pub mod weverse;
 pub mod wsj;
 pub mod wistia;
 pub mod youtube;
@@ -145,6 +147,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(genius),
     site!(mixlr),
     site!(audius),
+    site!(audiomack),
     site!(jamendo),
     site!(imgur),
     site!(giphy),
@@ -243,6 +246,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(infoq),
     site!(zoom),
     site!(pbs),
+    site!(weverse),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -260,6 +264,11 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         None if mastodon::status_ref(url).is_some() => mastodon::NAME,
         None => generic::NAME,
     })
+}
+
+/// Whether the broadcast is on air now. Extractors set it where they know; radio needs ICY headers for a direct link.
+pub fn is_live(m: &crate::model::Media) -> bool {
+    m.live
 }
 
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
@@ -303,6 +312,7 @@ pub(crate) fn hls_format(url: &str) -> Format {
         filesize: None,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     }
 }
@@ -325,6 +335,7 @@ pub(crate) fn file_format(id: &str, url: &str, ext: &str) -> Format {
         filesize: None,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     }
 }
@@ -341,14 +352,14 @@ pub(crate) fn encode_path(s: &str) -> String {
 
 /// Per-site support status shown in the app. Keep in step with docs/COMPATIBILITY.md.
 pub const SITES: &[(&str, &str)] = &[
-    ("YouTube / YouTube Music", "Videos, Shorts, playlists, audio-only, existing captions, live streams (recorded from the live edge until they end or Ctrl-C). No sign-in; 'made for kids' and age-restricted videos fail, and YouTube sometimes asks for sign-in on live streams."),
+    ("YouTube / YouTube Music", "Videos, Shorts, playlists, audio-only, existing captions, live streams (recorded from the live edge until they end or Ctrl-C; verified 2026-12-16). No sign-in; 'made for kids' and age-restricted videos fail, and YouTube sometimes asks for sign-in on live streams."),
     ("X / Twitter", "Public posts with video, GIF or photos via the public embed endpoint. No sign-in."),
     ("Vimeo", "Mostly blocked: Vimeo now streams logged-out plays with DRM (FairPlay/Widevine/PlayReady); those fail with a plain DRM error. Only DRM-free videos download."),
     ("Dailymotion", "Videos via the player metadata API (HLS)."),
     ("Instagram", "Public posts and reels (video, photos, carousels) without sign-in; Instagram rate-limits logged-out viewers, which shows as a login redirect."),
     ("Facebook", "Public videos and reels (HD/SD and DASH) without sign-in. Login-walled videos fail."),
     ("Reddit", "Video posts (v.redd.it HLS) through the embed page; works where Reddit's JSON API is blocked."),
-    ("TikTok", "Videos via the page's rehydration data. Unverified: tiktok.com was unreachable from the test network on 2026-12-15."),
+    ("TikTok", "Videos via the page's rehydration data. Verified 2026-12-16 through a VPN exit outside India (tiktok.com is network-blocked in India): one video downloaded, ffmpeg decode clean. Short links, photo posts and videos TikTok blocks per network are not supported."),
     ("Twitch", "Clips, past broadcasts (VODs) and live channels (recorded until the stream ends or Ctrl-C; Twitch's inserted ads are skipped). Subscriber-only VODs fail."),
     ("Kick", "Clips, past broadcasts and live channels (recorded until the stream ends or Ctrl-C). Subscriber-only videos fail."),
     ("Picarto", "Live channels (picarto.tv/<channel>, recorded until the stream ends or Ctrl-C) and VODs (picarto.tv/<channel>/videos/<id>, /<channel>/profile/videos/<id>, /videopopout/<id>): HLS. Offline, 18+ (adult) and private/password-protected channels and VODs fail. Checked on 2026-12-15: a live 1080p60 channel recorded for 40 s, and a VOD's segments downloaded (25 s sample); the private-channel answer is unverified."),
@@ -358,7 +369,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Pinterest", "Video, story and image pins; embedded videos are handed to their own site."),
     ("TED", "Talks (HLS and progressive H.264); YouTube-hosted talks go through YouTube."),
     ("Bilibili", "Videos (BV/av ids) up to 1080p without sign-in, multi-part videos as playlists. Paid and member-only videos fail."),
-    ("Bilibili Live", "Live rooms (live.bilibili.com/<room>, /h5/<room>, /blanc/<room>): the H.264 HLS stream, recorded until the stream ends or Ctrl-C. Unverified: the CDN playlist was unreachable from the test network on 2026-12-15, so no segment has been downloaded. Locked, password-protected and replay rooms fail."),
+    ("Bilibili Live", "Live rooms (live.bilibili.com/<room>, /h5/<room>, /blanc/<room>): the H.264 HLS stream, recorded until the stream ends or Ctrl-C. Verified 2026-12-16 from India: a live room recorded 16 s, ffmpeg decode clean. Locked, password-protected and replay rooms fail."),
     ("Niconico", "Guest-viewable videos (encrypted HLS, decrypted with the stream's own key). Japan-only, member and paid videos fail."),
     ("Odysee / LBRY", "Videos and audio (original upload). Channels and livestreams are not supported."),
     ("Bluesky", "Public posts with video (own, next to a quote, or in the quoted post) via the public API: original upload, HLS fallback, captions."),
@@ -368,6 +379,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Freesound", "Sounds (freesound.org/people/<user>/sounds/<id>/): the public full-length MP3 preview (128 kbps HQ preferred, 64 kbps LQ fallback; the original WAV/FLAC upload needs a Freesound login and is not downloaded). Verified 2026-12-16: a 130 s sound downloaded as its HQ MP3 preview (180 kbps VBR, decoded)."),
     ("Genius", "Video pages (genius.com/videos/<slug>) and articles with a Brightcove video (genius.com/a/<slug>): Brightcove HLS up to 1080p. Lyrics pages and third-party embeds (YouTube/Spotify) are not supported. Verified 2026-12-16: a 388 s video downloaded at 1080p H.264 + AAC; article pages are tested offline only."),
     ("Audius", "Tracks, playlists and albums (audius.co/<artist>/<track>, /playlist/<slug>, /album/<slug>) and artist pages (their tracks as a playlist): the public MP3 stream. Stream-gated tracks fail with that reason. Verified live on 2026-12-15 for public tracks, playlists and artist pages; the gated-track error is unverified."),
+    ("Audiomack", "Songs (audiomack.com/<artist>/song/<slug>, /song/<artist>/<slug>, /embed/song/...), albums (/album/...) and playlists (/playlist/...): the public HQ M4A/MP3 stream via the v1 API. Private and Audiomack+-only tracks fail. Verified 2026-12-16: one 125 s track downloaded as 256 kbps AAC (.m4a) and one 249 s track as 192 kbps MP3 (both decoded), and an album and playlist were probed; private and Audiomack+ errors are tested offline only."),
     ("Jamendo", "Tracks and albums (jamendo.com/track/<id>, /album/<id>, licensing.jamendo.com): FLAC, with MP3 (VBR and 96k) as the other formats. Downloaded on 2026-12-15."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
     ("Giphy", "GIFs and clips (giphy.com/gifs/..., /clips/..., media*.giphy.com, i.giphy.com): MP4 renditions (audio-enabled MP4s for clips) and original GIF."),
@@ -417,7 +429,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("9GAG", "Video posts: the MP4 rendition."),
     ("Coub", "Coubs: the video loop and its separate audio, merged."),
     ("Flickr", "Videos. Unverified: Flickr's API answered 502 on 2026-12-15."),
-    ("Streamable", "Videos (MP4) via the public API. Unverified: streamable.com was unreachable from the test network on 2026-12-15."),
+    ("Streamable", "Videos (MP4) via the public API. Verified 2026-12-16 through a VPN exit outside India (streamable.com is network-blocked in India): one video downloaded, ffmpeg decode clean."),
     ("Loom", "Shared videos (HLS with signed URLs)."),
     ("Naver TV", "Videos and clips (tv.naver.com/v/..., /h/...) via Naver's clip viewer: MP4 and HLS."),
     ("Chzzk", "Past broadcasts (chzzk.naver.com/video/<no>), HLS. Clips and live streams are not supported."),
@@ -455,6 +467,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("InfoQ", "Presentations (infoq.com/presentations/<slug>, /<lang>/presentations/<slug>): CloudFront-signed MP4 video and optional MP3 audio. Verified live on 2026-12-16: a 61-minute presentation MP4 (H.264+AAC, 135 MB) and a 61-minute audio MP3 (59 MB) downloaded and decoded."),
     ("Zoom", "Public cloud recordings (<host>.zoom.us/rec/play|share/<id>) and Zoom Clips (zoom.us/clips/share/<id>): MP4 streams (with-share, camera, screen) with VTT captions, or HLS for Clips. Passcode-protected, email-gated and expired recordings fail. Verified live on 2026-12-16: a 1080p Zoom Clip downloaded and decoded, a 2 h Detroit share recording and its VTT captions were probed (200 OK), and an expired recording failed with Zoom's message; passcode-protected recordings are unverified."),
     ("PBS", "US-only public television videos (pbs.org, player.pbs.org, pbskids.org, member stations): HLS/MP4 streams and captions. Unverified (needs VPN check): built on 2026-12-16 from yt-dlp logic and offline fixtures only; player pages returned video-unavailable from the non-US test network."),
+    ("Weverse", "Public past lives and VOD media posts (weverse.io/<artist>/live/<id>, /<artist>/media/<id>): progressive MP4 renditions and WebVTT/TTML captions; YouTube-embedding media posts are handed to YouTube. Membership-only, paid, DRM, live-on-air and moment posts fail. Verified 2026-12-16: a 17 s silent media post (720x1274 H.264, decoded) and a 50-minute live replay (360p H.264 + AAC with 9 VTT subtitle files) downloaded in full; a YouTube-embedding media post and a 404 post were probed. Membership-only, live-on-air and DRM refusals are tested offline only."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),

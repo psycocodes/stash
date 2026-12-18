@@ -95,7 +95,7 @@ fn media(id: &str, profile: &Value, tune: &Value, page: &str) -> Result<Media, S
         thumbnail: item["Image"].as_str().map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: id.starts_with('s'),
     })
 }
 

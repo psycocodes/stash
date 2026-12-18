@@ -89,11 +89,14 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
             extractor: NAME.into(),
             entries: groups
                 .iter()
-                .map(|(o, fs)| PlaylistEntry {
+                .map(|(o, fs)| PlaylistEntry { kind: None,
                     url: format!("https://archive.org/details/{}/{}", encode_path(&id), encode_path(o)),
                     title: fs.iter().find_map(|f| f["title"].as_str()).map(str::to_string),
+                    thumbnail: None,
+                    duration: None,
                 })
                 .collect(),
+            thumbnail: None,
         }));
     };
     let formats: Vec<Format> = fs
@@ -128,7 +131,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         thumbnail: Some(format!("https://archive.org/services/img/{}", encode_path(&id))),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

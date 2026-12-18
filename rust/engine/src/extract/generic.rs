@@ -11,6 +11,7 @@ use std::io::Read;
 use std::sync::LazyLock;
 
 pub const NAME: &str = "generic";
+pub(crate) const RADIO_FORMAT: &str = "direct-radio";
 
 const HTML_LIMIT: u64 = 8 * 1024 * 1024;
 
@@ -23,6 +24,7 @@ fn ext_from_mime(ct: &str) -> Option<&'static str> {
         "video/quicktime" => "mov",
         "video/mp2t" => "ts",
         "audio/mpeg" => "mp3",
+        "audio/aac" | "audio/aacp" | "audio/x-aac" => "aac",
         "audio/mp4" | "audio/x-m4a" => "m4a",
         "audio/ogg" | "audio/opus" => "ogg",
         "audio/webm" => "weba",
@@ -86,6 +88,7 @@ fn format(id: &str, url: &str, ext: &str, protocol: Protocol) -> Format {
         filesize: None,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     }
 }
@@ -187,7 +190,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
         if let Some((title, entries)) = feed(&String::from_utf8_lossy(&buf), &final_url) {
             let id = format!("{:x}", fnv(&final_url));
             let title = title.unwrap_or_else(|| format!("{} {id}", crate::http::host_of(&final_url)));
-            return Ok(Extracted::Playlist(Playlist { id, title, extractor: NAME.into(), entries }));
+            return Ok(Extracted::Playlist(Playlist { id, title, extractor: NAME.into(), entries, thumbnail: None }));
         }
     }
     if !(ct.contains("text/html") || ct.contains("xhtml")) {
@@ -200,8 +203,13 @@ pub fn extract(http: &Http, url: &str, opts: &Options, depth: u8) -> Result<Extr
             .or(ext_from_mime(&ct).map(str::to_string))
             .unwrap_or_else(|| "bin".into());
         let mut f = format("direct", &final_url, &ext, Protocol::Https);
+        let live = s.live && f.has_audio() && !f.has_video();
+        if live {
+            f.id = RADIO_FORMAT.into();
+        }
         f.filesize = s.content_length;
-        return Ok(Extracted::Media(simple_media(url, &final_url, name.clone(), vec![f], name)));
+        let m = Media { live, ..simple_media(url, &final_url, name.clone(), vec![f], name) };
+        return Ok(Extracted::Media(m));
     }
     let mut buf = Vec::new();
     s.reader.by_ref().take(HTML_LIMIT).read_to_end(&mut buf).map_err(|e| e.to_string())?;
@@ -287,7 +295,7 @@ fn feed(xml: &str, base: &str) -> Option<(Option<String>, Vec<PlaylistEntry>)> {
         .filter_map(|c| {
             let item = &c[1];
             let url = urls.iter().find_map(|re| re.captures(item).map(|c| xml_text(&c[1])).and_then(abs))?;
-            Some(PlaylistEntry { url, title: title(item) })
+            Some(PlaylistEntry { kind: None, url, title: title(item), thumbnail: None, duration: None })
         })
         .collect();
     // The feed's own title is the first <title> outside any item.
@@ -324,6 +332,7 @@ fn simple_media(url: &str, final_url: &str, title: Option<String>, formats: Vec<
         formats,
         subtitles: vec![],
         filename,
+        live: false,
     }
 }
 

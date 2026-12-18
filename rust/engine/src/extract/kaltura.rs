@@ -169,7 +169,7 @@ fn media(pid: &str, eid: &str, url: &str, res: &[Value]) -> Result<Media, String
         thumbnail: entry["thumbnailUrl"].as_str().map(str::to_string),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     })
 }
 

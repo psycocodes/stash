@@ -303,6 +303,7 @@ fn extract_file(http: &Http, key: &str, url: &str) -> Result<Extracted, ApiErr> 
         filesize,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     };
     Ok(Extracted::Media(Media {
@@ -315,7 +316,7 @@ fn extract_file(http: &Http, key: &str, url: &str) -> Result<Extracted, ApiErr> 
         thumbnail: None,
         formats: vec![format],
         subtitles: vec![],
-        filename: Some(filename),
+        filename: Some(filename), live: false,
     }))
 }
 
@@ -340,7 +341,7 @@ fn extract_folder(http: &Http, key: &str, slug: Option<&str>) -> Result<Extracte
                     None => format!("https://www.mediafire.com/file/{qk}"),
                 };
                 let title = name.map(|n| file_stem(n).to_string());
-                entries.push(PlaylistEntry { url, title });
+                entries.push(PlaylistEntry { kind: None, url, title, thumbnail: None, duration: None });
             }
         }
         if fc["more_chunks"].as_str() != Some("yes") {
@@ -361,6 +362,7 @@ fn extract_folder(http: &Http, key: &str, slug: Option<&str>) -> Result<Extracte
         title,
         extractor: NAME.into(),
         entries,
+        thumbnail: None,
     }))
 }
 

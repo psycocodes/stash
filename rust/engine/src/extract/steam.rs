@@ -125,7 +125,7 @@ fn build_media(
         thumbnail: movie["thumbnail"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -176,12 +176,14 @@ fn extract_from_json(root: &Value, appid: &str, trailer_id: Option<&str>, opts: 
     if playable.len() > 1 && opts.playlist != Some(false) {
         let entries = playable
             .iter()
-            .map(|(m, id)| PlaylistEntry {
+            .map(|(m, id)| PlaylistEntry { kind: None,
                 url: format!("https://store.steampowered.com/app/{appid}/#trailer={id}"),
                 title: m["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string),
+                thumbnail: None,
+                duration: None,
             })
             .collect();
-        return Ok(Extracted::Playlist(Playlist { id: appid.to_string(), title: app_name, extractor: NAME.into(), entries }));
+        return Ok(Extracted::Playlist(Playlist { id: appid.to_string(), title: app_name, extractor: NAME.into(), entries, thumbnail: None }));
     }
 
     let (movie, id) = &playable[0];

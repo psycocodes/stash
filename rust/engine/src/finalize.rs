@@ -324,6 +324,7 @@ mod tests {
             folder: None,
             parts: vec![part("mp4", Role::Media, None), part("vtt", Role::Subtitle, Some("hi".into()))],
             expected_media: None,
+            convert: None,
         };
         std::fs::write(dir.join(format!("{}.mp4", out.stem)), "original").unwrap();
         let files = local(&out, &dir, None).unwrap();
@@ -361,7 +362,7 @@ mod tests {
         let path = work.join("in.ts");
         std::fs::write(&path, "ts").unwrap();
         let part = Part { role: Role::Media, path: path.to_string_lossy().into_owned(), ext: "ts".into(), lang: None };
-        let out = Output { stem: "clip".into(), ext: "mp4".into(), folder: None, parts: vec![part], expected_media: None };
+        let out = Output { stem: "clip".into(), ext: "mp4".into(), folder: None, parts: vec![part], expected_media: None, convert: None };
         assert!(local(&out, &out_dir, Some(&fake_ffmpeg(&work, false))).is_err());
         assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0, "no partial or final file after a failed remux");
         std::fs::write(out_dir.join("clip.mp4"), "mine").unwrap();

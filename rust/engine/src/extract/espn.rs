@@ -90,7 +90,7 @@ fn from_clip(json: &Value, id: &str, url: &str) -> Result<Extracted, String> {
         thumbnail: c["thumbnail"].as_str().filter(|u| u.starts_with("https://")).map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
