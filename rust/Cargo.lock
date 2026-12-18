@@ -142,9 +142,13 @@ dependencies = [
 name = "download-cli"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "download-engine",
+ "httparse",
  "libc",
+ "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]

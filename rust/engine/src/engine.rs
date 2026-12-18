@@ -408,7 +408,8 @@ impl Engine {
                 if let Some(j) = st.get(id) {
                     if download::is_segmented(f) {
                         j.progress = t.map(|t| done as f32 / t.max(1) as f32);
-                        if t.is_none() {
+                        j.live = t.is_none();
+                        if j.live {
                             j.bytes = done; // a live recording counts bytes
                         }
                     } else {
