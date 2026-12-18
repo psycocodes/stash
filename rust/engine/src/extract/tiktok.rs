@@ -3,9 +3,12 @@
 //! play address, the watermarked download address and the soundtrack. TikTok's video CDN
 //! checks the cookies the page sets (`tt_chain_token`), so they ride along on every format.
 //!
-//! UNVERIFIED: tiktok.com is blocked at the network level where this was written (India), so
-//! neither this code nor yt-dlp could be run against it. Written from yt-dlp's `tiktok.py`
-//! (Unlicense), read 2026-12-15; the bot-check page yt-dlp solves is reported, not solved.
+//! Written from yt-dlp's `tiktok.py` (Unlicense), read 2026-12-15; the bot-check page yt-dlp
+//! solves is reported, not solved. tiktok.com is blocked at the network level in India (not a
+//! per-video geo-lock). Verified 2026-12-16 from a Romanian VPN exit: probe and full download
+//! of `/@hankgreen1/video/7047596209028074758` (h264 576x1024 + aac, 21 s, ffmpeg decode clean);
+//! a video TikTok blocks for that network answers status 10204 and is reported as such. The
+//! old `vm.`/`vt.`/`/t/` test links from yt-dlp redirect to the home page (expired).
 
 use super::file_format;
 use crate::http::Http;
@@ -16,6 +19,9 @@ use std::sync::LazyLock;
 
 pub const NAME: &str = "tiktok";
 
+static VIDEO_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/(?:@[\w.-]*/video|embed(?:/v2)?|share/video)/(\d+)").unwrap());
+static REHYDRATION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?s)<script[^>]+id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>"#).unwrap());
 static RESOLUTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"_(\d{3,4})p_").unwrap());
 
 pub fn matches(host: &str) -> bool {
@@ -25,7 +31,7 @@ pub fn matches(host: &str) -> bool {
 /// Numeric id of a video link (`/@user/video/<id>`, `/embed/<id>`, `/share/video/<id>`).
 pub fn video_id(url: &str) -> Option<String> {
     let u = url::Url::parse(url).ok()?;
-    let c = Regex::new(r"^/(?:@[\w.-]*/video|embed(?:/v2)?|share/video)/(\d+)").unwrap().captures(u.path())?;
+    let c = VIDEO_PATH.captures(u.path())?;
     Some(c[1].to_string())
 }
 
@@ -46,8 +52,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     if url::Url::parse(&page.final_url).is_ok_and(|u| u.path() == "/login") {
         return Err("TikTok requires a login for this video".into());
     }
-    let data: Value = Regex::new(r#"(?s)<script[^>]+id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>"#)
-        .unwrap()
+    let data: Value = REHYDRATION
         .captures(&page.body)
         .and_then(|c| serde_json::from_str(&c[1]).ok())
         .ok_or("TikTok sent a bot check instead of the video page; try again later")?;
@@ -133,6 +138,24 @@ fn formats(item: &Value, cookies: &str) -> Vec<Format> {
 
 #[cfg(test)]
 mod tests {
+    /// Shape of a real page's `itemStruct.video` (captured 2026-12-16, URLs shortened).
+    #[test]
+    fn formats_from_real_item() {
+        let item = serde_json::json!({"video": {"width": 576, "height": 1024, "playAddr": "https://v16.tiktokcdn-eu.com/play/",
+            "downloadAddr": "https://v16.tiktokcdn-eu.com/dl/",
+            "bitrateInfo": [
+                {"PlayAddr": {"UrlKey": "v0_h264_540p_1000", "DataSize": "1234", "UrlList": ["https://v16.tiktokcdn-eu.com/a/"]}},
+                {"PlayAddr": {"UrlKey": "v0_bytevc1_540p_900", "UrlList": ["https://v16.tiktokcdn-eu.com/b/media-video-hvc1"]}},
+                {"PlayAddr": {"UrlKey": "v0_bytevc2_540p_800", "UrlList": ["https://v16.tiktokcdn-eu.com/c/"]}}]}});
+        let f = super::formats(&item, "tt_chain_token=x");
+        let ids: Vec<&str> = f.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["h264-576-0", "h265-576-1", "play", "download"]); // VVC dropped
+        assert_eq!(f[0].height, Some(1024));
+        assert_eq!(f[0].filesize, Some(1234));
+        assert!(f[0].acodec.is_some() && f[1].acodec.is_none()); // hvc1 track has no audio
+        assert!(f[0].headers.iter().any(|(k, v)| k == "Cookie" && v == "tt_chain_token=x"));
+    }
+
     #[test]
     fn ids() {
         let v = |u: &str| super::video_id(u);
