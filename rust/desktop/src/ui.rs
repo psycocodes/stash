@@ -3,6 +3,7 @@
 //! on background tasks, or in the feed task that keeps the copy current.
 
 use crate::bridge::{self, MAX_WORKERS, Runner, Settings};
+use crate::card::{self, Card, Picture};
 use crate::queue::{self, Act, Group, Jobs};
 use crate::vault;
 use download_engine::command::Command;
@@ -11,11 +12,13 @@ use download_engine::model::Extracted;
 use download_engine::{Engine, Job, Mode, Options, State, extract};
 use gpui::{
     App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, KeyBinding, KeyDownEvent, PathPromptOptions,
-    SharedString, Stateful, Subscription, SystemNotification, Task, Window, actions, div, prelude::*, px, relative, rgb, rgba, svg,
+    Image, ImageFormat, SharedString, Stateful, Subscription, SystemNotification, Task, Window, actions, div, prelude::*, px, relative, rgb, rgba,
+    svg,
 };
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // Decided design language (Stash artifacts): dark and minimal; red only for live and failures.
 const S1: u32 = 0x111111;
@@ -70,6 +73,9 @@ enum Tab {
     Settings,
 }
 
+/// A fetched thumbnail and when it arrived.
+type Thumb = (Arc<Image>, Instant);
+
 enum Probe {
     Idle,
     Loading(String),
@@ -84,6 +90,14 @@ pub struct StashApp {
     link_focus: FocusHandle,
     /// The link box. Typed or pasted text: links plus words such as "as music" or "720p".
     input: String,
+    /// Caret position in `input`, a byte offset on a character boundary.
+    cursor: usize,
+    /// The probed link's thumbnail, fetched in the background; `None` inside while it loads or
+    /// when there is none. The instant is when it arrived, for the halftone reveal.
+    thumb: Option<(String, Option<Thumb>)>,
+    thumb_task: Option<Task<()>>,
+    /// When the probe answered, for the number tick.
+    probed_at: Option<Instant>,
     /// Options for the next Stash: the remembered preferences plus the card's switches.
     draft: Options,
     command: Option<Result<Command, String>>,
@@ -137,6 +151,10 @@ impl StashApp {
             focus,
             link_focus,
             input: String::new(),
+            cursor: 0,
+            thumb: None,
+            thumb_task: None,
+            probed_at: None,
             draft,
             command: None,
             probe: Probe::Idle,
@@ -185,6 +203,10 @@ impl StashApp {
         cx.notify();
     }
 
+    fn reduce_motion(&self) -> bool {
+        self.core.as_ref().is_ok_and(|c| c.settings.lock().unwrap().reduce_motion)
+    }
+
     fn out_dir(&self) -> Option<PathBuf> {
         self.core.as_ref().ok().map(|c| c.settings.lock().unwrap().out_dir.clone())
     }
@@ -207,8 +229,22 @@ impl StashApp {
         }
     }
 
+    /// Replace the link box text and put the caret at `cursor` (clamped to a character boundary).
+    fn edit(&mut self, text: String, cursor: usize, cx: &mut Context<Self>) {
+        let mut at = cursor.min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        self.cursor = at;
+        self.set_input(text, cx);
+    }
+
     fn set_input(&mut self, text: String, cx: &mut Context<Self>) {
         self.input = text;
+        self.cursor = self.cursor.min(self.input.len());
+        while !self.input.is_char_boundary(self.cursor) {
+            self.cursor -= 1;
+        }
         self.toast = None;
         let Ok(core) = &self.core else { return };
         let cmd = (!self.input.trim().is_empty()).then(|| core.engine.preview(&self.input, &self.draft));
@@ -222,16 +258,26 @@ impl StashApp {
             None => {
                 self.probe = Probe::Idle;
                 self.probe_task = None;
+                self.thumb = None;
+                self.thumb_task = None;
             }
             Some((url, _)) if probing.as_ref() == Some(&url) => {}
             Some((url, options)) => {
                 // Same extractor the download will use; the card shows what the site really returned.
                 self.probe = Probe::Loading(url.clone());
+                self.thumb = None;
+                self.thumb_task = None;
                 self.probe_task = Some(cx.spawn(async move |this, cx| {
                     let u = url.clone();
                     let r = cx.background_spawn(async move { extract::extract(&Http::new(), &u, &options) }).await;
                     let _ = this.update(cx, |app, cx| {
                         if matches!(&app.probe, Probe::Loading(x) if *x == url) {
+                            app.probed_at = Some(Instant::now());
+                            if let Ok(Extracted::Media(m)) = &r
+                                && let Some(t) = m.thumbnail.clone()
+                            {
+                                app.load_thumb(t, cx);
+                            }
                             app.probe = match r {
                                 Ok(x) => Probe::Ready(url, Box::new(x)),
                                 Err(e) => Probe::Failed(url, e),
@@ -245,33 +291,83 @@ impl StashApp {
         cx.notify();
     }
 
+    /// Fetch the probed link's thumbnail off the UI thread, with the engine's own HTTP client.
+    fn load_thumb(&mut self, url: String, cx: &mut Context<Self>) {
+        self.thumb = Some((url.clone(), None));
+        self.thumb_task = Some(cx.spawn(async move |this, cx| {
+            let u = url.clone();
+            let image = cx.background_spawn(async move { fetch_image(&u) }).await;
+            let _ = this.update(cx, |app, cx| {
+                if let (Some((want, slot)), Some(i)) = (&mut app.thumb, image)
+                    && *want == url
+                {
+                    *slot = Some((Arc::new(i), Instant::now()));
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
     fn key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
         if k.modifiers.control || k.modifiers.platform {
             return; // shortcuts are key bindings
         }
         let mut text = self.input.clone();
+        let mut at = self.cursor.min(text.len());
+        let prev = |s: &str, i: usize| s[..i].char_indices().next_back().map_or(0, |(p, _)| p);
+        let next = |s: &str, i: usize| s[i..].chars().next().map_or(i, |c| i + c.len_utf8());
         match k.key.as_str() {
-            "backspace" => {
-                text.pop();
+            "backspace" if at > 0 => {
+                let p = prev(&text, at);
+                text.replace_range(p..at, "");
+                at = p;
+            }
+            "delete" if at < text.len() => {
+                let n = next(&text, at);
+                text.replace_range(at..n, "");
+            }
+            "backspace" | "delete" => return,
+            "left" | "right" | "home" | "end" => {
+                self.cursor = match k.key.as_str() {
+                    "left" => prev(&text, at),
+                    "right" => next(&text, at),
+                    "home" => 0,
+                    _ => text.len(),
+                };
+                return cx.notify();
             }
             "enter" => return self.stash(cx),
-            "escape" => text.clear(),
-            // shortcut: no IME, selection or cursor movement; use GPUI's EntityInputHandler (examples/input.rs) when typing matters.
+            "escape" => {
+                text.clear();
+                at = 0;
+            }
+            // shortcut: no IME, selection or mouse placement of the caret; GPUI's EntityInputHandler
+            // (examples/input.rs) adds those when typing matters more than pasting.
             _ => match &k.key_char {
-                Some(c) if !k.modifiers.alt => text.push_str(c),
+                Some(c) if !k.modifiers.alt => {
+                    text.insert_str(at, c);
+                    at += c.len();
+                }
                 _ => return,
             },
         }
-        self.set_input(text, cx);
+        self.edit(text, at, cx);
     }
 
+    /// Paste at the caret, with a space between it and any text already there.
     fn paste(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else { return };
-        let joined = if self.input.is_empty() { text } else { format!("{} {}", self.input, text) };
+        let text = text.trim().to_string();
+        let at = self.cursor.min(self.input.len());
+        let (before, after) = self.input.split_at(at);
+        let lead = if before.is_empty() || before.ends_with(' ') { "" } else { " " };
+        let tail = if after.is_empty() || after.starts_with(' ') { "" } else { " " };
+        let joined = format!("{before}{lead}{text}{tail}{after}");
+        let cursor = before.len() + lead.len() + text.len();
         self.show(Tab::Stash, window, cx);
         self.clip = None;
-        self.set_input(joined, cx);
+        self.edit(joined, cursor, cx);
     }
 
     fn stash(&mut self, cx: &mut Context<Self>) {
@@ -282,9 +378,12 @@ impl StashApp {
                 core.runner.kick();
                 self.clip_seen = self.clip.take().or_else(|| jobs.first().map(|j| j.url.clone()));
                 self.input.clear();
+                self.cursor = 0;
                 self.command = None;
                 self.probe = Probe::Idle;
                 self.probe_task = None;
+                self.thumb = None;
+                self.thumb_task = None;
                 let n = jobs.len();
                 self.toast = Some((if n == 1 { "Added to the queue".into() } else { format!("Added {n} links to the queue").into() }, false));
             }
@@ -424,6 +523,21 @@ fn short(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n).collect::<String>()) }
 }
 
+/// Read an image from the web (at most 8 MB) and tell GPUI its format from its first bytes.
+fn fetch_image(url: &str) -> Option<Image> {
+    let stream = Http::new().open(url, &[], None).ok().filter(|s| (200..300).contains(&s.status))?;
+    let mut bytes = Vec::new();
+    stream.reader.take(8 << 20).read_to_end(&mut bytes).ok()?;
+    let format = match bytes.as_slice() {
+        [0xFF, 0xD8, ..] => ImageFormat::Jpeg,
+        [0x89, b'P', b'N', b'G', ..] => ImageFormat::Png,
+        [b'G', b'I', b'F', ..] => ImageFormat::Gif,
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => ImageFormat::Webp,
+        _ => return None, // AVIF and others: keep the halftone field rather than a broken picture
+    };
+    Some(Image::from_bytes(format, bytes))
+}
+
 /// A square that stands where a thumbnail goes: the site or file kind in mono, never a picture.
 fn badge(text: &str, size: f32) -> Div {
     div()
@@ -445,8 +559,20 @@ impl StashApp {
         let needs = self.jobs.needs_you();
         let item = |tab: Tab, icon: &'static str, id: &'static str, badge_n: usize, cx: &mut Context<Self>| {
             let on = self.tab == tab;
+            // Icon-only rail: the name is what screen readers announce (AccessKit, GPUI 0.3).
+            let name = match tab {
+                Tab::Stash => "Stash".to_string(),
+                Tab::Queue if badge_n > 0 => format!("Queue, {badge_n} need you"),
+                Tab::Queue => "Queue".to_string(),
+                Tab::Vault => "Vault".to_string(),
+                Tab::Settings => "Settings".to_string(),
+            };
+            let key = match tab { Tab::Stash => KEYS[0], Tab::Queue => KEYS[1], Tab::Vault => KEYS[2], Tab::Settings => KEYS[3] };
             div()
                 .id(id)
+                .role(gpui::Role::Tab)
+                .aria_label(name)
+                .aria_keyshortcuts(key)
                 .relative()
                 .w(px(52.))
                 .h(px(42.))
@@ -495,7 +621,7 @@ impl StashApp {
     }
 
     fn row(&self, j: &Job, cx: &mut Context<Self>) -> Div {
-        let (meta, failed) = queue::meta(j);
+        let (meta, failed) = queue::meta(j, self.jobs.sizes.get(&j.id).copied());
         let id = j.id;
         let running = j.state == State::Running;
         let ext = j.output.as_ref().map(|o| o.ext.clone()).or_else(|| j.site.clone()).unwrap_or_else(|| "link".into());
@@ -520,7 +646,7 @@ impl StashApp {
             }))
     }
 
-    fn page_stash(&self, focused: bool, cx: &mut Context<Self>) -> Div {
+    fn page_stash(&self, focused: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut page = div().max_w(px(640.)).w_full().mx_auto().child(header("Stash", None));
         if let Some(link) = self.clip.clone() {
             page = page.child(section("From your clipboard")).child(
@@ -537,7 +663,7 @@ impl StashApp {
                     .child(pill("clip-use", "Use", true).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.clip = None;
                         this.clip_seen = Some(link.clone());
-                        this.set_input(link.clone(), cx);
+                        this.edit(link.clone(), link.len(), cx);
                     })))
                     .child(pill("clip-no", "Not now", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.clip_seen = this.clip.take();
@@ -545,7 +671,6 @@ impl StashApp {
                     }))),
             );
         }
-        let text: SharedString = if self.input.is_empty() { "Paste a link, or drop a file here".into() } else { self.input.clone().into() };
         page = page.child(section("Link")).child(
             div()
                 .id("link-box")
@@ -564,21 +689,25 @@ impl StashApp {
                 .gap(px(8.))
                 .cursor_text()
                 .child({
-                    // The caret sits before the placeholder and after typed text.
-                    let caret = || div().flex_none().w(px(1.5)).h(px(18.)).bg(rgb(TEXT));
-                    let empty = self.input.is_empty();
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .when(focused && empty, |d| d.child(caret().mr(px(2.))))
-                        .child(div().min_w_0().truncate().text_size(px(14.)).text_color(rgb(if empty { T3 } else { TEXT })).child(text))
-                        .when(focused && !empty, |d| d.child(caret().ml(px(1.))))
+                    // Text before the caret keeps its end in view (it is clipped on the left when long);
+                    // text after it is cut at the right. The placeholder sits after the caret.
+                    let caret = || div().flex_none().w(px(1.5)).h(px(18.)).mx(px(0.5)).bg(rgb(if focused { TEXT } else { 0x00000000 }));
+                    let row = div().flex_1().min_w_0().flex().items_center().overflow_hidden().text_size(px(14.)).whitespace_nowrap();
+                    if self.input.is_empty() {
+                        row.child(caret()).child(div().min_w_0().truncate().text_color(rgb(T3)).child("Paste a link, or drop a file here"))
+                    } else {
+                        let (before, after) = self.input.split_at(self.cursor.min(self.input.len()));
+                        row.child(div().flex_shrink(1.).min_w_0().overflow_hidden().flex().justify_end().child(div().flex_none().child(before.to_string())))
+                            .child(caret())
+                            .child(div().flex_1().min_w_0().truncate().child(after.to_string()))
+                    }
                 })
                 .child(
                     div()
                         .id("paste")
+                        .role(gpui::Role::Button)
+                        .aria_label("Paste link")
+                        .aria_keyshortcuts(KEYS[4])
                         .size(px(38.))
                         .rounded(px(19.))
                         .bg(rgb(TEXT))
@@ -591,7 +720,7 @@ impl StashApp {
                 ),
         );
         if let Some(cmd) = &self.command {
-            page = page.child(self.preview_card(cmd, cx));
+            page = page.child(self.preview_card(cmd, window, cx));
         }
         let recent = self.jobs.rows(Group::Done);
         if !recent.is_empty() {
@@ -603,7 +732,7 @@ impl StashApp {
         page
     }
 
-    fn preview_card(&self, cmd: &Result<Command, String>, cx: &mut Context<Self>) -> Div {
+    fn preview_card(&self, cmd: &Result<Command, String>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let cmd = match cmd {
             Ok(c) if !c.urls.is_empty() => c,
             Ok(_) => return div().mt(px(10.)).text_size(px(12.5)).text_color(rgb(T3)).child("No link in that text yet."),
@@ -635,39 +764,40 @@ impl StashApp {
             Probe::Loading(_) | Probe::Idle => (url.clone(), format!("{site} · looking…"), "", String::new(), "Stash link".into(), None),
         };
         let button = if many > 1 { format!("Stash {many} links") } else { button };
-        let mut card = div()
-            .mt(px(14.))
-            .h(px(170.))
-            .rounded(px(22.))
-            .bg(rgb(S2))
-            .border_1()
-            .border_color(rgb(LINE))
-            .relative()
-            .overflow_hidden()
-            .child(div().absolute().top(px(12.)).left(px(14.)).child(mono_label(site.clone())))
-            .child(
-                div()
-                    .absolute()
-                    .left(px(14.))
-                    .right(px(14.))
-                    .bottom(px(12.))
-                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).line_clamp(2).child(title))
-                    .child(div().text_size(px(11.5)).text_color(rgb(T3)).mt(px(2.)).truncate().child(sub))
-                    .when_some(problem, |d, e| d.child(div().text_size(px(11.5)).mt(px(4.)).text_color(rgb(RED)).line_clamp(2).child(e))),
-            );
-        if !number.is_empty() {
-            card = card.child(
-                div()
-                    .absolute()
-                    .top(px(10.))
-                    .right(px(14.))
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .child(mono_label(label))
-                    .child(div().text_size(px(22.)).font_weight(FontWeight::SEMIBOLD).child(number)),
-            );
+        // Motion: the thumbnail's halftone wipe and the number tick, skipped with reduced motion.
+        let still = self.reduce_motion();
+        let mut animating = false;
+        let mut phase = |since: Option<Instant>| -> f32 {
+            match since {
+                _ if still => 1.,
+                Some(t) => {
+                    let p = t.elapsed().as_secs_f32() / card::REVEAL.as_secs_f32();
+                    animating |= p < 1.;
+                    p.min(1.)
+                }
+                None => 1.,
+            }
+        };
+        let picture = match self.thumb.as_ref().and_then(|(_, i)| i.clone()) {
+            Some((image, at)) => Picture::Image(image, phase(Some(at))),
+            None => Picture::Halftone,
+        };
+        let shown = if still || self.probed_at.is_none() { number.clone() } else { card::tick(&number, self.probed_at.map(|t| t.elapsed()).unwrap_or_default()) };
+        phase(self.probed_at);
+        if animating {
+            window.request_animation_frame();
         }
+        let card = div().mt(px(14.)).child(card::render(Card {
+            picture,
+            stat: (!number.is_empty()).then(|| (label.into(), shown.into())),
+            badge: site.clone().into(),
+            source: sub.into(),
+            meta: button.clone().into(),
+            title: title.into(),
+            problem: problem.map(Into::into),
+            progress: None,
+            live: false,
+        }));
         let understood = cmd.understood.join(" · ");
         div()
             .child(card)
@@ -748,49 +878,22 @@ impl StashApp {
             (None, None) => ("Saved", queue::bytes(j.bytes)),
         };
         let headline = parent.map(queue::title).unwrap_or_else(|| queue::title(j));
-        let (meta, _) = queue::meta(j);
+        let (meta, _) = queue::meta(j, None);
         let sub = if parent.is_some() { format!("{} · {meta}", queue::title(j)) } else { meta };
-        div()
-            .mt(px(6.))
-            .h(px(176.))
-            .rounded(px(24.))
-            .bg(rgb(S2))
-            .border_1()
-            .border_color(rgb(LINE))
-            .relative()
-            .overflow_hidden()
-            .child(
-                div()
-                    .absolute()
-                    .top(px(12.))
-                    .left(px(12.))
-                    .px(px(7.))
-                    .py(px(2.))
-                    .rounded(px(8.))
-                    .bg(rgba(0x00000088))
-                    .child(mono_label(j.site.clone().unwrap_or_else(|| "link".into()))),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px(10.))
-                    .right(px(14.))
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .child(mono_label(label))
-                    .child(div().text_size(px(26.)).font_weight(FontWeight::MEDIUM).child(number)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(14.))
-                    .right(px(14.))
-                    .bottom(px(14.))
-                    .child(div().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).truncate().child(headline))
-                    .child(div().text_size(px(11.)).text_color(rgb(0xc9c9c9)).mt(px(2.)).truncate().child(sub))
-                    .when_some(j.progress, |d, p| d.child(div().mt(px(10.)).child(bar(p, 0xffffff26, 0xffffff)))),
-            )
+        let site = j.site.clone().unwrap_or_else(|| "link".into());
+        // Queue rows carry no thumbnail yet (the engine keeps none per job), so the spotlight uses
+        // the halftone field; see docs/DESKTOP-SCREENS.md.
+        div().mt(px(6.)).child(card::render(Card {
+            picture: Picture::Halftone,
+            stat: Some((label.into(), number.into())),
+            badge: site.clone().into(),
+            source: site.into(),
+            meta: sub.into(),
+            title: headline.into(),
+            problem: None,
+            progress: j.progress,
+            live: false,
+        }))
     }
 
     fn page_vault(&self, cx: &mut Context<Self>) -> Div {
@@ -886,6 +989,12 @@ impl StashApp {
             .child(pill("w-less", "−", false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings(|s| s.workers = workers.saturating_sub(1).max(1), cx))))
             .child(div().w(px(24.)).text_center().font_family(MONO).child(workers.to_string()))
             .child(pill("w-more", "+", false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings(|s| s.workers = (workers + 1).min(MAX_WORKERS), cx))));
+        let still = settings.reduce_motion;
+        let motion = div()
+            .flex()
+            .gap(px(6.))
+            .child(pill("motion-on", "Full", !still).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_settings(|s| s.reduce_motion = false, cx))))
+            .child(pill("motion-off", "Reduced", still).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_settings(|s| s.reduce_motion = true, cx))));
         let value = |s: String| div().max_w(px(380.)).truncate().font_family(MONO).text_size(px(11.5)).text_color(rgb(T2)).child(s);
         let ffmpeg = core.ffmpeg.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "not found: video and audio stay as separate files".into());
         div()
@@ -899,6 +1008,8 @@ impl StashApp {
             .child(group(vec![row("Format", format), row("Quality", quality), row("Subtitles", subs), row("Files", compat)]))
             .child(section("Downloads"))
             .child(group(vec![row("At the same time", stepper)]))
+            .child(section("Look"))
+            .child(group(vec![row("Motion", motion)]))
             .child(section("About"))
             .child(group(vec![
                 row("Stash desktop", value(env!("CARGO_PKG_VERSION").into())),
@@ -995,7 +1106,7 @@ impl Render for StashApp {
             );
         }
         let page = match self.tab {
-            Tab::Stash => self.page_stash(self.link_focus.is_focused(window), cx),
+            Tab::Stash => self.page_stash(self.link_focus.is_focused(window), window, cx),
             Tab::Queue => self.page_queue(cx),
             Tab::Vault => self.page_vault(cx),
             Tab::Settings => self.page_settings(cx),

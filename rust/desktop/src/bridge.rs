@@ -57,13 +57,15 @@ pub fn lock_data_dir(data: &Path) -> Result<std::fs::File, String> {
 pub struct Settings {
     pub out_dir: PathBuf,
     pub workers: usize,
+    /// Skip the card's halftone wipe and number tick. GPUI does not read the system setting yet.
+    pub reduce_motion: bool,
 }
 
 pub const MAX_WORKERS: usize = 6;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { out_dir: default_out_dir(), workers: 3 }
+        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false }
     }
 }
 
@@ -203,7 +205,7 @@ mod tests {
     fn settings_round_trip_and_bad_file_falls_back() {
         let d = temp("settings");
         assert_eq!(Settings::load(&d), (Settings::default(), None));
-        let s = Settings { out_dir: d.join("out"), workers: 5 };
+        let s = Settings { out_dir: d.join("out"), workers: 5, reduce_motion: true };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d).0, s);
         std::fs::write(d.join("desktop.json"), br#"{"workers": 99}"#).unwrap();

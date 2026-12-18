@@ -3,14 +3,23 @@
 
 use download_engine::jobs::Changes;
 use download_engine::{Job, Kind, Options, State};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
 pub struct Jobs {
     pub jobs: BTreeMap<u64, Job>,
     pub prefs: Options,
     pub rev: u64,
+    /// Final size on disk of each saved job, read once when it is first seen saved. The engine's
+    /// `bytes` is the last progress tick, not the merged file, so the label reads the files.
+    pub sizes: HashMap<u64, u64>,
     loaded: bool,
+}
+
+/// Total size of a saved job's files; `None` when none of them can be read (moved or deleted).
+pub fn saved_size(j: &Job) -> Option<u64> {
+    let sizes: Vec<u64> = j.results.iter().filter_map(|p| std::fs::metadata(p).ok()).filter(|m| m.is_file()).map(|m| m.len()).collect();
+    (!sizes.is_empty()).then(|| sizes.iter().sum())
 }
 
 /// A job that reached an end state since the last feed: worth a notification.
@@ -31,16 +40,29 @@ impl Jobs {
         self.prefs = c.prefs;
         if c.full {
             self.jobs.clear();
+            self.sizes.clear();
         }
         for id in c.removed {
             self.jobs.remove(&id);
+            self.sizes.remove(&id);
         }
         let mut done = Vec::new();
         for j in c.jobs {
             let was = self.jobs.get(&j.id).map(|o| o.state);
-            let ended = matches!(j.state, State::Done | State::Failed) && was.is_some_and(|w| w != j.state);
+            // A short download can go from queued to done between two polls, so a job first seen
+            // already finished still counts, unless this delta is a full reload.
+            let ended = matches!(j.state, State::Done | State::Failed) && was != Some(j.state) && !c.full;
             if !first && ended && j.kind == Kind::Download {
                 done.push(Finished { tag: j.parent.unwrap_or(j.id), title: title(&j), error: j.error.clone() });
+            }
+            if j.state == State::Done {
+                if !self.sizes.contains_key(&j.id)
+                    && let Some(n) = saved_size(&j)
+                {
+                    self.sizes.insert(j.id, n);
+                }
+            } else {
+                self.sizes.remove(&j.id);
             }
             self.jobs.insert(j.id, j);
         }
@@ -128,7 +150,8 @@ pub fn percent(j: &Job) -> Option<u32> {
 }
 
 /// The line under a row's title. `failed` tells the UI to draw it in red.
-pub fn meta(j: &Job) -> (String, bool) {
+/// `size` is the saved file size from [`Jobs::sizes`], shown on finished rows.
+pub fn meta(j: &Job, size: Option<u64>) -> (String, bool) {
     let site = j.site.clone().unwrap_or_else(|| if j.kind == Kind::Import { "Imported".into() } else { "Link".into() });
     let text = match j.state {
         State::Running => match percent(j) {
@@ -145,9 +168,17 @@ pub fn meta(j: &Job) -> (String, bool) {
         },
         State::Failed => return (j.error.clone().unwrap_or_else(|| "Failed".into()), true),
         State::Canceled => "Canceled".into(),
-        // No size here: `bytes` is the last progress tick, not the final file (the Vault shows real sizes).
-        State::Done if !j.missing_subtitles.is_empty() => format!("{site} · Saved · no subtitles for {}", j.missing_subtitles.join(", ")),
-        State::Done => format!("{site} · Saved"),
+        // The size is the files on disk, never `bytes` (the last progress tick, before merging).
+        State::Done => {
+            let mut t = format!("{site} · Saved");
+            if let Some(n) = size {
+                t.push_str(&format!(" · {}", bytes(n)));
+            }
+            if !j.missing_subtitles.is_empty() {
+                t.push_str(&format!(" · no subtitles for {}", j.missing_subtitles.join(", ")));
+            }
+            t
+        }
     };
     (text, false)
 }
@@ -274,6 +305,9 @@ mod tests {
         assert_eq!(m.rev, 7);
         m.apply(full(vec![job(9, State::Queued)], 8));
         assert_eq!(m.jobs.keys().copied().collect::<Vec<_>>(), vec![9], "a full delta replaces the list");
+        let quick = m.apply(Changes { rev: 9, full: false, jobs: vec![job(10, State::Done)], removed: vec![], prefs: Options::default() });
+        assert_eq!(quick.len(), 1, "a job first seen already done still alerts");
+        assert!(m.apply(full(vec![job(11, State::Done)], 10)).is_empty(), "a reload never alerts");
     }
 
     #[test]
@@ -297,11 +331,34 @@ mod tests {
         let mut j = job(1, State::Running);
         j.progress = Some(0.321);
         j.bytes = 3_200_000;
-        assert_eq!(meta(&j), ("example · 32% · 3.2 MB".into(), false));
+        assert_eq!(meta(&j, None), ("example · 32% · 3.2 MB".into(), false));
         j.progress = None;
-        assert_eq!(meta(&j).0, "example · 3.2 MB so far");
+        assert_eq!(meta(&j, None).0, "example · 3.2 MB so far");
+        j.state = State::Done;
+        assert_eq!(meta(&j, Some(47_300_000)).0, "example · Saved · 47.3 MB");
+        assert_eq!(meta(&j, None).0, "example · Saved", "no size when the files are gone");
         j.state = State::Failed;
         j.error = Some("This video is private".into());
-        assert_eq!(meta(&j), ("This video is private".into(), true));
+        assert_eq!(meta(&j, None), ("This video is private".into(), true));
+    }
+
+    #[test]
+    fn saved_size_reads_the_files_on_disk_once() {
+        let d = std::env::temp_dir().join(format!("stash-size-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("a.mp4"), d.join("a.en.vtt"));
+        std::fs::write(&a, vec![0u8; 1500]).unwrap();
+        std::fs::write(&b, vec![0u8; 500]).unwrap();
+        let mut j = job(4, State::Done);
+        j.bytes = 9; // a stale progress tick must not leak into the label
+        j.results = vec![a.to_string_lossy().into(), b.to_string_lossy().into(), d.join("gone").to_string_lossy().into()];
+        let mut m = Jobs::default();
+        m.apply(Changes { rev: 1, full: true, jobs: vec![j.clone()], removed: vec![], prefs: Options::default() });
+        assert_eq!(m.sizes.get(&4), Some(&2000));
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(saved_size(&j), None);
+        m.apply(Changes { rev: 2, full: false, jobs: vec![], removed: vec![4], prefs: Options::default() });
+        assert!(m.sizes.is_empty());
     }
 }
