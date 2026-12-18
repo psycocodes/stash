@@ -1,6 +1,6 @@
-# download
+# stash
 
-Download is an on-device media downloader with a shared Rust engine, a Linux CLI and an Android app.
+stash is an on-device media downloader with a shared Rust engine, a Linux CLI and an Android app.
 
 > **Architecture superseded (2026-12-15).** The user has since decided against the Python + yt-dlp runtime described below. The app is being built on its own Rust engine, with no yt-dlp or Python runtime. See [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) for the confirmed requirements and [docs/PRODUCTION.md](docs/PRODUCTION.md) for implementation progress. A measured comparison of the engine with yt-dlp is in [docs/BENCHMARK.md](docs/BENCHMARK.md). The research below is kept as historical reference.
 
