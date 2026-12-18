@@ -8,10 +8,6 @@
 <style>
 /*@base.css*/
 /* ---------- the approved frosted folder ---------- */
-.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:2px -16px 8px;padding:0 16px}
-.chips::-webkit-scrollbar{display:none}
-.chips button{min-height:40px;padding:0 14px;border-radius:20px;background:var(--s2);color:var(--t2);font-size:13px;white-space:nowrap;flex:none}
-.chips button.on{background:var(--tx);color:#111}
 .lib{display:grid;grid-template-columns:1fr 1fr;gap:22px 10px;justify-items:center;padding-top:6px}
 .fc{width:140px;cursor:pointer;display:flex;flex-direction:column;align-items:center}
 .fold{width:128px;height:110px;position:relative}
@@ -42,9 +38,9 @@
 .cut{position:absolute;inset:-26px 0 0;z-index:1;pointer-events:none}
 .cut .pp{filter:none;opacity:1;border:0;box-shadow:none}
 /* inside a folder */
-.fv{position:absolute;inset:0;background:var(--s1);z-index:22;padding:42px 16px 90px;overflow-y:auto;scrollbar-width:none}
+.fv{position:absolute;inset:0;background:var(--s1);z-index:22;padding:38px 16px 90px;overflow-y:auto;scrollbar-width:none}
 .fv::-webkit-scrollbar{display:none}
-.crumb{font-size:12px;color:var(--t3)}
+.crumb{font:500 10.5px 'Geist Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--t3)}
 .subs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 4px;justify-items:center}
 .sf{width:92px;cursor:pointer;display:flex;flex-direction:column;align-items:center}
 .sf .fw{width:83px;height:72px}
@@ -77,22 +73,22 @@
 .slv .ext{position:absolute;left:0;right:0;bottom:9%;text-align:center;font:600 9px/1 'Geist Mono',monospace;letter-spacing:.24em;color:rgba(30,34,48,.5);text-shadow:0 1px 0 rgba(255,255,255,.6);z-index:2}
 .slv.lv .ext{color:rgba(190,30,30,.7)}
 /* organise */
-.org{position:absolute;inset:0;background:var(--s1);z-index:26;padding:42px 16px 40px;overflow-y:auto;scrollbar-width:none}
+.org{position:absolute;inset:0;background:var(--s1);z-index:26;padding:38px 16px 40px;overflow-y:auto;scrollbar-width:none}
 .org::-webkit-scrollbar{display:none}
 .dgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.dc{background:var(--s2);border-radius:18px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-height:92px;transition:box-shadow .25s}
+.dc{border:1px solid var(--ln);border-radius:18px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-height:92px;transition:box-shadow .25s}
 .dc b{font-size:13px;font-weight:500}.dc small{font-size:11px;color:var(--t3);line-height:1.35}
 .dc.wide{grid-column:1/-1}
-.dc.hit,.rule.hit{box-shadow:0 0 0 1.5px var(--tx)}
-.segm{display:flex;background:#111;border-radius:14px;padding:3px;gap:2px}
-.segm button{flex:1;min-height:40px;border-radius:11px;font-size:12.5px;color:var(--t2)}
-.segm button.on{background:#2a2a2a;color:var(--tx)}
+.dc.hit,.rule.hit{border-color:var(--tx);box-shadow:0 0 0 .5px var(--tx)}
+.segm{display:flex;border:1px solid var(--ln);border-radius:14px;overflow:hidden}
+.segm button{flex:1;min-height:40px;font-size:12.5px;color:var(--t2)}.segm button+button{border-left:1px solid var(--ln)!important}
+.segm button.on{background:var(--tx);color:var(--onac);font-weight:600}
 .exl{font:500 10.5px 'Geist Mono',monospace;color:var(--t3);display:flex;flex-wrap:wrap;gap:4px 10px}
-.rule{display:flex;align-items:center;gap:10px;padding:10px 4px 10px 12px;border-radius:18px;background:var(--s2);margin-top:8px;transition:box-shadow .25s,opacity .25s}
+.rule{display:flex;align-items:center;gap:10px;padding:10px 4px 10px 12px;border-radius:18px;border:1px solid var(--ln);margin-top:8px;transition:box-shadow .25s,border-color .25s,opacity .25s}
 .rule.off{opacity:.5}
 .rule .no{font:600 12px 'Geist Mono',monospace;color:var(--t3);width:18px}
 .rule p{flex:1;margin:0;font-size:13.5px;color:var(--t2);line-height:1.7}
-.tok{color:var(--tx);background:#262626;border-radius:8px;padding:2px 7px;white-space:nowrap}
+.tok{color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:1px 7px;white-space:nowrap}
 .sw{width:48px;height:48px;display:grid;place-items:center;flex:none}
 .sw i{width:36px;height:22px;border-radius:11px;background:#333;position:relative;transition:background .2s}
 .sw i:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#8a8a8a;transition:transform .25s var(--e),background .2s}
@@ -109,53 +105,56 @@
 .nb.slot .pc{width:32px;height:32px;border-radius:16px;background:var(--tx);color:#111;display:grid;place-items:center}
 .nb.tone{justify-content:center;background:radial-gradient(circle,#ffffff2a 1.2px,transparent 1.6px) 0 0/6px 6px,#161616;box-shadow:inset 0 0 0 1px #2e2e2e;transition:background-size .4s var(--e)}
 .nb.tone:hover{background-size:5px 5px}
-.tester{background:var(--s2);border-radius:18px;padding:12px;margin-top:8px}
-.tester .opts{display:flex;flex-wrap:wrap;gap:6px}
-.tester .opts button{min-height:40px;padding:0 12px;border-radius:14px;background:#222;font-size:12.5px;color:var(--t2)}
-.tester .opts button.on{background:var(--tx);color:#111}
+.tester{border:1px solid var(--ln);border-radius:18px;padding:12px;margin-top:8px}
+.topts{display:flex;flex-wrap:wrap;gap:6px}
+.topts button{min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--ln)!important;font-size:12.5px;color:var(--t2)}
+.topts button.on{background:var(--tx);color:var(--onac);border-color:var(--tx)!important;font-weight:500}
 .tres{font-size:13px;color:var(--t2);margin-top:10px;min-height:22px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .tres b{color:var(--tx);font-weight:500}
-.openq{background:#141922;border-radius:18px;padding:4px 12px;margin-top:8px}
-.openq div{display:flex;align-items:center;gap:8px;min-height:48px;font-size:13px;color:var(--t2);border-bottom:1px solid #1f2633}
+.openq{border:1px solid #2f3d58;border-radius:18px;padding:4px 12px;margin-top:8px}
+.openq div{display:flex;align-items:center;gap:8px;min-height:48px;font-size:13px;color:var(--t2);border-bottom:1px solid var(--ln)}
 .openq div:last-child{border:0}.openq em{margin-left:auto;font-style:normal}
 .fine{font-size:11.5px;color:var(--t3);margin:12px 4px 0}
 /* new rule sheet */
-.scrim{position:absolute;inset:0;background:#0009;z-index:35;opacity:0;pointer-events:none;transition:opacity .25s}
-.scrim.on{opacity:1;pointer-events:auto}
-.nr{position:absolute;left:8px;right:8px;bottom:8px;border-radius:30px;background:#1c1c1c;z-index:36;padding:10px 18px 16px;transform:translateY(110%);transition:transform .38s var(--e)}
+.nr{position:absolute;left:0;right:0;bottom:0;border-radius:28px 28px 0 0;background:var(--s1);box-shadow:0 -1px 0 var(--ln);z-index:36;padding:0 16px 16px;transform:translateY(105%);transition:transform .38s var(--e)}
 .nr.on{transform:none}
-.nr .gb{width:36px;height:4px;border-radius:2px;background:#444;margin:0 auto 10px}
-.nr h5{margin:0;font-size:17px;font-weight:600}
+.nr .gb{width:36px;height:4px;border-radius:2px;background:#6A6A6A;margin:15px auto 15px}
+.nr h5{margin:4px 0 0;font-size:19px;font-weight:600}
 .bsent{font-size:19px;line-height:1.9;font-weight:500;margin:10px 0 6px;color:var(--t2)}
-.bl{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 9px;border-radius:11px;background:#252525;color:#777;border-bottom:2px dashed #444;line-height:1.3;vertical-align:middle}
-.bl.set{color:var(--tx);background:#2c2c2c;border-bottom-color:transparent}
+.bl{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 9px;border-radius:11px;border:1px dashed #444!important;color:#777;line-height:1.3;vertical-align:middle}
+.bl.set{color:var(--tx);border:1px solid var(--ln)!important}
 .bl.act{color:var(--tx);box-shadow:0 0 0 1.5px var(--tx)}
 .nopts{display:flex;flex-wrap:wrap;gap:6px;min-height:92px;align-content:flex-start}
-.nopts button{min-height:40px;padding:0 12px;border-radius:14px;background:#262626;font-size:12.5px;display:inline-flex;align-items:center;gap:5px}
-.nopts button.on{background:var(--tx);color:#111}
-.prev{background:#111;border-radius:14px;padding:10px 12px;margin-top:8px}
+.nopts button{min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--ln)!important;font-size:12.5px;display:inline-flex;align-items:center;gap:5px}
+.nopts button.on{background:var(--tx);color:var(--onac);border-color:var(--tx)!important;font-weight:500}
+.prev{border:1px solid var(--ln);border-radius:18px;padding:10px 12px;margin-top:8px}
 .pd{display:grid;grid-template-columns:repeat(20,1fr);gap:4px}.pd i{aspect-ratio:1;border-radius:50%;background:#2a2a2a;transition:background .3s,transform .3s var(--e)}
 .pd i.on{background:var(--tx);transform:scale(1.15)}
 .prev small{display:block;color:var(--t3);font-size:11.5px;margin-top:7px}.prev small b{color:var(--tx)}
 .bb{display:flex;gap:8px;margin-top:12px}
-.bb button{flex:1;min-height:52px;border-radius:26px;background:var(--s3);font-weight:500}
-.bb button.pri{background:var(--tx);color:#111}.bb button:disabled{opacity:.35;cursor:default}
+.bb button{flex:1;height:54px;border-radius:27px;box-shadow:inset 0 0 0 1px #3a3a3a;font-weight:600!important;font-size:16px;text-align:center!important}
+.bb button.pri{background:var(--tx);color:var(--onac);box-shadow:none}.bb button:disabled{opacity:.35;cursor:default}
 .mf{display:inline-flex;vertical-align:-3px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px 10px}
+.tiles .tl{font-size:12px;color:var(--t2);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.au{background:#1d1d1d}.tile.au:after{background:none}
+.tile.au .wv2{position:absolute;inset:0;display:flex;gap:2px;align-items:center;justify-content:center}.tile.au .wv2 i{width:2.5px;border-radius:2px;background:var(--t3)}
 .side .swatch{display:flex;gap:10px;margin:8px 0}
 </style></head><body>
 <h1>Stash: Vault</h1>
-<p class="lede">This is the final Vault for review. The frosted folders stay as you approved them. Inside a folder, smaller glass folders come first and files follow as small plain cards. Organise now reads top to bottom: default folders, your rules with New rule first, then a link tester.</p>
+<p class="lede">The Vault, rebuilt on your earlier Stash look: one dark surface, the Claude-style tabs, uppercase mono labels, bordered chips and groups, and a Saved today grid like your earlier Library page. The frosted folders stay exactly as you approved them. Inside a folder, smaller glass folders come first and files follow as cards. Organise reads top to bottom: default folders, your rules with New rule first, then a link tester.</p>
 
 <div class="wrap">
  <div>
   <div class="ph" id="ph"></div>
-  <div class="ctl" id="cBase"><span class="lb">Base folder icons (Music, GIFs, Playlists, Photos, Live)</span><button data-k="etch" class="on">Etched</button><button data-k="tab">On the tab</button><button data-k="badge">Badge</button><button data-k="cut">Cut-out</button></div>
-  <div class="ctl" id="cFile"><span class="lb">Files inside a folder</span><button data-k="card" class="on">Plain cards</button><button data-k="sleeve">Frosted sleeve</button></div>
+  <div class="ctl" id="cBase"><span class="lb">Base folder icons</span><button data-k="etch" class="on">Etched</button><button data-k="tab">Tab</button><button data-k="badge">Badge</button><button data-k="cut">Cut-out</button></div>
+  <div class="ctl" id="cFile"><span class="lb">Files inside a folder</span><button data-k="card" class="on">Plain cards</button><button data-k="sleeve">Sleeves</button></div>
   <div class="ctl" id="cNew"><span class="lb">New rule button in Organise</span><button data-k="sent" class="on">Sentence</button><button data-k="slot">Slot</button><button data-k="tone">Halftone</button></div>
-  <div class="ctl" id="cTint"><span class="lb">Folder colour</span><button data-k="tint" class="on">Tinted glass</button><button data-k="mono">Plain glass</button></div>
+  <div class="ctl" id="cTint"><span class="lb">Folder colour</span><button data-k="tint" class="on">Tinted</button><button data-k="mono">Plain</button></div>
   <div class="ctl"><span class="lb">Demo</span><button id="bReset">Start again</button></div>
  </div>
  <div class="side">
+  <div class="box"><h3>What changed in this round</h3><ul><li><b>The earlier base is back:</b> the 9:41 status bar, title with round Search and Organise buttons, bordered filter chips, uppercase mono labels and the icon-only tabs.</li><li><b>Saved today</b> is the grid from your earlier Library page, under the folders.</li><li><b>Organise and New rule</b> now use bordered groups and the share sheet's white and outlined buttons.</li><li><b>The later options are still switches:</b> base folder icons, files inside a folder, the New rule button and folder colour.</li></ul></div>
   <h3>Try this</h3>
   <ul>
    <li><b>Tap a chip</b> (Video, Audio, GIF, Playlists, Photos). Folders that don't match fade out and the rest close up.</li>
@@ -194,6 +193,7 @@ const F=[{n:'YouTube',c:24,t:['video','audio'],a:[1,6],stk:[['play',88,14,-12],[
  {n:'Instagram',c:6,t:['video','photo'],a:[3,4],stk:[['heart',90,20,12]]},
  {n:'Music',c:9,t:['audio'],a:[2,0],base:1},{n:'GIFs',c:14,t:['gif'],a:[4,7],base:1},
  {n:'Playlists',c:3,t:['video','playlist'],a:[3,5],base:1,sub:'folders'},{n:'Photos',c:31,t:['photo'],a:[0,6],base:1},{n:'Live',c:2,t:['video','live'],a:[6,1],base:1}];
+const RECENTS=[['Morning rain ambience','41:20',2,1],['Skate park line','1:12',0],['Night market walk','12:08',6],['Cat on a keyboard','GIF',7]];
 const CH=[['all','All'],['video','Video'],['audio','Audio'],['gif','GIF'],['playlist','Playlists'],['photo','Photos']];
 function papers(f){return `<span class="pp a" style="--a:${art(f.a[0])}"></span><span class="pp c" style="--a:${art(f.a[1])}"></span>`}
 function mark(f){if(!f.base)return '';const n=f.n;
@@ -208,14 +208,16 @@ function mf(n,w=16){const t=TINT[n]||'#9a9aa6',h=Math.round(w*.875),fr='M1.5 11a
  return `<span class="mf" aria-hidden="true"><svg width="${w}" height="${h}" viewBox="0 0 32 28"><path d="M2 5a3 3 0 0 1 3-3h7l2.5 2.5H27a3 3 0 0 1 3 3V22H2z" fill="${t}"/><rect x="8" y="4.2" width="15" height="13" rx="1.6" fill="#fff" transform="rotate(-7 15 11)"/><path d="${fr}" fill="rgba(214,219,229,.84)"/><path d="${fr}" fill="${t}" opacity=".16"/><path d="${fr}" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width=".9"/></svg></span>`}
 /* ---------- the Vault ---------- */
 function boot(){ph.className="ph"+(TINTED?"":" plain");
- ph.innerHTML=`<span class="sb">14:01</span><span class="demo">Demo data</span><div class="view" id="main"><div class="hdr"><div class="tt"><h4>Vault</h4><small>108 items · 3.1 GB</small></div><button class="rb og" aria-label="Organise">${IC.org}</button><button class="rb" aria-label="Search">${IC.search}</button></div>
+ ph.innerHTML=`${SB}<span class="demo">Demo</span><div class="view" id="main"><div class="hdr"><div class="tt"><h4>Vault</h4><small>108 items · 3.1 GB</small></div><button class="rb" aria-label="Search">${IC.search}</button><button class="rb og" aria-label="Organise">${IC.org}</button></div>
  <div class="chips" role="tablist">${CH.map(([k,n],i)=>`<button data-f="${k}" class="${i?'':'on'}">${n}</button>`).join('')}</div>
- <div class="lib">${F.map((f,i)=>`<div class="fc" data-i="${i}" tabindex="0" role="button" aria-label="${f.n}, ${f.c} ${f.sub||'items'}">${fold(f)}<div class="meta"><div class="fn">${f.n}</div><div class="fcnt">${f.subs?f.subs.length+' folders · ':''}${f.c} ${f.sub||(f.n=='Music'?'tracks':'items')}</div></div></div>`).join('')}</div></div>
+ <div class="lib">${F.map((f,i)=>`<div class="fc" data-i="${i}" tabindex="0" role="button" aria-label="${f.n}, ${f.c} ${f.sub||'items'}">${fold(f)}<div class="meta"><div class="fn">${f.n}</div><div class="fcnt">${f.subs?f.subs.length+' folders · ':''}${f.c} ${f.sub||(f.n=='Music'?'tracks':'items')}</div></div></div>`).join('')}</div>
+ <div class="sec" style="margin-top:26px">Saved today<button class="sa">See all</button></div><div class="tiles">${RECENTS.map(([n,len,a,au])=>`<div class="rt" tabindex="0" role="button"><div class="tile ${au?'au':''}" style="--a:${art(a)}">${au?`<span class="wv2">${[8,16,22,12,18,24,10,14,6,12,20].map(h=>`<i style="height:${h}px"></i>`).join('')}</span>`:''}<b>${len}</b></div><div class="tl">${n}</div></div>`).join('')}</div></div>
  ${tabsHTML(2,2,0)}<div class="scrim"></div><div class="nr"></div><div class="snk"></div>`;
  $$('.fc',ph).forEach((e,i)=>{an(e,[{opacity:0,transform:'translateY(22px) scale(.95)'},{opacity:1,transform:'none'}],{duration:500,delay:60+i*50,easing:E,fill:'backwards'});
   let tm;e.onpointerdown=()=>{tm=setTimeout(()=>e.classList.add('press'),120)};e.onpointerup=e.onpointerleave=()=>{clearTimeout(tm);e.classList.remove('press')};
   e.onclick=()=>openFolder(e);e.onkeydown=k=>{if(k.key=='Enter'||k.key==' '){k.preventDefault();openFolder(e)}}});
- $$('.chips button',ph).forEach(c=>c.onclick=()=>filter(c));$('.og',ph).onclick=openOrg}
+ $$('.chips button',ph).forEach(c=>c.onclick=()=>filter(c));$('.og',ph).onclick=openOrg;
+ $$('.rt',ph).forEach(r=>r.onclick=()=>snack(ph,`Opens ${$('.tl',r).textContent} in the viewer`));$('.sa',ph).onclick=()=>snack(ph,'Shows everything by date')}
 function flip(els,mut){const r0=new Map(els.map(e=>[e,e.getBoundingClientRect()]));mut();els.forEach(e=>{if(e.style.display=='none')return;const a=r0.get(e),b=e.getBoundingClientRect();if(!a.width){an(e,[{opacity:0,transform:'scale(.85)'},{opacity:1,transform:'none'}],{duration:360,easing:E});return}const dx=a.left-b.left,dy=a.top-b.top;if(dx||dy)an(e,[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:420,easing:E})})}
 function filter(c){$$('.chips button',ph).forEach(x=>x.classList.toggle('on',x===c));const k=c.dataset.f,all=$$('.fc',ph),fits=e=>k=='all'||F[e.dataset.i].t.includes(k);
  const hide=all.filter(e=>e.style.display!='none'&&!fits(e));hide.forEach(e=>an(e,[{opacity:1},{opacity:0,transform:'scale(.85)'}],{duration:180,easing:'ease-in'}));
@@ -232,7 +234,7 @@ function inside(f){const subs=f.subs||[];return `<div class="hdr"><button class=
 function openFolder(fc){const f=F[fc.dataset.i];if(!f.subs)f.subs=[];const fr=$('.fold',fc).getBoundingClientRect(),pr=ph.getBoundingClientRect();
  const fv=document.createElement('div');fv.className='fv';fv.innerHTML=inside(f);ph.appendChild(fv);ph._fv=fv;ph._f=f;
  const t=fr.top-pr.top,l=fr.left-pr.left,b=pr.bottom-fr.bottom,r=pr.right-fr.right;
- an(fv,[{clipPath:`inset(${t}px ${r}px ${b}px ${l}px round 16px)`},{clipPath:'inset(0 0 0 0 round 42px)'}],{duration:460,easing:E});
+ an(fv,[{clipPath:`inset(${t}px ${r}px ${b}px ${l}px round 16px)`},{clipPath:'inset(0 0 0 0 round 36px)'}],{duration:460,easing:E});
  const cx=fr.left+fr.width/2,cy=fr.top+fr.height/2;
  $$('.sf,.fl',fv).forEach((it,i)=>{const ir=it.getBoundingClientRect();an(it,[{transform:`translate(${cx-ir.left-ir.width/2}px,${cy-ir.top-ir.height/2}px) scale(.3)`,opacity:0},{transform:'none',opacity:1}],{duration:540,delay:120+i*30,easing:E,fill:'backwards'})});
  bindInside(fv,f)}
@@ -242,9 +244,9 @@ function bindInside(fv,f){$('.bk',fv).onclick=()=>{an(fv,[{opacity:1},{opacity:0
 function redrawInside(){if(ph._fv&&ph._fv.isConnected){ph._fv.innerHTML=inside(ph._f);bindInside(ph._fv,ph._f)}}
 /* ---------- Organise ---------- */
 const KIND={video:'a video',audio:'audio only',gif:'a GIF',playlist:'a playlist',live:'live',photo:'a photo',any:'anything'};
-let RULES=[{id:1,kind:'any',site:'channel:No Boilerplate',to:'Learn Rust',on:true},{id:2,kind:'video',site:'instagram.com',to:'Instagram/Reels',on:true}];
+let RULES=[{id:1,kind:'any',site:'channel:Ferris Lab',to:'Learn Rust',on:true},{id:2,kind:'video',site:'instagram.com',to:'Instagram/Reels',on:true}];
 const DEF=[{id:'d1',kind:'playlist',to:null,lab:'A folder per playlist',sm:'Every playlist · Playlists/its name'},{id:'d2',kind:'audio',to:'Music',lab:'Music',sm:'Anything audio only'},{id:'d3',kind:'gif',to:'GIFs',lab:'GIFs',sm:'Every GIF'},{id:'d4',kind:'live',to:'Live',lab:'Live',sm:'Live recordings'}];
-const TESTS=[{l:'A YouTube video',site:'youtube.com',kind:'video'},{l:'A No Boilerplate playlist',site:'youtube.com',kind:'playlist',ch:'No Boilerplate'},{l:'A SoundCloud track',site:'soundcloud.com',kind:'audio'},{l:'A GIF from X',site:'x.com',kind:'gif'},{l:'An Instagram reel',site:'instagram.com',kind:'video'}];
+const TESTS=[{l:'A YouTube video',site:'youtube.com',kind:'video'},{l:'A Ferris Lab playlist',site:'youtube.com',kind:'playlist',ch:'Ferris Lab'},{l:'A SoundCloud track',site:'soundcloud.com',kind:'audio'},{l:'A GIF from X',site:'x.com',kind:'gif'},{l:'An Instagram reel',site:'instagram.com',kind:'video'}];
 const SITEN={'youtube.com':'YouTube','x.com':'X','instagram.com':'Instagram','soundcloud.com':'SoundCloud'};
 const hits=(r,t)=>r.on&&(r.kind=='any'||r.kind==t.kind)&&(r.site=='any'||(r.site.startsWith('channel:')?t.ch==r.site.slice(8):t.site==r.site));
 const elseTo=t=>ELSE=='site'?SITEN[t.site]:ELSE=='kind'?({video:'Videos',audio:'Music',gif:'GIFs',playlist:'Playlists',photo:'Photos',live:'Live'}[t.kind]):'Stash';
@@ -259,16 +261,16 @@ function orgHTML(){const t=TEST!=null?TESTS[TEST]:null,w=t?where(t):null;
  <div class="sec">Default<span>when no rule matches</span></div><div class="dgrid">${DEF.map(d=>`<div class="dc ${w&&w.id==d.id?'hit':''}">${mf(d.to||'Playlists',30)}<b>${d.lab}</b><small>${d.sm}</small></div>`).join('')}
  <div class="dc wide ${w&&w.id=='else'?'hit':''}"><b>Everything else</b><div class="segm">${[['site','By site'],['kind','By kind'],['one','One folder']].map(([k,n])=>`<button data-k="${k}" class="${ELSE==k?'on':''}">${n}</button>`).join('')}</div><div class="exl">${(ELSE=='site'?[['youtube.com','YouTube'],['x.com','X'],['instagram.com','Instagram']]:ELSE=='kind'?[['A video','Videos'],['A photo','Photos'],['Live','Live']]:[['Everything','Stash']]).map(([a,b])=>`<span>${a} → ${mf(b,14)} ${b}</span>`).join('')}</div></div></div>
  <div class="sec">Rules<span>checked first, top to bottom</span></div>${newBtn()}${RULES.map((r,i)=>`<div class="rule ${r.on?'':'off'} ${w&&w.id==r.id?'hit':''}" data-id="${r.id}"><span class="no">${i+1}</span><p>${sentence(r)}</p><button class="sw ${r.on?'on':''}" role="switch" aria-checked="${r.on}" aria-label="Rule ${i+1}"><i></i></button></div>`).join('')}
- <div class="sec">Try a link</div><div class="tester"><div class="opts">${TESTS.map((x,i)=>`<button data-i="${i}" class="${TEST===i?'on':''}">${x.l}</button>`).join('')}</div><div class="tres">${w?`Goes to ${mf(w.to.split('/')[0],16)} <b>${w.to}</b> · ${w.why}`:'Pick one to see where it would go.'}</div></div>
+ <div class="sec">Try a link</div><div class="tester"><div class="topts">${TESTS.map((x,i)=>`<button data-i="${i}" class="${TEST===i?'on':''}">${x.l}</button>`).join('')}</div><div class="tres">${w?`Goes to ${mf(w.to.split('/')[0],16)} <b>${w.to}</b> · ${w.why}`:'Pick one to see where it would go.'}</div></div>
  <div class="sec">Not decided yet</div><div class="openq"><div>${IC.folder}Base folder: Downloads/Stash<em class="pill-tag open">Open</em></div><div>${IC.retry.replace('width="20" height="20"','width="18" height="18"')}How long finished items stay<em class="pill-tag open">Open</em></div></div>
  <p class="fine">Rules only decide where new downloads go. They never move files you already have.</p>`}
 function openOrg(){const o=document.createElement('div');o.className='org';ph.appendChild(o);ph._org=o;drawOrg();an(o,[{transform:'translateX(100%)'},{transform:'none'}],{duration:420,easing:E})}
 function drawOrg(){const o=ph._org;if(!o||!o.isConnected)return;const first=new Map($$('.rule',o).map(e=>[e.dataset.id,e.getBoundingClientRect().top]));const sc=o.scrollTop;o.innerHTML=orgHTML();o.scrollTop=sc;
- $$('.rule',o).forEach(e=>{const y=first.get(e.dataset.id);if(y==null)an(e,[{opacity:0,transform:'scale(.95)',background:'#333'},{opacity:1,transform:'none',background:'#181818'}],{duration:600,easing:E});else{const d=y-e.getBoundingClientRect().top;if(d)an(e,[{transform:`translateY(${d}px)`},{transform:'none'}],{duration:380,easing:E})}});
+ $$('.rule',o).forEach(e=>{const y=first.get(e.dataset.id);if(y==null)an(e,[{opacity:0,transform:'scale(.95)',background:'#2a2a2a'},{opacity:1,transform:'none',background:'rgba(0,0,0,0)'}],{duration:600,easing:E});else{const d=y-e.getBoundingClientRect().top;if(d)an(e,[{transform:`translateY(${d}px)`},{transform:'none'}],{duration:380,easing:E})}});
  $('.bk',o).onclick=()=>{an(o,[{transform:'none'},{transform:'translateX(100%)'}],{duration:300,easing:'cubic-bezier(.4,0,1,1)',fill:'forwards'}).finished.then(()=>o.remove());if(RM)o.remove()};
  $$('.segm button',o).forEach(b=>b.onclick=()=>{ELSE=b.dataset.k;drawOrg()});
  $$('.rule .sw',o).forEach(s=>s.onclick=()=>{const r=RULES.find(x=>x.id==s.parentNode.dataset.id);r.on=!r.on;drawOrg()});
- $$('.tester .opts button',o).forEach(b=>b.onclick=()=>{TEST=TEST===+b.dataset.i?null:+b.dataset.i;drawOrg()});
+ $$('.tester .topts button',o).forEach(b=>b.onclick=()=>{TEST=TEST===+b.dataset.i?null:+b.dataset.i;drawOrg()});
  $('.addr',o).onclick=newRule}
 /* ---------- new rule, filled in as a sentence ---------- */
 const RECENT=[['youtube.com','video'],['youtube.com','video'],['youtube.com','audio'],['x.com','gif'],['x.com','video'],['instagram.com','photo'],['youtube.com','playlist'],['soundcloud.com','audio'],['youtube.com','video'],['x.com','gif'],['instagram.com','video'],['youtube.com','live'],['youtube.com','video'],['x.com','gif'],['soundcloud.com','audio'],['instagram.com','photo'],['youtube.com','audio'],['x.com','video'],['youtube.com','video'],['instagram.com','video']];

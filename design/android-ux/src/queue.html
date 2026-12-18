@@ -1,13 +1,41 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Stash: Queue</title>
-<meta name="claude:search" content="Final interactive design of the Queue tab in Stash, the Android download app. A spotlight shows every running download at once with priority, Edge and Hairline progress, round gloss icons, halftone rows and a Do it now button. Rows open the download page.">
+<meta name="claude:search" content="Final interactive design of the Queue tab in Stash, the Android download app, rebuilt on the earlier Stash look: the share sheet's folder-tab card leads the Running section, grouped rows with hairline progress follow, and review switches cover layout, progress, row pictures, folder icons and Do it now.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
 <style>
 /*@base.css*/
-/* ---------- round icons ---------- */
+/* lead card: the share sheet's card with progress under the title */
+.lead{height:var(--h,292px);cursor:pointer}
+.lead .pg{margin-top:12px}
+.lead .lrow{display:flex;align-items:center;gap:8px;margin-top:6px}
+.lead .dt{flex:1;min-width:0;font:500 11.5px 'Geist Mono',monospace;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lead.held .bg{filter:blur(6px) brightness(.4) saturate(.4)}
+.lead.held .stat .n{color:#bdbdbd}
+.spot{position:relative}
+svg.rim{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:visible}
+.rim .tr{stroke:#ffffff14;stroke-width:2;fill:none}
+.rim .lt{stroke:#fff;stroke-width:2.4;fill:none;stroke-linecap:round;transition:stroke-dashoffset .3s linear}
+.lv svg.rim .lt{stroke:var(--red);stroke-dasharray:14 86;animation:orbit 3s linear infinite}
+@keyframes orbit{to{stroke-dashoffset:-100}}
+.P-edge .pg,.P-edgeb .pg{display:none}
+.P-hair svg.rim,.P-tone svg.rim{display:none}
+.P-hair .pg .ht,.P-tone .pg .hb{display:none}
+/* small cards for Split and Lead and cards */
+.mc{position:relative;border-radius:18px;overflow:hidden;background:#26262a;cursor:pointer;flex:none}
+.mc .bg{position:absolute;inset:-30px;background:var(--a);filter:blur(6px) brightness(.62) saturate(1.1)}
+.mc .stat{top:10px;right:11px}.mc .stat .l{font-size:9.5px;margin-bottom:3px}.mc .stat .n{font-size:20px}.mc .stat .u{font-size:11px}
+.mc .mt{position:absolute;left:11px;right:11px;bottom:16px;z-index:2;font-size:12.5px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mc .pg2{position:absolute;left:11px;right:11px;bottom:8px;z-index:2}
+.mc .pg2 .hb,.mc .pg2 .ht{margin:0}
+.mc.held .bg{filter:blur(6px) brightness(.35) saturate(.4)}
+.mc .si{display:none}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.deck{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:8px -16px 0;padding:0 16px}
+.deck::-webkit-scrollbar{display:none}
+/* round row pictures (the iteration options) */
 .orb{width:40px;height:40px;border-radius:50%;flex:none;position:relative;overflow:hidden;background:var(--a);box-shadow:inset 0 0 0 1px #ffffff1f,inset 0 -6px 12px #0006}
 .orb:after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 32% 26%,#ffffffb0 0 6%,#ffffff26 22%,transparent 46%)}
 .orb.frost{background:none}
@@ -15,169 +43,72 @@
 .orb.frost:after{background:radial-gradient(circle at 32% 24%,#ffffff8c 0 8%,transparent 40%),linear-gradient(#ffffff38,#ffffff0d);box-shadow:inset 0 0 0 1px #ffffff55}
 .orb.bead:after{background:radial-gradient(ellipse 60% 34% at 50% 12%,#ffffffcc,#ffffff00 70%),radial-gradient(ellipse 70% 40% at 50% 100%,#ffffff40,transparent 70%)}
 .orb.bead{box-shadow:inset 0 0 0 1px #ffffff2e,inset 0 -10px 14px #0008,0 3px 8px #0007}
-.orb .ring{position:absolute;inset:0;z-index:2}
-.orb.lv{box-shadow:inset 0 0 0 2px var(--red)}
-.ow{position:relative;width:44px;height:44px;display:grid;place-items:center;flex:none}
-.ow svg.or{position:absolute;inset:0}
+.ow{position:relative;width:62px;height:44px;display:grid;place-items:center;flex:none}
+.ow svg.or{position:absolute;left:9px;top:0}
 .ow svg.or .tr{stroke:#ffffff1c;stroke-width:2.2;fill:none}
 .ow svg.or .lt{stroke:#fff;stroke-width:2.2;fill:none;stroke-linecap:round;transition:stroke-dashoffset .3s linear}
 .ow.lv svg.or .lt{stroke:var(--red)}
-/* ---------- spotlight ---------- */
-.spot{display:flex;flex-direction:column;gap:8px}
-.pz{position:relative;border-radius:26px;overflow:hidden;background:#1a1a1a;cursor:pointer;flex:none}
-.pz .bg{position:absolute;inset:-12px;background:var(--a);filter:blur(6px) brightness(.55) saturate(1.2);transform:scale(1.04)}
-.pz .gl{position:absolute;inset:0;background:radial-gradient(circle,#0000 1.2px,#00000066 1.6px) 0 0/6px 6px}
-.pz .si{left:auto;right:12px;top:12px}
-.pz .top{position:absolute;left:14px;top:14px;display:flex;gap:6px;z-index:2}
-.chip{font:500 11px Geist,sans-serif;padding:3px 9px;border-radius:99px;background:#0008;color:#e8e8e6;backdrop-filter:blur(6px)}
-.chip.pri{background:var(--tx);color:#111;display:inline-flex;align-items:center;gap:3px}
-.chip.lv{background:var(--red);color:#fff;display:inline-flex;align-items:center;gap:4px}
-.chip.held{background:#0009;color:#cfcfcf}
-.pz .bot{position:absolute;left:16px;right:14px;bottom:30px;display:flex;align-items:flex-end;gap:10px;z-index:2}
-.pz .tl{flex:1;min-width:0;font-size:14px;font-weight:500;line-height:1.3}
-.pz .tl b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pz .tl small{display:flex;align-items:center;gap:4px;color:#cfcfcf;font-size:11.5px;font-weight:400;margin-top:2px;white-space:nowrap}
-.pz .num{font:600 44px/0.9 'Geist Mono',monospace;letter-spacing:-.04em}
-.pz .num i{font-style:normal;font-size:18px;letter-spacing:0;margin-left:2px;color:#cfcfcf}
-.pz .dt{position:absolute;left:16px;right:16px;bottom:11px;font:500 11px 'Geist Mono',monospace;color:#bdbdbd;z-index:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pz .hl{position:absolute;left:16px;right:16px;bottom:27px;height:1px;background:#ffffff2e;z-index:2;display:none}
-.pz .hl i{position:absolute;left:0;top:-.5px;height:2px;border-radius:1px;background:#fff;width:calc(var(--p,0)*100%);transition:width .3s linear}
-.pz.lv .hl i{background:var(--red);width:100%;animation:sweep 1.6s linear infinite}
-@keyframes sweep{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
-.pz .ht{position:absolute;left:16px;right:16px;bottom:25px;height:6px;z-index:2;display:none;background:radial-gradient(circle,#ffffff2e 1.1px,transparent 1.5px) 0 0/5px 6px}
-.pz .ht i{position:absolute;inset:0 auto 0 0;width:calc(var(--p,0)*100%);background:radial-gradient(circle,#fff 1.3px,transparent 1.7px) 0 0/5px 6px;transition:width .3s linear}
-.pz.lv .ht i{width:100%;background:radial-gradient(circle,var(--red) 1.3px,transparent 1.7px) 0 0/5px 6px}
-.pz svg.rim{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:visible}
-.rim .tr{stroke:#ffffff22;stroke-width:2;fill:none}
-.rim .lt{stroke:#fff;stroke-width:2.4;fill:none;stroke-linecap:round;transition:stroke-dashoffset .3s linear}
-.pz.lv .rim .lt{stroke:var(--red);stroke-dasharray:14 86;animation:orbit 3s linear infinite}
-@keyframes orbit{to{stroke-dashoffset:-100}}
-.P-hair .pz .hl,.P-tone .pz .ht{display:block}
-.P-hair .pz svg.rim,.P-tone .pz svg.rim,.P-edge .pz .hl{display:none}
-.pz.held .bg{filter:blur(6px) brightness(.32) saturate(.4)}
-.pz.held .num{color:#8a8a8a}
-/* small zones (split and cards) */
-.pz.sm .num{font-size:24px}.pz.sm .num i{font-size:12px}
-.pz.sm .bot{left:12px;right:10px;bottom:24px}
-.pz.sm .tl{font-size:12px}.pz.sm .tl small{display:none}
-.pz.sm .dt{left:12px;bottom:8px;font-size:10px}
-.pz.sm .hl,.pz.sm .ht{left:12px;right:12px;bottom:20px}
-.pz.sm .top{left:10px;top:10px}.pz.sm .chip{font-size:10px;padding:2px 7px}
-.pz.sm .si{display:none}
-.split{display:flex;gap:8px}.split .col{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0}
-.deck{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
-.deck::-webkit-scrollbar{display:none}
-/* lines under the lead */
-.ol{display:flex;align-items:center;gap:10px;min-height:56px;padding:4px 4px 4px 2px;border-radius:16px;cursor:pointer}
-.ol:hover{background:#171717}
-.ol .tx{flex:1;min-width:0}
-.ol .tx b{display:block;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ol .tx small{display:block;font:500 10.5px 'Geist Mono',monospace;color:var(--t3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ol .tx small.r{color:#ff8f8f}
-.hl2{height:1px;background:#ffffff22;margin-top:6px;position:relative}
-.hl2 i{position:absolute;left:0;top:-.5px;height:2px;border-radius:1px;background:#fff;width:calc(var(--p,0)*100%);transition:width .3s linear}
-.ol.lv .hl2 i{background:var(--red);width:100%;animation:sweep 1.6s linear infinite}
-.ol .pc{font:600 13px 'Geist Mono',monospace;min-width:38px;text-align:right}
-/* do it now */
-.bo{min-height:48px;min-width:48px;display:grid;place-items:center;flex:none}
-.bo span{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 11px 0 8px;border-radius:15px;background:#242424;color:var(--tx);font:500 12px Geist,sans-serif;white-space:nowrap;transition:background .2s}
-.bo:hover span{background:#303030}
-.bo.on span{background:var(--tx);color:#111}
-/* rows */
-.row{display:flex;align-items:center;gap:12px;min-height:64px;padding:6px 2px;border-radius:16px;cursor:pointer}
-.row:hover{background:#161616}
-.row .rt{flex:1;min-width:0}
-.row .rt b{display:block;font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.row .rt small{display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--t3);margin-top:1px;white-space:nowrap;overflow:hidden}
-.row .rt small.why{color:#d8a0a0}
-.bs-tone{margin-top:7px}
-.bs-tone .pb{height:6px;position:relative;background:radial-gradient(circle,#ffffff2e 1.1px,transparent 1.5px) 0 0/5px 6px}
-.bs-tone .pb>i{position:absolute;inset:0 auto 0 0;width:calc(var(--p,0)*100%);background:radial-gradient(circle,#fff 1.3px,transparent 1.7px) 0 0/5px 6px}
-.bs-tone.bad .pb>i{background:radial-gradient(circle,var(--red) 1.3px,transparent 1.7px) 0 0/5px 6px}
-.bs-tone.wait .pb>i{background:radial-gradient(circle,#8a8a8a 1.3px,transparent 1.7px) 0 0/5px 6px}
-.act{min-height:48px;padding:0 4px;display:grid;place-items:center;flex:none}
-.act span{height:32px;padding:0 12px;border-radius:16px;background:var(--tx);color:#111;font:600 12px Geist,sans-serif;display:inline-flex;align-items:center}
-.act.q span{background:#262626;color:var(--tx)}
-.row .ok{color:#8a8a8a;width:48px;display:grid;place-items:center}
 .mf{display:inline-flex;vertical-align:-3px}
+.jr .tt small .mf{margin:0 1px}
 /* mini download page, opened from a row */
-.dp{position:absolute;inset:0;background:var(--s1);z-index:25;padding:42px 16px 90px;overflow-y:auto}
-.dp .hero{height:190px;border-radius:26px;position:relative;overflow:hidden;margin-top:4px}
-.dp .hero .bg{position:absolute;inset:-12px;background:var(--a);filter:blur(4px) brightness(.6)}
-.dp .hero .gl{position:absolute;inset:0;background:radial-gradient(circle,#0000 1.2px,#00000066 1.6px) 0 0/6px 6px}
-.dp .hero b{position:absolute;left:16px;bottom:14px;font:600 52px/1 'Geist Mono',monospace;letter-spacing:-.04em}
-.dp h5{font-size:18px;font-weight:600;margin:16px 2px 2px}
-.dp .st{font-size:13px;color:var(--t2);margin:0 2px}
-.dp .kv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
-.dp .kv div{background:var(--s2);border-radius:16px;padding:10px 12px;font-size:11.5px;color:var(--t3)}
-.dp .kv b{display:block;font:600 15px 'Geist Mono',monospace;color:var(--tx);margin-top:2px}
-.dp .btns{display:flex;gap:8px}
-.dp .btns button{flex:1;min-height:52px;border-radius:26px;background:var(--s3);display:flex;align-items:center;justify-content:center;gap:6px;font-weight:500;font-size:13.5px}
-.dp .btns button.pri{background:var(--tx);color:#111}
-.dp .more{font-size:12.5px;color:var(--t3);margin:14px 4px}
-/* ask-first sheet */
-.scrim{position:absolute;inset:0;background:#0008;z-index:35;opacity:0;pointer-events:none;transition:opacity .25s}
-.scrim.on{opacity:1;pointer-events:auto}
-.sht{position:absolute;left:8px;right:8px;bottom:8px;border-radius:30px;background:#1c1c1c;z-index:36;padding:10px 18px 16px;transform:translateY(110%);transition:transform .35s var(--e)}
-.sht.on{transform:none}
-.sht .gb{width:36px;height:4px;border-radius:2px;background:#444;margin:0 auto 12px}
-.sht h5{margin:0 0 4px;font-size:17px;font-weight:600}
-.sht p{font-size:13px;margin:0 0 10px}
-.sht .ln{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--t2);padding:7px 0;border-top:1px solid #262626}
-.sht .ln b{color:var(--tx);font-weight:500}
-.sht .ln em{margin-left:auto;font-style:normal;font-size:11.5px;color:var(--t3);white-space:nowrap}
-.sht .bb{display:flex;gap:8px;margin-top:12px}
-.sht .bb button{flex:1;min-height:52px;border-radius:26px;background:var(--s3);font-weight:500}
-.sht .bb button.pri{background:var(--tx);color:#111}
-.fly{position:absolute;z-index:50;border-radius:50%;pointer-events:none;background:var(--a)}
-/* page */
-.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:var(--t2);margin:10px 0}
+.dp{position:absolute;inset:0;background:var(--s1);z-index:25;padding:38px 16px 24px;overflow-y:auto;scrollbar-width:none}
+.dp::-webkit-scrollbar{display:none}
+.dp .more{font-size:12.5px;color:var(--t3);margin:14px 4px 0}
+.fly{position:absolute;z-index:50;border-radius:8px;pointer-events:none;background:var(--a)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13px;color:var(--t2);margin:12px 0}
+.legend span{display:inline-flex;gap:6px;align-items:center}
 </style></head><body>
 <h1>Stash: Queue</h1>
-<p class="lede">This is the final Queue for review. Everything that's running sits together in the Spotlight at the top, the one you put first is marked, and each row opens its download page. The controls under the phone switch only between the options still open; the rest of the earlier rounds has been taken out.</p>
-<div class="legend"><span><span class="pill-tag ok">Decided</span> kept from earlier rounds</span><span><span class="pill-tag open">Open</span> your pick, using the switches</span><span><span class="pill-tag eng">Needs engine work</span> the engine can't do it yet</span></div>
+<p class="lede">The Queue, rebuilt on your earlier Stash look: one dark surface, the Claude-style tabs, uppercase mono labels, and the same folder-tab card as the share sheet. The download that's running first leads in that card, with its progress under the title. Everything else is the grouped list from your earlier Queue page: Running, Needs you, Waiting and Done today. The switches under the phone still change the options from the later rounds.</p>
+<div class="legend"><span><span class="pill-tag ok">Decided</span> kept</span><span><span class="pill-tag open">Open</span> your pick, using the switches</span><span><span class="pill-tag eng">Needs engine work</span> the engine can't do it yet</span></div>
 
 <div class="wrap">
  <div>
   <div class="ph" id="ph"></div>
-  <div class="ctl" id="cLay"><span class="lb">How running downloads share the Spotlight</span><button data-k="lines" class="on">Lead and lines</button><button data-k="split">Split</button><button data-k="deck">Lead and cards</button></div>
-  <div class="ctl" id="cProg"><span class="lb">Spotlight progress</span><button data-k="edge" class="on">Edge</button><button data-k="edgeb">Edge from the bottom</button><button data-k="hair">Hairline</button><button data-k="tone">Halftone hairline</button></div>
-  <div class="ctl" id="cOrb"><span class="lb">Round icons</span><button data-k="marble" class="on">Marble</button><button data-k="frost">Frost</button><button data-k="bead">Glass bead</button></div>
-  <div class="ctl" id="cFold"><span class="lb">Small folder icons</span><button data-k="glass" class="on">Glass with a page</button><button data-k="tint">Tinted glass</button><button data-k="line">Outline</button></div>
-  <div class="ctl" id="cAsk"><span class="lb">Do it now</span><button data-k="now" class="on">Straight away</button><button data-k="ask">Show what pauses first</button></div>
+  <div class="ctl" id="cLay"><span class="lb">Other running downloads</span><button data-k="lines" class="on">Rows</button><button data-k="split">Small cards</button><button data-k="deck">Card row</button></div>
+  <div class="ctl" id="cProg"><span class="lb">Progress on the card</span><button data-k="hair" class="on">Hairline</button><button data-k="tone">Halftone</button><button data-k="edge">Edge</button><button data-k="edgeb">Edge, bottom</button></div>
+  <div class="ctl" id="cOrb"><span class="lb">Row pictures</span><button data-k="thumb" class="on">Thumbnail</button><button data-k="marble">Marble</button><button data-k="frost">Frost</button><button data-k="bead">Bead</button></div>
+  <div class="ctl" id="cFold"><span class="lb">Small folder icons</span><button data-k="glass" class="on">Glass</button><button data-k="tint">Tinted</button><button data-k="line">Outline</button></div>
+  <div class="ctl" id="cAsk"><span class="lb">Do it now</span><button data-k="now" class="on">Straight away</button><button data-k="ask">Show what pauses</button></div>
   <div class="ctl"><span class="lb">Demo</span><button id="bReset">Start again</button><button id="bRun">Pause the demo</button></div>
  </div>
  <div class="side">
+  <div class="box"><h3>What changed in this round</h3>
+  <ul>
+   <li><b>The earlier base is back:</b> the 9:41 status bar, title with a round Clear done button, uppercase mono section labels, the icon-only tabs and the thumbnail rows with hairline progress.</li>
+   <li><b>The Spotlight is now the share sheet's card.</b> The picture, the number in the top right and the tab with the site and channel are the ones you approved for the share sheet, so a download looks the same from sharing to saving.</li>
+   <li><b>The later options are still here</b> as switches: how the other running downloads show, four progress looks, round row pictures, folder icons and Do it now.</li>
+  </ul></div>
   <h3>Try this</h3>
   <ul>
-   <li><b>Watch the Spotlight.</b> Two downloads and a live recording run at once. The lead is the one with the most attention; the others sit under it.</li>
-   <li><b>Press Do it now</b> on Paper boats in Up next. It moves into the Spotlight, and Studio session 04 goes on hold to make room. When Paper boats is saved, Studio session 04 carries on by itself.</li>
-   <li><b>Press Do it now on a running download.</b> The others that aren't live go on hold, so it gets the whole connection.</li>
+   <li><b>Watch Running.</b> Two downloads and a live recording run at once. The one in the card is the one that started first, or the one you put first.</li>
+   <li><b>Press Do it now</b> on Paper boats under Waiting. It moves into the card, and Studio session 04 goes on hold to make room. When Paper boats is saved, Studio session 04 carries on by itself.</li>
    <li><b>Retry</b> the failed one, or <b>Use mobile data</b> for the one waiting for Wi‑Fi.</li>
-   <li><b>Tap any row</b> to open its download page. When a download finishes it flies to the Vault tab.</li>
+   <li><b>Tap the card or any row</b> to open its download page. When a download finishes it moves to the Vault tab.</li>
+   <li><b>Clear done</b> empties Done today, with Undo.</li>
   </ul>
   <h3>What Do it now changes <span class="pill-tag eng">Needs engine work</span></h3>
   <ul>
-   <li><b>Order:</b> it starts next, ahead of everything queued.</li>
+   <li><b>Order:</b> it starts next, ahead of everything waiting.</li>
    <li><b>Room:</b> if every download slot is busy, the newest download that isn't live goes on hold, and resumes on its own afterwards.</li>
-   <li><b>Live recordings never pause.</b> Stopping one loses the part that's airing, so Do it now always works around them.</li>
-   <li><b>Not speed limits:</b> it doesn't change quality or the format you picked.</li>
+   <li><b>Live recordings never pause,</b> because stopping one loses the part that's airing.</li>
   </ul>
   <p class="note">Today the engine starts the oldest queued job first and can pause, resume, retry, cancel, remove and stop a live recording. It has no order you can change, so Do it now needs a priority field in the queue that <span class="mono">run_next</span> reads. Holding a job uses the existing pause. The engine stores bytes and progress but not speed, so the app works out speed and time left from how fast bytes grow.</p>
   <h3>Decided</h3>
-  <div class="dec"><span class="pill-tag ok">Decided</span><span>Sections Now, Needs you, Up next and Done today.</span><span class="pill-tag ok">Decided</span><span>Spotlight progress is Edge or Hairline only.</span><span class="pill-tag ok">Decided</span><span>Halftone bars on rows; round icons; red only for live and failures.</span><span class="pill-tag ok">Decided</span><span>The button says Do it now, with the bolt.</span></div>
+  <div class="dec"><span class="pill-tag ok">Decided</span><span>Grouped list with Running, Needs you, Waiting and Done today.</span><span class="pill-tag ok">Decided</span><span>The first running download leads in the share sheet's card.</span><span class="pill-tag ok">Decided</span><span>Red only for live recordings and failures.</span><span class="pill-tag ok">Decided</span><span>The button says Do it now, with the bolt.</span></div>
   <h3>Still open</h3>
-  <div class="dec"><span class="pill-tag open">Open</span><span>Lead and lines, Split, or Lead and cards.</span><span class="pill-tag open">Open</span><span>Which Edge or Hairline.</span><span class="pill-tag open">Open</span><span>Marble, Frost or Glass bead icons, and the folder icon.</span><span class="pill-tag open">Open</span><span>Whether Do it now asks first.</span><span class="pill-tag open">Open</span><span>How long Done today keeps items (24 hours, or until you clear them).</span></div>
-  <p class="note">Titles, sizes and speeds are demo data. The pictures are original stand-in gradients, marked "Stand-in"; the app shows each video's real frame.</p>
+  <div class="dec"><span class="pill-tag open">Open</span><span>Rows, Small cards or Card row for the other running downloads.</span><span class="pill-tag open">Open</span><span>Hairline, Halftone or one of the Edge looks.</span><span class="pill-tag open">Open</span><span>Thumbnails or round pictures in rows, and the folder icon.</span><span class="pill-tag open">Open</span><span>Whether Do it now shows what pauses first.</span><span class="pill-tag open">Open</span><span>How long Done today keeps items (24 hours, or until you clear them).</span></div>
+  <p class="note">Titles, channels, sizes and speeds are demo data. The pictures are original stand-in gradients, marked "Stand-in"; the app shows each video's real frame.</p>
  </div>
 </div>
 
 <script>
 //@base.js
 const ph=$('#ph');
-let LAY='lines',PROG='edge',ORB='marble',FOLD='glass',ASK='now',RUN=true,SLOTS=3,clock,seq=0;
+let LAY='lines',PROG='hair',ORB='thumb',FOLD='glass',ASK='now',RUN=true,SLOTS=3,clock,seq=0,CLEARED=null;
+const W=326;
 const TINT={YouTube:'#ff5a4e',X:'#7fa8ff',Instagram:'#ff7ad9',Music:'#8ff0b0',GIFs:'#ffd36e','Learn Rust':'#c6a6ff',Live:'#ff7a7a'};
-function mf(n,w=16){const t=TINT[n]||'#9a9aa6',h=Math.round(w*.875);
+function mf(n,w=15){const t=TINT[n]||'#9a9aa6',h=Math.round(w*.875);
  const back=`<path d="M2 5a3 3 0 0 1 3-3h7l2.5 2.5H27a3 3 0 0 1 3 3V22H2z" fill="${t}"/>`;
  const front='M1.5 11a2.5 2.5 0 0 1 2.5-2.5h24a2.5 2.5 0 0 1 2.5 2.5v11.5a3 3 0 0 1-3 3H4.5a3 3 0 0 1-3-3z';
  let g;if(FOLD=='glass')g=`${back}<rect x="8" y="4.2" width="15" height="13" rx="1.6" fill="#fff" transform="rotate(-7 15 11)"/><path d="${front}" fill="rgba(214,219,229,.84)"/><path d="${front}" fill="${t}" opacity=".16"/><path d="${front}" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width=".9"/><path d="M4.5 10.4h23" stroke="#fff" stroke-width=".8" stroke-linecap="round"/>`;
@@ -186,102 +117,121 @@ function mf(n,w=16){const t=TINT[n]||'#9a9aa6',h=Math.round(w*.875);
  return `<span class="mf" aria-hidden="true"><svg width="${w}" height="${h}" viewBox="0 0 32 28">${g}</svg></span>`}
 /* the jobs: demo data */
 const SEED=()=>[
- {id:1,st:'live',t:'Night market walk',site:'youtube.com',sec:1934,mb:214,to:'Live',art:6},
- {id:2,st:'run',t:'Learn Rust: ownership',site:'youtube.com',mb:412,p:.58,sp:5.6,to:'Learn Rust',art:3,pl:'video 8 of 38',start:1},
- {id:3,st:'run',t:'Studio session 04',site:'soundcloud.com',mb:38,p:.2,sp:.9,to:'Music',art:2,start:2},
- {id:4,st:'fail',t:'Rooftop timelapse',site:'x.com',mb:66,p:.41,to:'X',art:1,why:"The site stopped answering after 3 tries"},
- {id:5,st:'wifi',t:'Desk tour 2026',site:'youtube.com',mb:1240,p:0,to:'YouTube',art:4,why:'Waiting for Wi‑Fi, it’s 1.2 GB'},
- {id:6,st:'wait',t:'Paper boats',site:'instagram.com',mb:24,p:0,to:'Instagram',art:5},
- {id:7,st:'wait',t:'Cat on a keyboard',site:'x.com',mb:4,p:0,to:'GIFs',art:7,fmt:'GIF'},
- {id:8,st:'done',t:'Morning rain ambience',site:'youtube.com',mb:96,to:'Music',art:0,ago:'12 min ago'},
- {id:9,st:'done',t:'Skate park line',site:'instagram.com',mb:18,to:'Instagram',art:2,ago:'1 h ago'}];
+ {id:1,st:'live',t:'Night market walk',ch:'Wanderlens',site:'youtube.com',sec:1934,mb:214,to:'Live',art:6},
+ {id:2,st:'run',t:'Learn Rust: ownership and borrowing',ch:'Ferris Lab',site:'youtube.com',mb:412,p:.58,sp:5.6,to:'Learn Rust',art:3,pl:38,start:1},
+ {id:3,st:'run',t:'Studio session 04',ch:'Low Tide Records',site:'soundcloud.com',mb:38,p:.2,sp:.9,to:'Music',art:2,start:2},
+ {id:4,st:'fail',t:'Rooftop timelapse',ch:'@kestrel.frames',site:'x.com',mb:66,p:.41,to:'X',art:1,why:'The site stopped answering after 3 tries'},
+ {id:5,st:'wifi',t:'Desk tour 2026',ch:'Pixel Desk',site:'youtube.com',mb:1240,p:0,to:'YouTube',art:4,why:'Waiting for Wi‑Fi, it’s 1.2 GB'},
+ {id:6,st:'wait',t:'Paper boats',ch:'@inkandfold',site:'instagram.com',mb:24,p:0,to:'Instagram',art:5},
+ {id:7,st:'wait',t:'Cat on a keyboard',ch:'@meowdev',site:'x.com',mb:4,p:0,to:'GIFs',art:7},
+ {id:8,st:'done',t:'Morning rain ambience',ch:'Quiet Rooms',site:'youtube.com',mb:96,to:'Music',art:0,ago:'12 min ago'},
+ {id:9,st:'done',t:'Skate park line',ch:'@ollie.daily',site:'instagram.com',mb:18,to:'Instagram',art:2,ago:'1 h ago'}];
 let J=SEED(),VB=0;
 const act=()=>J.filter(j=>j.st=='run'||j.st=='live'||j.st=='held');
 const order=()=>act().sort((a,b)=>(b.pri|0)-(a.pri|0)||(a.st=='held')-(b.st=='held')||(a.st=='live')-(b.st=='live')||a.start-b.start);
 const fmtT=s=>{s=Math.max(0,Math.round(s));const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`};
+const size=mb=>mb>=1000?(mb/1000).toFixed(1)+' GB':Math.round(mb)+' MB';
 const left=j=>j.sp?(j.mb*(1-j.p))/j.sp:0;
 const leftTxt=j=>{const s=left(j);return s<60?`${Math.ceil(s)} s left`:`${Math.ceil(s/60)} min left`};
-function info(j){if(j.st=='live')return `Recording · ${Math.round(j.mb)} MB so far`;if(j.st=='held')return 'On hold while the first one finishes';return `${j.sp.toFixed(1)} MB/s · ${leftTxt(j)} · ${Math.round(j.mb*j.p)} of ${j.mb} MB`}
+function info(j){if(j.st=='live')return `${size(j.mb)} so far`;if(j.st=='held')return 'On hold until the first one is saved';return `${j.sp.toFixed(1)} MB/s · ${leftTxt(j)} · ${size(j.mb*j.p)} of ${size(j.mb)}`}
+/* the number in the card's top right, as on the share sheet */
+function stat(j){if(j.st=='live')return {l:'Live',n:fmtT(j.sec),live:1};
+ if(j.pl)return {l:j.st=='held'?'On hold':'Videos',n:`${Math.min(j.pl,Math.floor(j.p*j.pl)+1)}/${j.pl}`};
+ return {l:j.st=='held'?'On hold':'Progress',n:Math.floor(j.p*100),u:'%'}}
 /* rounded-rect rim, path length normalised to 100 */
 function rr(w,h,r){return `M${r} 1H${w-r}A${r-1} ${r-1} 0 0 1 ${w-1} ${r}V${h-r}A${r-1} ${r-1} 0 0 1 ${w-r} ${h-1}H${r}A${r-1} ${r-1} 0 0 1 1 ${h-r}V${r}A${r-1} ${r-1} 0 0 1 ${r} 1Z`}
-function half(w,h,r){/* bottom centre, round the right side, to top centre */return `M${w/2} ${h-1}H${w-r}A${r-1} ${r-1} 0 0 0 ${w-1} ${h-r}V${r}A${r-1} ${r-1} 0 0 0 ${w-r} 1H${w/2}`}
-function rim(w,h,r){if(PROG=='edgeb'){const d=half(w,h,r);return `<svg class="rim" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><path class="tr" d="${rr(w,h,r)}"/><path class="lt" pathLength="100" stroke-dasharray="100" d="${d}"/><path class="lt" pathLength="100" stroke-dasharray="100" d="${d}" transform="translate(${w} 0) scale(-1 1)"/></svg>`}
- return `<svg class="rim" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><path class="tr" d="${rr(w,h,r)}"/><path class="lt" pathLength="100" stroke-dasharray="100" d="${rr(w,h,r)}"/></svg>`}
-function zone(j,w,h,sm){const r=sm?20:26;
- const chip=j.st=='live'?`<span class="chip lv">${IC.rec}Live</span>`:j.st=='held'?`<span class="chip held">On hold</span>`:j.pri?`<span class="chip pri">${IC.bolt}Doing now</span>`:`<span class="chip">${j.site}</span>`;
- const num=j.st=='live'?`<span class="num" style="font-size:${sm?20:34}px">${fmtT(j.sec)}</span>`:`<span class="num">${Math.floor(j.p*100)}<i>%</i></span>`;
- return `<div class="pz ${sm?'sm':''} ${j.st=='live'?'lv':''} ${j.st=='held'?'held':''}" data-id="${j.id}" style="width:${w}px;height:${h}px;--a:${art(j.art)};--p:${j.p||0}" tabindex="0" role="button" aria-label="${j.t}, open its download page"><div class="bg"></div><div class="gl"></div><span class="si">Stand-in</span><div class="top">${chip}</div><div class="bot"><div class="tl"><b>${j.t}</b><small>to ${mf(j.to,15)} ${j.to}${j.pl?' · '+j.pl:''}</small></div>${num}</div><div class="hl"><i></i></div><div class="ht"><i></i></div><div class="dt">${info(j)}</div>${rim(w,h,r)}</div>`}
-function orbRing(p,lv){const c=2*Math.PI*20.5;return `<svg class="or" viewBox="0 0 44 44" width="44" height="44"><circle class="tr" cx="22" cy="22" r="20.5"/><circle class="lt" cx="22" cy="22" r="20.5" transform="rotate(-90 22 22)" stroke-dasharray="${lv?'10 ':''}${c}" stroke-dashoffset="${lv?0:c*(1-p)}"/></svg>`}
-const orb=j=>`<span class="orb ${ORB} ${j.st=='live'?'lv':''}" style="--a:${art(j.art)}"></span>`;
-const bolt=j=>`<button class="bo ${j.pri?'on':''}" data-bolt="${j.id}" aria-label="Do it now: ${j.t}"><span>${IC.bolt}${j.pri?'Doing now':'Do it now'}</span></button>`;
-function line(j){const edge=PROG.startsWith('edge');return `<div class="ol ${j.st=='live'?'lv':''}" data-id="${j.id}" tabindex="0" role="button" style="--p:${j.p||0}">${edge?`<span class="ow ${j.st=='live'?'lv':''}">${orbRing(j.p||0,j.st=='live')}${orb(j)}</span>`:orb(j)}<div class="tx"><b>${j.t}</b><small class="${j.st=='live'?'r':''}">${j.st=='live'?'Live · '+fmtT(j.sec)+' · '+Math.round(j.mb)+' MB':j.st=='held'?'On hold · '+Math.floor(j.p*100)+'%':info(j)}</small>${edge?'':'<div class="hl2"><i></i></div>'}</div>${j.st=='run'||j.st=='held'?bolt(j):`<span class="pc">${j.st=='live'?'REC':''}</span>`}</div>`}
-function spotlight(){const o=order();if(!o.length)return '<p style="font-size:13px;color:var(--t3);margin:4px">Nothing running.</p>';const [L,...R]=o;
- if(LAY=='split'&&R.length){const h=200,ch=(h-8*(R.length-1))/R.length;return `<div class="split"><div>${zone(L,184,h)}</div><div class="col">${R.map(j=>zone(j,116,ch,1)).join('')}</div></div>`}
- if(LAY=='deck'&&R.length)return `${zone(L,308,184)}<div class="deck">${R.map(j=>zone(j,148,104,1)).join('')}</div>`;
- return `${zone(L,308,184)}${R.map(line).join('')}`}
-function row(j){const meta=`${j.site} · ${j.mb>=1000?(j.mb/1000).toFixed(1)+' GB':j.mb+' MB'} · to ${mf(j.to,15)} ${j.to}`;
- if(j.st=='done')return `<div class="row" data-id="${j.id}" tabindex="0" role="button">${orb(j)}<div class="rt"><b>${j.t}</b><small>Saved to ${mf(j.to,15)} ${j.to} · ${j.ago}</small></div><span class="ok">${IC.check}</span></div>`;
- if(j.st=='fail'||j.st=='wifi')return `<div class="row" data-id="${j.id}" tabindex="0" role="button">${orb(j)}<div class="rt"><b>${j.t}</b><small class="why">${j.st=='fail'?IC.alert:IC.wifi} ${j.why}</small><div class="bs-tone ${j.st=='fail'?'bad':'wait'}"><div class="pb" style="--p:${j.p}"><i></i></div></div></div><button class="act" data-fix="${j.id}"><span>${j.st=='fail'?'Retry':'Use mobile data'}</span></button></div>`;
- return `<div class="row" data-id="${j.id}" tabindex="0" role="button">${orb(j)}<div class="rt"><b>${j.t}</b><small>${meta}</small><div class="bs-tone"><div class="pb" style="--p:0"><i></i></div></div></div>${bolt(j)}</div>`}
+function half(w,h,r){return `M${w/2} ${h-1}H${w-r}A${r-1} ${r-1} 0 0 0 ${w-1} ${h-r}V${r}A${r-1} ${r-1} 0 0 0 ${w-r} 1H${w/2}`}
+function rim(w,h,r){if(PROG=='edgeb'){const d=half(w,h,r);return `<svg class="rim" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="tr" d="${rr(w,h,r)}"/><path class="lt" pathLength="100" stroke-dasharray="100" d="${d}"/><path class="lt" pathLength="100" stroke-dasharray="100" d="${d}" transform="translate(${w} 0) scale(-1 1)"/></svg>`}
+ return `<svg class="rim" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="tr" d="${rr(w,h,r)}"/><path class="lt" pathLength="100" stroke-dasharray="100" d="${rr(w,h,r)}"/></svg>`}
+const bar=(j,cls='')=>{const lv=j.st=='live'?'lv':'';return PROG=='tone'?`<div class="ht ${cls} ${lv}"><i></i></div>`:`<div class="hb ${cls} ${lv}"><i></i></div>`};
+const bolt=j=>`<button class="act ${j.pri?'on':''}" data-bolt="${j.id}" aria-label="Do it now: ${j.t}"><span>${IC.bolt}${j.pri?'Doing now':'Do it now'}</span></button>`;
+function tags(j){return j.st=='live'?`<span class="r">${IC.rec}Recording</span>`:j.st=='held'?`<span>On hold</span>`:j.pri?`<span class="w">${IC.bolt}Doing now</span>`:''}
+function lead(j){const H=292;
+ const extra=`<div class="pg"><div class="hb ${j.st=='live'?'lv':''}"><i></i></div><div class="ht ${j.st=='live'?'lv':''}"><i></i></div></div><div class="lrow"><span class="dt">${info(j)}</span>${j.st=='run'||j.st=='held'?bolt(j):''}</div>`;
+ return `<div class="spot P-${PROG}">${sc({a:art(j.art),th:146,w:W,cls:`lead ${j.st=='live'?'lv':''} ${j.st=='held'?'held':''}`,attrs:`data-id="${j.id}" tabindex="0" role="button" aria-label="${j.t}, open its download page"`,style:`--h:${H}px;--p:${j.p||0}`,
+  stat:stat(j),tags:tags(j),site:j.site,chan:j.ch,meta:`${j.site} · to ${mf(j.to)} ${j.to}`,title:j.t,extra})}<div class="rimw ${j.st=='live'?'lv':''}" data-rim="${j.id}">${rim(W,H,24)}</div></div>`}
+function mini(j,w,h){const s=stat(j);return `<div class="mc ${j.st=='held'?'held':''} ${j.st=='live'?'lv':''}" data-id="${j.id}" tabindex="0" role="button" aria-label="${j.t}, open its download page" style="width:${w}px;height:${h}px;--a:${art(j.art)};--p:${j.p||0}"><div class="bg"></div><div class="glass"></div><div class="stat"><span class="l">${s.l}</span><span class="n">${s.live?'<span class="live"></span>':''}<span class="nv">${s.n}</span>${s.u?`<span class="u">${s.u}</span>`:''}</span></div><div class="mt">${j.t}</div><div class="pg2">${bar(j)}</div>${PROG.startsWith('edge')?rim(w,h,18):''}</div>`}
+function orbRing(p,lv){const c=2*Math.PI*20.5;return `<svg class="or" viewBox="0 0 44 44" width="44" height="44" aria-hidden="true"><circle class="tr" cx="22" cy="22" r="20.5"/><circle class="lt" cx="22" cy="22" r="20.5" transform="rotate(-90 22 22)" stroke-dasharray="${lv?'10 ':''}${c}" stroke-dashoffset="${lv?0:c*(1-p)}"/></svg>`}
+function pic(j,ring){if(ORB=='thumb')return `<span class="th" style="--a:${art(j.art)}"></span>`;
+ const o=`<span class="orb ${ORB}" style="--a:${art(j.art)}"></span>`;return ring?`<span class="ow ${j.st=='live'?'lv':''}">${orbRing(j.p||0,j.st=='live')}${o}</span>`:`<span class="ow">${o}</span>`}
+function jr(j){const meta=`${j.site} · ${size(j.mb)} · to ${mf(j.to)} ${j.to}`;
+ if(j.st=='done')return `<div class="jr" data-id="${j.id}" tabindex="0" role="button">${pic(j)}<div class="tt"><div>${j.t}</div><small>Saved to ${mf(j.to)} ${j.to} · ${j.ago}</small></div><span class="ok">${IC.check}</span></div>`;
+ if(j.st=='fail'||j.st=='wifi')return `<div class="jr ${j.st=='fail'?'fail':''}" data-id="${j.id}" tabindex="0" role="button" style="--p:${j.p}">${pic(j)}<div class="tt"><div>${j.t}</div><small>${j.why}</small>${bar(j,j.st=='fail'?'bad':'wait')}</div><button class="act" data-fix="${j.id}"><span>${j.st=='fail'?'Retry':'Use mobile data'}</span></button></div>`;
+ if(j.st=='wait'){const n=J.filter(x=>x.st=='wait').indexOf(j);return `<div class="jr" data-id="${j.id}" tabindex="0" role="button">${pic(j)}<div class="tt"><div>${j.t}</div><small>${n==0?'Starts next':'After '+J.filter(x=>x.st=='wait')[n-1].t} · ${size(j.mb)}</small></div>${bolt(j)}</div>`}
+ const edge=PROG.startsWith('edge')&&ORB!='thumb';
+ return `<div class="jr ${j.st=='live'?'lv':''}" data-id="${j.id}" tabindex="0" role="button" style="--p:${j.p||0}">${pic(j,edge)}<div class="tt"><div>${j.t}</div><small class="m">${j.st=='live'?'<span class="live" style="width:7px;height:7px"></span> Recording · '+fmtT(j.sec):j.st=='held'?'On hold · '+Math.floor(j.p*100)+'%':info(j)}</small>${edge?'':bar(j)}</div>${j.st=='run'||j.st=='held'?bolt(j):''}</div>`}
+function running(){const o=order();if(!o.length)return '<p style="font-size:13px;color:var(--t3);margin:4px 2px">Nothing running.</p>';const [L,...R]=o;
+ if(LAY=='split'&&R.length)return lead(L)+`<div class="mgrid">${R.map(j=>mini(j,159,112)).join('')}</div>`;
+ if(LAY=='deck'&&R.length)return lead(L)+`<div class="deck">${R.map(j=>mini(j,150,108)).join('')}</div>`;
+ return lead(L)+R.map(jr).join('')}
 function draw(){const need=J.filter(j=>j.st=='fail'||j.st=='wifi'),next=J.filter(j=>j.st=='wait'),done=J.filter(j=>j.st=='done'),a=act();
- const sc=$('.view',ph)?.scrollTop||0;
- ph.innerHTML=`<span class="sb">14:03</span><span class="demo">Demo data</span><div class="view"><div class="hdr"><div class="tt"><h4>Queue</h4><small>${a.filter(j=>j.st!='held').length} running${need.length?' · '+need.length+' need you':''}</small></div><button class="rb" aria-label="More">${IC.more}</button></div>
- <div class="sec">Now</div><div class="spot P-${PROG=='edgeb'?'edge':PROG}">${spotlight()}</div>
- ${need.length?`<div class="sec">Needs you</div>${need.map(row).join('')}`:''}
- ${next.length?`<div class="sec">Up next<span>starts in this order</span></div>${next.map(row).join('')}`:''}
- ${done.length?`<div class="sec">Done today</div>${done.map(row).join('')}`:''}</div>
- ${tabsHTML(1,need.length,VB)}<div class="scrim"></div><div class="sht"></div><div class="snk"></div>`;
- $('.view',ph).scrollTop=sc;bind();paint()}
+ const sc_=$('.view',ph)?.scrollTop||0;
+ ph.innerHTML=`${SB}<span class="demo">Demo</span><div class="view"><div class="hdr"><div class="tt"><h4>Queue</h4><small>${a.filter(j=>j.st!='held').length} running${need.length?' · '+need.length+' need you':''}</small></div><button class="rb w" id="clr" ${done.length?'':'disabled style="opacity:.4"'}>Clear done</button></div>
+ <div class="sec">Running<span>${SLOTS} at once</span></div>${running()}
+ ${need.length?`<div class="sec">Needs you<span>${need.length}</span></div>${need.map(jr).join('')}`:''}
+ ${next.length?`<div class="sec">Waiting<span>In this order</span></div>${next.map(jr).join('')}`:''}
+ ${done.length?`<div class="sec">Done today<span>${done.length}</span></div>${done.map(jr).join('')}`:''}</div>
+ ${tabsHTML(1,need.length,VB)}<div class="scrim"></div><div class="sheet"></div><div class="snk"></div>`;
+ $('.view',ph).scrollTop=sc_;fitFlaps(ph);bind();paint()}
 /* update numbers in place between redraws */
-function paint(){J.forEach(j=>{$$(`[data-id="${j.id}"]`,ph).forEach(el=>{el.style.setProperty('--p',j.p||0);const n=$('.num',el);if(n)n.innerHTML=j.st=='live'?fmtT(j.sec):`${Math.floor(j.p*100)}<i>%</i>`;const d=$('.dt',el);if(d)d.textContent=info(j);
-  $$('.rim .lt',el).forEach(l=>{if(j.st!='live')l.style.strokeDashoffset=100-(j.p||0)*100});
-  const s=el.classList.contains('ol')?$('.tx small',el):null;if(s)s.textContent=j.st=='live'?'Live · '+fmtT(j.sec)+' · '+Math.round(j.mb)+' MB':j.st=='held'?'On hold · '+Math.floor(j.p*100)+'%':info(j);
-  const c=$('svg.or .lt',el);if(c&&j.st!='live'){const L=2*Math.PI*20.5;c.style.strokeDashoffset=L*(1-j.p)}})});
+function paint(){J.forEach(j=>{$$(`[data-id="${j.id}"]`,ph).forEach(el=>{el.style.setProperty('--p',j.p||0);
+  const n=$('.stat .nv',el);if(n)n.textContent=stat(j).n;const l=$('.stat .l',el);if(l)l.textContent=stat(j).l;
+  const d=$('.dt',el);if(d)d.textContent=info(j);
+  if(el.classList.contains('jr')&&(j.st=='run'||j.st=='live'||j.st=='held')){const s=$('.tt small',el);if(s)s.innerHTML=j.st=='live'?'<span class="live" style="width:7px;height:7px"></span> Recording · '+fmtT(j.sec):j.st=='held'?'On hold · '+Math.floor(j.p*100)+'%':info(j)}
+  $$('.rim .lt',el).forEach(x=>{if(j.st!='live')x.style.strokeDashoffset=100-(j.p||0)*100});
+  const c=$('svg.or .lt',el);if(c&&j.st!='live'){const L=2*Math.PI*20.5;c.style.strokeDashoffset=L*(1-j.p)}});
+  $$(`[data-rim="${j.id}"] .rim .lt`,ph).forEach(x=>{if(j.st!='live')x.style.strokeDashoffset=100-(j.p||0)*100})});
  const dp=$('.dp',ph);if(dp){const j=J.find(x=>x.id==dp.dataset.id);if(j)fillDP(dp,j)}}
 function bind(){$$('[data-bolt]',ph).forEach(b=>b.onclick=e=>{e.stopPropagation();const j=J.find(x=>x.id==b.dataset.bolt);if(j.pri)return;ASK=='ask'?askFirst(j):doNow(j)});
  $$('[data-fix]',ph).forEach(b=>b.onclick=e=>{e.stopPropagation();const j=J.find(x=>x.id==b.dataset.fix);const was=j.st;j.st='wait';j.why=null;J=J.filter(x=>x!==j);J.splice(J.findIndex(x=>x.st=='wait'),0,j);fill();draw();snack(ph,was=='fail'?`Trying ${j.t} again`:`${j.t} will use mobile data`)});
- $$('.pz,.ol,.row',ph).forEach(el=>{el.onclick=()=>openDP(el);el.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();openDP(el)}}})}
+ $$('.lead,.mc,.jr',ph).forEach(el=>{el.onclick=()=>openDP(el);el.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();openDP(el)}}});
+ const c=$('#clr',ph);if(c)c.onclick=()=>{const d=J.filter(j=>j.st=='done');if(!d.length)return;J=J.filter(j=>j.st!='done');draw();snack(ph,`Cleared ${d.length} from Done today. They stay in the Vault.`,['Undo',()=>{J.push(...d);draw()}])}}
 /* what Do it now would do, without doing it */
 function plan(j){const running=J.filter(x=>x.st=='run'&&x!==j);let hold=[];
  if(j.st=='run')hold=running;else{const busy=J.filter(x=>x.st=='run'||x.st=='live').length;if(busy>=SLOTS&&running.length)hold=[running.sort((a,b)=>b.start-a.start)[0]]}
  return {hold,keep:J.filter(x=>x.st=='live')}}
 function doNow(j){const {hold}=plan(j);J.forEach(x=>x.pri=false);hold.forEach(x=>x.st='held');
  if(j.st!='run'){j.st='run';j.start=++seq+10;j.sp=j.mb<30?1.6:4.2}else j.sp=j.sp*1.7;j.pri=true;draw();
- const z=$(`.pz[data-id="${j.id}"]`,ph);an(z,[{transform:'scale(.94)',opacity:.4},{transform:'none',opacity:1}],{duration:460,easing:E});
- snack(ph,hold.length?`${j.t} is first. ${hold.map(x=>x.t).join(' and ')} ${hold.length>1?'are':'is'} on hold until it's done.`:`${j.t} is first.`,['Undo',()=>{hold.forEach(x=>x.st='run');j.pri=false;draw()}])}
-function askFirst(j){const {hold,keep}=plan(j),sc=$('.scrim',ph),sh=$('.sht',ph);
- sh.innerHTML=`<div class="gb"></div><h5>Do ${j.t} now?</h5><p>It starts next${j.st=='run'?' and gets the whole connection':''}.</p>${hold.map(x=>`<div class="ln">${orb(x)}<b>${x.t}</b><em>goes on hold, then carries on</em></div>`).join('')}${keep.map(x=>`<div class="ln">${orb(x)}<b>${x.t}</b><em>keeps recording</em></div>`).join('')}${!hold.length?'<div class="ln">Nothing else has to wait.</div>':''}<div class="bb"><button class="cn">Cancel</button><button class="pri ok">Do it now</button></div>`;
- sc.classList.add('on');sh.classList.add('on');const close=()=>{sc.classList.remove('on');sh.classList.remove('on')};sc.onclick=close;$('.cn',sh).onclick=close;$('.ok',sh).onclick=()=>{close();setTimeout(()=>doNow(j),200)}}
+ an($(`.lead[data-id="${j.id}"]`,ph),[{transform:'scale(.95)',opacity:.4},{transform:'none',opacity:1}],{duration:460,easing:E});
+ snack(ph,hold.length?`${j.t} is first. ${hold.map(x=>x.t).join(' and ')} ${hold.length>1?'are':'is'} on hold until it's saved.`:`${j.t} is first.`,['Undo',()=>{hold.forEach(x=>x.st='run');j.pri=false;draw()}])}
+function askFirst(j){const {hold,keep}=plan(j);
+ const rows=[...hold.map(x=>`<div class="gr"><span class="k">${x.t}<small>Goes on hold, then carries on</small></span><span class="v mono" style="font-size:12px">${Math.floor(x.p*100)}%</span></div>`),...keep.map(x=>`<div class="gr"><span class="k">${x.t}<small>Keeps recording</small></span><span class="live"></span></div>`)];
+ const {s,close}=sheetOpen(ph,`<span class="lbl">Do it now</span><h5 style="margin-top:4px">Do ${j.t} now?</h5><p>It starts next${j.st=='run'?' and gets the whole connection':''}.</p><div class="grp" style="margin:10px 0 14px">${rows.length?rows.join(''):'<div class="gr">Nothing else has to wait.</div>'}</div><div class="two"><button class="ghost cn">Cancel</button><button class="dl ok">${IC.bolt}Do it now</button></div>`);
+ $('.cn',s).onclick=close;$('.ok',s).onclick=()=>{close();setTimeout(()=>doNow(j),200)}}
 /* fill free slots: held jobs first, then the queue */
 function fill(){let busy=J.filter(x=>x.st=='run'||x.st=='live').length;const pri=J.some(x=>x.pri&&x.st=='run');
  if(pri)return;for(const x of [...J.filter(x=>x.st=='held'),...J.filter(x=>x.st=='wait')]){if(busy>=SLOTS)break;x.st='run';x.start=x.start||++seq+10;x.sp=x.sp||(x.mb<30?1.4:3.8);busy++}}
 function tick(){if(!RUN)return;let changed=false;
  J.forEach(j=>{if(j.st=='run'){j.p=Math.min(1,j.p+j.sp*.5/j.mb);if(j.p>=1){finish(j);changed=true}}else if(j.st=='live'){j.sec+=.25;j.mb+=.08}});
  if(changed){fill();draw()}else paint()}
-function finish(j){const from=$(`[data-id="${j.id}"] .orb,.pz[data-id="${j.id}"]`,ph),tab=$$('.tabs>button',ph)[2],pr=ph.getBoundingClientRect();
- j.st='done';j.ago='just now';j.pri=false;J=J.filter(x=>x!==j);J.splice(J.findIndex(x=>x.st=='done'),0,j);VB++;
- if(from&&tab&&!RM){const a=from.getBoundingClientRect(),b=tab.getBoundingClientRect(),f=document.createElement('span');f.className='fly';f.style.cssText=`--a:${art(j.art)};left:${a.left-pr.left+a.width/2-20}px;top:${a.top-pr.top+a.height/2-20}px;width:40px;height:40px`;ph.appendChild(f);
-  f.animate([{transform:'none',opacity:1},{transform:`translate(${b.left-a.left-a.width/2+b.width/2}px,${b.top-a.top-a.height/2+b.height/2}px) scale(.3)`,opacity:.9}],{duration:700,easing:'cubic-bezier(.5,0,.2,1)'}).onfinish=()=>{f.remove();const em=$('.tabs em.lib',ph);an(em,[{transform:'scale(1.6)'},{transform:'none'}],{duration:320,easing:E})}}
- snack(ph,`${j.t} is in ${j.to}`)}
+function finish(j){const from=$(`[data-id="${j.id}"] .th,[data-id="${j.id}"] .orb,.lead[data-id="${j.id}"] .th,.mc[data-id="${j.id}"]`,ph),tab=$$('.tabs>button',ph)[2],pr=ph.getBoundingClientRect();
+ j.st='done';j.ago='just now';j.pri=false;J=J.filter(x=>x!==j);const k=J.findIndex(x=>x.st=='done');k<0?J.push(j):J.splice(k,0,j);VB++;
+ if(from&&tab&&!RM){const a=from.getBoundingClientRect(),b=tab.getBoundingClientRect(),f=document.createElement('span');f.className='fly';f.style.cssText=`--a:${art(j.art)};left:${a.left-pr.left+a.width/2-20}px;top:${a.top-pr.top+a.height/2-14}px;width:40px;height:28px`;ph.appendChild(f);
+  f.animate([{transform:'none',opacity:1},{transform:`translate(${b.left-a.left-a.width/2+b.width/2}px,${b.top-a.top-a.height/2+b.height/2}px) scale(.3)`,opacity:.9}],{duration:700,easing:'cubic-bezier(.5,0,.2,1)'}).onfinish=()=>{f.remove();an($('.tabs em.lib',ph),[{transform:'scale(1.6)'},{transform:'none'}],{duration:320,easing:E})}}
+ snack(ph,`${j.t} is saved in ${j.to}`)}
 /* the download page, small version; the full one is its own page */
 function openDP(el){const j=J.find(x=>x.id==el.dataset.id);if(!j)return;const r=el.getBoundingClientRect(),pr=ph.getBoundingClientRect();
- const dp=document.createElement('div');dp.className='dp';dp.dataset.id=j.id;dp.style.setProperty('--a',art(j.art));ph.appendChild(dp);fillDP(dp,j);
- an(dp,[{clipPath:`inset(${r.top-pr.top}px ${pr.right-r.right}px ${pr.bottom-r.bottom}px ${r.left-pr.left}px round 20px)`},{clipPath:'inset(0 0 0 0 round 42px)'}],{duration:440,easing:E})}
-function fillDP(dp,j){const pct=j.st=='live'?fmtT(j.sec):j.st=='done'?'100%':Math.floor((j.p||0)*100)+'%';
- const st={run:'Downloading',live:'Recording live',held:'On hold',wait:'Queued',fail:'Couldn’t finish',wifi:'Waiting for Wi‑Fi',done:'Saved',paused:'Paused'}[j.st];
- const btn=j.st=='run'||j.st=='held'?`<button data-a="pause">${IC.pause}Pause</button><button data-a="cancel">${IC.x}Cancel</button>`:j.st=='paused'?`<button class="pri" data-a="resume">${IC.play}Resume</button><button data-a="cancel">${IC.x}Cancel</button>`:j.st=='live'?`<button class="pri" data-a="stop">${IC.stop}Stop and keep</button>`:j.st=='fail'?`<button class="pri" data-a="retry">${IC.retry}Retry</button><button data-a="copy">${IC.copy}Copy link</button>`:j.st=='done'?`<button class="pri" data-a="open">${IC.open}Open</button><button data-a="share">${IC.share}Share</button>`:`<button data-a="cancel">${IC.x}Remove</button>`;
- const k=dp.dataset.k||'';const key=j.st+btn.length;
- if(k!=key){dp.dataset.k=key;dp.innerHTML=`<div class="hdr"><button class="rb bk" aria-label="Back">${IC.back}</button><div class="tt"><small>Queue ›</small></div></div><div class="hero"><div class="bg"></div><div class="gl"></div><span class="si">Stand-in</span><b class="pct"></b></div><h5>${j.t}</h5><p class="st"></p><div class="kv"></div><div class="btns">${btn}</div><p class="more">The full download page, with the dot ring and every state, is the separate page Stash: Download detail.</p>`;
-  $('.bk',dp).onclick=()=>{an(dp,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(30px)'}],{duration:240,easing:'ease-in'}).finished.then(()=>dp.remove());if(RM)dp.remove()};
-  $$('.btns button',dp).forEach(b=>b.onclick=()=>{const a=b.dataset.a;
+ const dp=document.createElement('div');dp.className='dp';dp.dataset.id=j.id;ph.appendChild(dp);fillDP(dp,j);
+ an(dp,[{clipPath:`inset(${r.top-pr.top}px ${pr.right-r.right}px ${pr.bottom-r.bottom}px ${r.left-pr.left}px round 20px)`},{clipPath:'inset(0 0 0 0 round 36px)'}],{duration:440,easing:E})}
+const STW={run:'Downloading',live:'Recording live',held:'On hold',wait:'Waiting',fail:'Couldn’t finish',wifi:'Waiting for Wi‑Fi',done:'Saved',paused:'Paused'};
+function fillDP(dp,j){
+ const btn=j.st=='run'||j.st=='held'?`<button class="dl" data-a="pause">${IC.pause}Pause</button><button class="ghost" data-a="cancel">Cancel</button>`:j.st=='paused'?`<button class="dl" data-a="resume">${IC.play}Resume</button><button class="ghost" data-a="cancel">Cancel</button>`:j.st=='live'?`<button class="dl" data-a="stop"><span class="rec"></span>Stop and keep<small>${size(j.mb)}</small></button>`:j.st=='fail'?`<button class="dl" data-a="retry">${IC.retry}Retry</button><button class="ghost" data-a="copy">Copy link</button>`:j.st=='done'?`<button class="dl" data-a="open">Open</button><button class="ghost" data-a="share">Share</button>`:`<button class="dl" data-a="now">${IC.bolt}Do it now</button><button class="ghost" data-a="cancel">Remove</button>`;
+ const key=j.st;
+ if(dp.dataset.k!=key){dp.dataset.k=key;const s=stat(j);if(j.st=='done')Object.assign(s,{l:'Saved',n:size(j.mb),u:''});
+  dp.innerHTML=`<div class="hdr"><button class="rb bk" aria-label="Back to the Queue">${IC.back}</button><div class="tt"><span class="lbl">Queue</span></div></div>${sc({a:art(j.art),th:170,w:W,stat:s,tags:tags(j),site:j.site,chan:j.ch,meta:j.site,title:j.t})}<div class="opts"></div><div class="foot"><span>Saves to ${mf(j.to)} ${j.to}</span><span>Show in Vault ›</span></div><div class="two">${btn}</div><p class="more">This is the short version. The full download page, with the dot ring and every state, is the separate page Stash: Download detail.</p>`;
+  fitFlaps(dp);
+  $('.bk',dp).onclick=()=>{if(RM){dp.remove();return}an(dp,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(30px)'}],{duration:240,easing:'ease-in'}).finished.then(()=>dp.remove())};
+  $$('.two button',dp).forEach(b=>b.onclick=()=>{const a=b.dataset.a;
    if(a=='pause'){j.st='paused';snack(ph,'Paused')}else if(a=='resume'){j.st='wait';fill();snack(ph,'Back in the queue')}else if(a=='cancel'){J=J.filter(x=>x!==j);dp.remove();fill();draw();snack(ph,`Cancelled ${j.t}`);return}
-   else if(a=='stop'){j.st='done';j.ago='just now';J=J.filter(x=>x!==j);J.splice(J.findIndex(x=>x.st=='done'),0,j);VB++;fill();snack(ph,`Saved the ${fmtT(j.sec)} recorded so far`)}
+   else if(a=='stop'){j.st='done';j.ago='just now';J=J.filter(x=>x!==j);J.push(j);VB++;fill();snack(ph,`Saved the ${fmtT(j.sec)} recorded so far`)}
+   else if(a=='now'){dp.remove();ASK=='ask'?askFirst(j):doNow(j);return}
    else if(a=='retry'){j.st='wait';fill()}else if(a=='copy')snack(ph,'Link copied');else snack(ph,a=='open'?'Opens in your player':'Share sheet');
-   const s=$('.view',ph).scrollTop;draw();$('.view',ph).scrollTop=s;const n=document.createElement('div');n.className='dp';n.dataset.id=j.id;n.style.setProperty('--a',art(j.art));ph.appendChild(n);fillDP(n,j)})}
- $('.pct',dp).textContent=pct;$('.st',dp).textContent=`${st} · ${j.site} · to ${j.to}`;
- $('.kv',dp).innerHTML=j.st=='live'?`<div>Recorded<b>${fmtT(j.sec)}</b></div><div>So far<b>${Math.round(j.mb)} MB</b></div>`:`<div>Speed<b>${j.st=='run'?j.sp.toFixed(1)+' MB/s':'–'}</b></div><div>Time left<b>${j.st=='run'?fmtT(left(j)):'–'}</b></div><div>Size<b>${j.mb>=1000?(j.mb/1000).toFixed(1)+' GB':j.mb+' MB'}</b></div><div>Saving to<b style="font:500 13px Geist">${j.to}</b></div>`}
+   const sc_=$('.view',ph).scrollTop;draw();$('.view',ph).scrollTop=sc_;const n=document.createElement('div');n.className='dp';n.dataset.id=j.id;ph.appendChild(n);fillDP(n,j)})}
+ const s=stat(j),nv=$('.stat .nv',dp);if(nv&&j.st!='done')nv.textContent=s.n;
+ $('.opts',dp).innerHTML=j.st=='live'?`<div class="seg"><span class="lbl">Recorded</span><b class="m">${fmtT(j.sec)}</b></div><div class="seg"><span class="lbl">So far</span><b class="m">${size(j.mb)}</b></div><div class="seg"><span class="lbl">State</span><b>${STW[j.st]}</b></div>`
+  :`<div class="seg"><span class="lbl">Speed</span><b class="m">${j.st=='run'?j.sp.toFixed(1)+' MB/s':'–'}</b></div><div class="seg"><span class="lbl">Time left</span><b class="m">${j.st=='run'?fmtT(left(j)):'–'}</b></div><div class="seg"><span class="lbl">Size</span><b class="m">${size(j.mb)}</b></div>`}
 function boot(){J=SEED();VB=0;seq=0;draw();clearInterval(clock);clock=setInterval(tick,250);
- if(!RM)$$('.pz,.ol,.row',ph).forEach((e,i)=>an(e,[{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'none'}],{duration:420,delay:i*40,easing:E,fill:'backwards'}))}
+ if(!RM)$$('.lead,.mc,.jr',ph).forEach((e,i)=>an(e,[{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'none'}],{duration:420,delay:i*40,easing:E,fill:'backwards'}))}
 seg($('#cLay'),k=>{LAY=k;draw()});seg($('#cProg'),k=>{PROG=k;draw()});seg($('#cOrb'),k=>{ORB=k;draw()});seg($('#cFold'),k=>{FOLD=k;draw()});seg($('#cAsk'),k=>{ASK=k});
 $('#bReset').onclick=boot;$('#bRun').onclick=()=>{RUN=!RUN;$('#bRun').textContent=RUN?'Pause the demo':'Play the demo'};
 boot();

@@ -9,7 +9,7 @@ const IC={
  t1:sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'),
  t2:sv('<path d="M5 7h14M5 12h14M5 17h9"/>'),
  t3:sv('<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>'),
- t4:sv('<path d="M18.92 10.40 L21.48 10.50 L21.48 13.50 L18.92 13.60 L18.02 15.76 L19.77 17.64 L17.64 19.77 L15.76 18.02 L13.60 18.92 L13.50 21.48 L10.50 21.48 L10.40 18.92 L8.24 18.02 L6.36 19.77 L4.23 17.64 L5.98 15.76 L5.08 13.60 L2.52 13.50 L2.52 10.50 L5.08 10.40 L5.98 8.24 L4.23 6.36 L6.36 4.23 L8.24 5.98 L10.40 5.08 L10.50 2.52 L13.50 2.52 L13.60 5.08 L15.76 5.98 L17.64 4.23 L19.77 6.36 L18.02 8.24Z"/><circle cx="12" cy="12" r="2.8"/>'),
+ t4:sv('<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>'),
  back:sv('<path d="M14.5 5 8 12l6.5 7"/>',22,2),
  more:sv('<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>'),
  bolt:sv('<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z" fill="currentColor" stroke="none"/>',16),
@@ -39,3 +39,24 @@ function art(seed){const p=PAL[seed%PAL.length],a=(seed*47)%360,x=20+(seed*37)%6
 function snack(ph,t,act){const s=$('.snk',ph);if(!s)return;s.innerHTML=`<span>${t}</span>${act?`<button>${act[0]}</button>`:''}`;if(act)$('button',s).onclick=()=>{s.classList.remove('on');act[1]()};s.classList.add('on');clearTimeout(s._t);s._t=setTimeout(()=>s.classList.remove('on'),act?4200:2400)}
 function tabsHTML(on,q=0,v=0){return `<nav class="tabs" aria-label="Tabs">${[['t1','Stash'],['t2','Queue'],['t3','Vault'],['t4','Settings']].map(([k,n],i)=>`<button class="${i==on?'on':''}" aria-label="${n}">${IC[k]}${i==1&&q?`<em>${q}</em>`:''}${i==2&&v?`<em class="lib">${v}</em>`:''}</button>`).join('')}</nav>`}
 function seg(el,cb){$$('button',el).forEach(b=>b.onclick=()=>{$$('button',el).forEach(x=>x.classList.toggle('on',x==b));cb(b.dataset.k)})}
+/* status bar, as on the share sheet's final screens */
+const SB='<div class="sb"><span>9:41</span><span>5G · 87%</span></div>';
+/* site marks used on the card's tab */
+const SRC={
+ 'youtube.com':'<svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true"><rect width="18" height="14" rx="4" fill="#E5322D"/><path d="M7 4l5 3-5 3z" fill="#fff"/></svg>',
+ 'instagram.com':'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><defs><linearGradient id="igg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#F9A43A"/><stop offset=".5" stop-color="#E1306C"/><stop offset="1" stop-color="#7B3FE4"/></linearGradient></defs><rect width="16" height="16" rx="4.5" fill="url(#igg)"/><rect x="3.5" y="3.5" width="9" height="9" rx="3" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="8" cy="8" r="2.1" fill="none" stroke="#fff" stroke-width="1.4"/></svg>',
+ 'x.com':'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4.5" fill="#F2F2F0"/><path d="M4.5 4l7 8M11.5 4l-7 8" stroke="#0a0a0a" stroke-width="1.6" stroke-linecap="round"/></svg>',
+ 'soundcloud.com':'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4.5" fill="#FF7A1A"/><path d="M3.5 10.5v-2M5.5 10.5v-3.5M7.5 10.5V6M9.5 10.5V5.5c2 0 3 1.2 3 2.6 0 1.4-1 2.4-2.4 2.4" stroke="#fff" stroke-width="1.3" stroke-linecap="round" fill="none"/></svg>',
+ link:'<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'};
+const srcIcon=s=>SRC[s]||SRC.link;
+/* the card's tab shape: the same path as the share sheet */
+function flap(W,tw){const x1=tw-46,x2=tw;return `<svg class="flap" width="${W}" height="50" viewBox="0 0 ${W} 50" aria-hidden="true"><path d="M0 50V18Q0 0 18 0H${x1}C${x1+28} 0 ${x2-28} 26 ${x2} 26H${W-20}Q${W} 26 ${W} 46V50Z"/></svg>`}
+/* first guess from the text length, then measured in a real browser */
+function flapGuess(W,chan,meta){const c=Math.max(chan.length*8.6+26,String(meta).replace(/<[^>]+>/g,'').length*7.1);return flap(W,Math.round(Math.min(W-40,16+c+14+46)))}
+function fitFlaps(root){$$('.sc .body',root).forEach(b=>{const W=b.clientWidth,tx=$('.tabt',b),f=$('.flap',b);if(!W||!tx||!f)return;
+ f.outerHTML=flap(W,Math.min(W-40,Math.ceil(tx.offsetLeft+tx.offsetWidth)+14+46))})}
+/* the folder-tab card. o: {a, th, w, stat:{l,n,u,live}, tags, site, chan, meta, title, extra, inTh, cls, attrs} */
+function sc(o){const W=o.w||328;const st=o.stat?`<div class="stat">${o.stat.l?`<span class="l">${o.stat.l}</span>`:''}<span class="n">${o.stat.live?'<span class="live"></span>':''}<span class="nv">${o.stat.n}</span>${o.stat.u?`<span class="u">${o.stat.u}</span>`:''}</span></div>`:'';
+ return `<div class="sc ${o.cls||''}" style="--a:${o.a};--th:${o.th||170}px;${o.style||''}" ${o.attrs||''}><div class="th"><div class="bg"></div><div class="glass"></div><span class="si">Stand-in</span>${o.tags?`<div class="tagl">${o.tags}</div>`:''}${st}${o.inTh||''}</div><div class="body">${flapGuess(W,o.chan,o.meta)}<div class="tabt"><b>${srcIcon(o.site)}<span>${o.chan}</span></b><small>${o.meta}</small></div><div class="title">${o.title}</div>${o.extra||''}</div></div>`}
+/* bottom sheet helper */
+function sheetOpen(ph,html){const s=$('.sheet',ph),sm=$('.scrim',ph);s.innerHTML=`<div class="grab"><i></i></div>${html}`;sm.classList.add('on');s.classList.add('on');const close=()=>{sm.classList.remove('on');s.classList.remove('on')};sm.onclick=close;return {s,close}}
