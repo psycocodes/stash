@@ -49,7 +49,7 @@ p { color: var(--t2); text-wrap: pretty; }
 .ghost:hover { background: var(--s3); }
 
 /* ---------- nav ---------- */
-.nav { position: fixed; inset: 0 0 auto; z-index: 50; display: flex; align-items: center; gap: 24px; height: 68px; padding: 0 var(--gut); transition: background .3s, box-shadow .3s; }
+.nav { position: fixed; inset: 0 0 auto; z-index: 50; display: flex; align-items: center; gap: 24px; height: calc(68px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) var(--gut) 0; transition: background .3s, box-shadow .3s; }
 .nav.solid { background: rgba(17, 17, 17, .92); box-shadow: 0 1px 0 var(--ln); }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 19px; letter-spacing: -.02em; text-decoration: none; }
 .logo { width: 30px; height: 34px; color: var(--tx); background: #0a0a0a; border-radius: 8px; box-shadow: inset 0 0 0 1px #262626; padding: 2px; }
@@ -426,4 +426,14 @@ button.dl:active { transform: scale(.97); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
   .wire i { display: none; }
+}
+
+/* ---------- still scenes: no WebGL, or reduced motion ---------- */
+.ring-static { position: absolute; left: var(--rx, 64%); top: var(--ry, 50%); width: min(66vh, 40vw); height: auto; transform: translate(-50%, -50%); }
+.ring-static circle { fill: #303030; transition: fill .2s; }
+.ring-static circle.on { fill: var(--tx); }
+.vault .poster > .fold { position: absolute; left: var(--fx, 66%); top: 50%; transform: translate(-50%, -50%) rotate(-3deg); }
+@media (max-width: 960px) {
+  .ring-static { left: 50%; top: 53%; width: min(78vw, 44vh); }
+  .vault .poster > .fold { left: 50%; top: 62%; width: min(320px, 70vw); }
 }

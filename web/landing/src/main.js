@@ -11,7 +11,10 @@ gsap.registerPlugin(ScrollTrigger)
 
 const $ = (s, r = document) => r.querySelector(s)
 const $$ = (s, r = document) => [...r.querySelectorAll(s)]
-const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+const params = new URLSearchParams(location.search)
+// ?still previews the reduced-motion page, ?nogl the page without WebGL
+const reduced = params.has('still') || location.hash === '#still' || matchMedia('(prefers-reduced-motion: reduce)').matches
+const noGL = params.has('nogl') || location.hash === '#nogl'
 const mobile = matchMedia('(max-width: 760px), (pointer: coarse)').matches
 const seg = (t, a, b) => Math.min(Math.max((t - a) / (b - a), 0), 1)
 const bg = (key, w, h) => `url("${artUrl(key, w, h)}")`
@@ -109,7 +112,25 @@ function applyFormat() {
     $('#card-kind').textContent = f.kind + (f.word === 'audio' ? ', 3:41' : ', 3:41')
   }
 }
-$('#fmt').addEventListener('change', applyFormat)
+$('#fmt').addEventListener('change', () => { applyFormat(); tickStat() })
+
+// the resolved number ticks through a few near-final values, like the app
+let tickTimers = []
+function tickStat() {
+  tickTimers.forEach(clearTimeout)
+  tickTimers = []
+  if (pasted || reduced) return
+  const f = FMT[$('#fmt input:checked').value]
+  const final = parseFloat(f.size[0]), dec = f.size[0].includes('.') ? 1 : 0
+  ;[0.11, -0.06, 0.035, -0.012, 0].forEach((j, i) => tickTimers.push(setTimeout(() => {
+    $('#card-n').innerHTML = `${j ? (final * (1 + j)).toFixed(dec) : f.size[0]}<span class="u">${f.size[1]}</span>`
+  }, 70 + i * 85)))
+}
+// the title and source rise in once the picture is there
+function riseIn() {
+  if (reduced) return
+  gsap.fromTo([$('.tabt', card), $('#card-title')], { y: 12, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, stagger: 0.08, ease: 'power3.out', clearProps: 'transform,opacity' })
+}
 
 // a link anywhere in the text, with or without https://
 const LINK = /\bhttps?:\/\/[^\s<>"']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s<>"']*/i
@@ -128,10 +149,15 @@ function develop(after) {
     after()
     if (reduced) { card.dataset.phase = 'done'; finish(); return }
     card.dataset.phase = 'dev'
+    riseIn()
+    tickStat()
     gsap.fromTo(card, { '--r': '0px' }, { '--r': '6px', duration: 0.56, ease: 'power2.inOut', onComplete: () => { card.dataset.phase = 'done'; finish() } })
   }, t1)
   function finish() { card.setAttribute('aria-busy', 'false'); $('#stash-btn').disabled = false }
 }
+// play the reveal once when the page opens on the hero
+if (!reduced && $('.hero').getBoundingClientRect().bottom > 0) document.fonts.ready.then(() => develop(applyFormat))
+
 $('#paste').addEventListener('submit', (e) => {
   e.preventDefault()
   const text = $('#paste-in').value
@@ -250,16 +276,24 @@ function staticScenes() {
     let s = ''
     for (let k = 0; k < 5; k++) {
       const r = 150 + k * 11, n = Math.floor((Math.PI * 2 * r) / 11)
-      for (let j = 0; j < n; j++) { const a = -Math.PI / 2 + (j / n) * Math.PI * 2; s += `<circle cx="${(Math.cos(a) * r).toFixed(1)}" cy="${(Math.sin(a) * r).toFixed(1)}" r="3.3"/>` }
+      for (let j = 0; j < n; j++) { const a = -Math.PI / 2 + (j / n) * Math.PI * 2; s += `<circle data-a="${(j / n).toFixed(4)}" cx="${(Math.cos(a) * r).toFixed(1)}" cy="${(Math.sin(a) * r).toFixed(1)}" r="3.3"/>` }
     }
-    return `<svg class="ring-static" viewBox="-220 -220 440 440" aria-hidden="true" fill="#f2f2f0">${s}</svg>`
+    return `<svg class="ring-static" viewBox="-220 -220 440 440" aria-hidden="true">${s}</svg>`
   })()
   $('.queue .poster').style.removeProperty('--art')
-  $('#rr-n').textContent = '100'
-  $('#rr-t').textContent = 'Added to Vault › Videos'
+  staticRing = $$('.ring-static circle').map((c) => [c, +c.dataset.a])
+  if (reduced) {
+    paintStaticRing(1)
+    $('#rr-n').textContent = '100'
+    $('#rr-t').textContent = 'Added to Vault › Videos'
+    $('.ring-read').classList.add('done')
+  }
   $('.vault .poster').innerHTML = folderHTML({ name: 'Videos', tint: '#ff8a5c', arts: ['swim', 'radio', 'roof'], big: true })
   $('.crumb').style.opacity = 1
 }
+
+let staticRing = null
+function paintStaticRing(p) { if (staticRing) staticRing.forEach(([c, a]) => c.classList.toggle('on', a < p)) }
 
 if (reduced) {
   staticScenes()
@@ -277,7 +311,8 @@ if (reduced) {
   queueScene()
   vaultScene()
   ScrollTrigger.create({ trigger: '#music', start: 'top 55%', once: true, onEnter: () => setTimeout(() => !mixTouched && setMix('audio'), 700) })
-  loadGL()
+  if (noGL) staticScenes()
+  else loadGL()
 }
 
 function offsetIn(el, root) {
@@ -358,6 +393,7 @@ function queueScene() {
       n.textContent = pct
       read.style.opacity = seg(p, 0.18, 0.3) * (1 - seg(p, 0.84, 0.9))
       read.classList.toggle('done', pct === 100)
+      paintStaticRing(state.fill)
       t.textContent = pct === 0 ? 'Reading the link' : pct < 78 ? `Downloading, ${Math.round(128 * state.fill)} of 128 MB` : pct < 96 ? 'Joining picture and sound' : 'Saving to Vault › Videos'
       rows[0].style.setProperty('--p', (0.62 + 0.3 * p).toFixed(3))
       rows[1].style.setProperty('--p', (0.28 + 0.4 * p).toFixed(3))
@@ -387,6 +423,20 @@ async function loadGL() {
     return
   }
   const canvas = gl.canvas
+  let dead = false
+  // if the graphics context goes, fall back to the still scenes and keep the page working
+  function fail() {
+    if (dead) return
+    dead = true
+    gsap.ticker.remove(tick)
+    canvas.style.display = 'none'
+    $$('.stage').forEach((s) => s.classList.remove('gl'))
+    $('.queue').style.removeProperty('--rx')
+    $('.queue').style.removeProperty('--ry')
+    staticScenes()
+    paintStaticRing(state.fill)
+  }
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail() })
   document.body.prepend(canvas)
   gl.layout()
   $$('.stage').forEach((s) => s.classList.add('gl'))
@@ -400,7 +450,7 @@ async function loadGL() {
   state.onLayout = place
   place()
   let shown = true
-  gsap.ticker.add((time) => {
+  const tick = (time) => {
     const H = innerHeight
     const vs = vaultPin.parentElement.getBoundingClientRect()
     const qs = queue.getBoundingClientRect()
@@ -417,7 +467,8 @@ async function loadGL() {
     state.mode = mode
     if (mode === 'hero') { state.morph = 0; state.fill = 0; state.collapse = 0 }
     if (mode === 'vault') { state.morph = 1; state.fill = 1; state.collapse = 1 }
-    gl.frame(time)
-  })
+    try { gl.frame(time) } catch (err) { fail() }
+  }
+  gsap.ticker.add(tick)
   document.fonts.ready.then(() => ScrollTrigger.refresh())
 }
