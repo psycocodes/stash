@@ -23,6 +23,7 @@
 //!
 //! Live streams record until they end; Ctrl-C stops the recording and keeps it (a second Ctrl-C quits at once).
 
+mod help;
 mod inbox;
 mod serve;
 mod ui;
@@ -67,23 +68,9 @@ fn catch_interrupt() {
     }
 }
 
-const SUBCOMMANDS: [&str; 15] =
+pub(crate) const SUBCOMMANDS: [&str; 15] =
     ["get", "paste", "run", "queue", "history", "pause", "resume", "retry", "cancel", "remove", "prefs", "serve", "sites", "probe", "help"];
 
-const USAGE: &str = "download: save media from links (Stash, command line)
-
-  download <link or text>        save the links; words like 720p, \"as music\", \"no subtitles\" set options
-  download paste [words]         save the links on the clipboard (or piped in)
-  download run                   run what is queued
-  download queue [--watch]       what is waiting and running
-  download history [--limit N]   saved, failed and canceled (history clear: forget them)
-  download pause|resume|retry|cancel|remove <id…|all>   (also while serve or a download runs)
-  download prefs [words|reset]   remembered options
-  download serve [--listen IP[:PORT]] [--pair] [--plain-http]   take links from a phone (docs/IOS-SHORTCUT.md)
-  download sites                 what each site supports
-  download probe <url>           extractor output as JSON
-
-  --out DIR  --data DIR  --jobs N  --batch-file FILE (-a)  --no-ffmpeg  --json";
 
 pub struct Ctx {
     pub out: PathBuf,
@@ -124,8 +111,9 @@ fn main() {
     let pair = flag("--pair");
     let plain_http = flag("--plain-http");
     if flag("--help") || flag("-h") {
-        say!("{USAGE}");
-        return;
+        // `download serve --help` is the serve page; `download --help` the overview.
+        let topic = args.first().filter(|a| SUBCOMMANDS.contains(&a.as_str())).map(String::as_str);
+        return help::print(help::page(topic).unwrap_or_else(|| help::page(None).unwrap()));
     }
     if args.first().map(String::as_str) == Some("--sites") {
         return sites(json);
@@ -146,7 +134,11 @@ fn main() {
         }
     };
     match sub.as_deref() {
-        Some("help") => say!("{USAGE}"),
+        Some("help") => match args.as_slice() {
+            [] => help::print(help::page(None).unwrap()),
+            [t] => help::print(help::page(Some(t)).unwrap_or_else(|| die(2, format!("no help page for \"{t}\"; try `download help`")))),
+            _ => die(2, "help takes one topic, like `download help serve`"),
+        },
         Some("sites") => sites(json),
         Some("probe") => probe_url(&ctx.data, &one_arg(&args, "one link")),
         Some("queue") if args.is_empty() => queue(&ctx, watch),
@@ -422,7 +414,7 @@ fn get(ctx: &Ctx, text: String) {
             Err(e) => die(2, e),
         }
     } else if ctx.ui.tty && !engine.has_work() && engine.ready().is_empty() {
-        eprintln!("{USAGE}");
+        help::print(help::page(None).unwrap());
         return;
     }
     run(ctx, &engine)

@@ -20,7 +20,14 @@ download prefs [words|reset]     remembered options
 download serve [--listen IP[:PORT]] [--pair] [--plain-http]   accept links from a phone (IOS-SHORTCUT.md)
 download sites | --sites         what each site supports
 download probe <url> | --probe <url>   extractor output as JSON
+download help [topic]            the overview, or one page per command
 ```
+
+`download help`, `download --help` and a bare `download` in a terminal print the overview; `download
+help <topic>` and `download <command> --help` print one page (topics: get, paste, run, queue, history,
+pause, resume, retry, cancel, remove, prefs, serve, sites, probe, words, json, exit). The pages live in
+`rust/cli/src/help.rs`: headings bold, the right column dim and wrapped to the terminal (under the
+command when the terminal is narrow), plain text when piped or with `NO_COLOR`.
 
 Flags anywhere: `--out DIR`, `--data DIR`, `--jobs N` (default 3), `--batch-file FILE` / `-a FILE`
 (`-` is stdin), `--no-ffmpeg`, `--json`. The old flag forms (`--probe`, `--sites`, `-a`) and the bench
