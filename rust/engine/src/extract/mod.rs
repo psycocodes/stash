@@ -110,6 +110,7 @@ pub mod vidyard;
 pub mod vimeo;
 pub mod vocaroo;
 pub mod wikimedia;
+pub mod weverse;
 pub mod wsj;
 pub mod wistia;
 pub mod youtube;
@@ -245,6 +246,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(infoq),
     site!(zoom),
     site!(pbs),
+    site!(weverse),
 ];
 
 /// Name of the extractor that will handle `url`.
@@ -458,6 +460,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("InfoQ", "Presentations (infoq.com/presentations/<slug>, /<lang>/presentations/<slug>): CloudFront-signed MP4 video and optional MP3 audio. Verified live on 2026-12-16: a 61-minute presentation MP4 (H.264+AAC, 135 MB) and a 61-minute audio MP3 (59 MB) downloaded and decoded."),
     ("Zoom", "Public cloud recordings (<host>.zoom.us/rec/play|share/<id>) and Zoom Clips (zoom.us/clips/share/<id>): MP4 streams (with-share, camera, screen) with VTT captions, or HLS for Clips. Passcode-protected, email-gated and expired recordings fail. Verified live on 2026-12-16: a 1080p Zoom Clip downloaded and decoded, a 2 h Detroit share recording and its VTT captions were probed (200 OK), and an expired recording failed with Zoom's message; passcode-protected recordings are unverified."),
     ("PBS", "US-only public television videos (pbs.org, player.pbs.org, pbskids.org, member stations): HLS/MP4 streams and captions. Unverified (needs VPN check): built on 2026-12-16 from yt-dlp logic and offline fixtures only; player pages returned video-unavailable from the non-US test network."),
+    ("Weverse", "Public past lives and VOD media posts (weverse.io/<artist>/live/<id>, /<artist>/media/<id>): progressive MP4 renditions and WebVTT/TTML captions; YouTube-embedding media posts are handed to YouTube. Membership-only, paid, DRM, live-on-air and moment posts fail. Verified 2026-12-16: a 17 s silent media post (720x1274 H.264, decoded) and a 50-minute live replay (360p H.264 + AAC with 9 VTT subtitle files) downloaded in full; a YouTube-embedding media post and a 404 post were probed. Membership-only, live-on-air and DRM refusals are tested offline only."),
     ("Direct file links", "Any HTTP(S) file is saved byte-for-byte with its server-provided name. Internet radio stream URLs (Icecast/Shoutcast) are recorded until Ctrl-C or pause, and a resume continues the same file. Static DASH manifests (.mpd links): SegmentTemplate ($Number$, $Time$, SegmentTimeline), SegmentList and single-file representations; live, multi-period and DRM manifests fail. Verified 2026-12-16 on public DASH test vectors: SegmentTimeline 720p + AAC 654 s, $Number$ 2160p + AAC 635 s, single files 1080p + AAC 734 s; a two-period manifest is refused."),
     ("HLS (.m3u8)", "HLS streams, unencrypted or AES-128, including separate audio renditions. SAMPLE-AES and DRM streams fail."),
     ("Other sites", "Generic discovery of Open Graph / <video> / JSON-LD media only. Not a match for yt-dlp's site coverage."),
