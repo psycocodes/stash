@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Stash: Download detail</title>
+<meta name="claude:search" content="Interactive design of the download detail page in Stash, the Android download app. Opens from a Queue row with a shared-element motion. Covers a video downloading, saving and done, a playlist with tracks running at once, a live recording with Stop and keep, and a failure with a plain reason and Retry. Three progress looks: dot ring, dot field, segmented ring.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/*@base.css*/
+/* queue list the detail opens from */
+.qr{display:flex;align-items:center;gap:12px;min-height:64px;padding:8px 10px;border-radius:18px;background:var(--s2);margin-top:8px;cursor:pointer;position:relative;overflow:hidden}
+.qr .th{width:44px;height:44px;border-radius:12px;background:var(--a);flex:none;display:grid;place-items:center;color:#fff}
+.qr .tx{flex:1;min-width:0}.qr b{display:block;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qr small{font-size:12px;color:var(--t3);font-variant-numeric:tabular-nums}
+.qr small.lv{color:var(--red)}
+.qr .hb{position:absolute;left:0;bottom:0;height:2px;background:var(--tx);transition:width .3s linear}
+.qr .chev{color:var(--t3)}
+/* the detail page */
+.dv{position:absolute;inset:0;background:var(--s1);z-index:22;padding:42px 16px 0;display:flex;flex-direction:column}
+.dv .scroll{flex:1;overflow-y:auto;scrollbar-width:none;padding-bottom:12px}.dv .scroll::-webkit-scrollbar{display:none}
+.hero{position:relative;width:228px;height:228px;margin:2px auto 0}
+.hero svg.rg{position:absolute;inset:0}
+.hero .thc{position:absolute;left:50%;top:50%;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;background:var(--a);display:grid;place-items:center;overflow:hidden;transition:filter .4s}
+.hero .thc:after{content:"";position:absolute;inset:0;background:radial-gradient(circle,#0000 40%,#0006)}
+.hero .thc .gl{position:relative;z-index:1;color:#fff;opacity:.95;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#0005;backdrop-filter:blur(4px)}
+.hero.fail .thc,.hero.cancel .thc{filter:grayscale(1) brightness(.6)}
+.big{text-align:center;font:600 46px/1 'Geist',sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-top:10px}
+.big small{font-size:20px;color:var(--t3);letter-spacing:0;margin-left:2px}
+.big.lv{color:var(--red)}
+.stl{text-align:center;font-size:13.5px;color:var(--t2);margin-top:6px;min-height:20px;font-variant-numeric:tabular-nums;display:flex;justify-content:center;align-items:center;gap:6px}
+.stl.bad{color:#ff8f92}
+.stl .rd{width:8px;height:8px;border-radius:50%;background:var(--red);animation:rec 1.2s ease-in-out infinite}
+@keyframes rec{50%{opacity:.25}}
+.ttl{margin:16px 2px 0}.ttl b{font-size:17px;font-weight:600;display:block;line-height:1.3}.ttl small{font-size:12.5px;color:var(--t3)}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.fct{background:var(--s2);border-radius:16px;padding:10px 12px;min-height:58px}
+.fct span{display:block;font-size:11.5px;color:var(--t3)}.fct b{font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.why{background:#2a1416;border-radius:16px;padding:12px;margin-top:12px;font-size:13px;color:#ffc9ca;line-height:1.45;display:flex;gap:10px}
+.why svg{flex:none;color:var(--red)}
+.trk{margin-top:12px;background:var(--s2);border-radius:18px;padding:12px}
+.trk .hd{display:flex;justify-content:space-between;font-size:12.5px;color:var(--t2);font-variant-numeric:tabular-nums}
+.dots{display:grid;grid-template-columns:repeat(13,1fr);gap:6px;margin-top:10px}
+.dots button{aspect-ratio:1;border-radius:50%;background:#2c2c2c;position:relative;min-width:0;padding:0}
+.dots button.d{background:var(--tx)}
+.dots button.r{background:conic-gradient(var(--tx) calc(var(--p)*1turn),#3a3a3a 0)}
+.dots button.r:after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1.5px solid var(--tx);opacity:.5;animation:rec 1.2s infinite}
+.dots button.f{background:var(--red)}
+.dots button.sel{outline:2px solid var(--tx);outline-offset:2px}
+.trk .now{font-size:12.5px;color:var(--t3);margin-top:10px;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trk .now b{color:var(--tx);font-weight:500}
+.acts{display:flex;gap:8px;padding:10px 0 16px;flex-wrap:wrap}
+.acts button{flex:1 1 40%;min-height:52px;border-radius:26px;background:var(--s3);font-weight:500;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.acts button.pri{background:var(--tx);color:#111}
+.acts button.red{background:var(--red);color:#fff}
+.acts button.sm{flex:0 0 52px;min-width:52px}
+.acts .ask{flex:1 1 100%;font-size:13px;color:var(--t2);text-align:center;padding:2px 0 2px}
+.ring-dot{transition:fill .25s}
+/* sheet for Open in */
+.scrim{position:absolute;inset:0;background:#0009;z-index:35;opacity:0;pointer-events:none;transition:opacity .25s}.scrim.on{opacity:1;pointer-events:auto}
+.sh{position:absolute;left:8px;right:8px;bottom:8px;border-radius:30px;background:#1c1c1c;z-index:36;padding:10px 18px 16px;transform:translateY(110%);transition:transform .38s var(--e)}.sh.on{transform:none}
+.sh .gb{width:36px;height:4px;border-radius:2px;background:#444;margin:0 auto 10px}
+.sh h5{margin:0 0 4px;font-size:16px;font-weight:600}.sh p{margin:0 0 10px;font-size:12.5px;color:var(--t3)}
+.apps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.apps button{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;color:var(--t2);min-height:72px}
+.apps i{width:44px;height:44px;border-radius:14px;background:var(--a)}
+</style></head><body>
+<h1>Stash: Download detail</h1>
+<p class="lede">Tap a row in the Queue and its picture travels into the middle of the detail page. The page then shows one download as it really moves: downloading, saving, done; a playlist running several tracks at once; a live recording you stop and keep; and a failure that says why in plain words.</p>
+
+<div class="wrap">
+ <div>
+  <div class="ph" id="ph"></div>
+  <div class="ctl" id="cSc"><span class="lb">Open a download</span><button data-k="video" class="on">Video</button><button data-k="list">Playlist</button><button data-k="live">Live</button><button data-k="fail">Fails</button></div>
+  <div class="ctl" id="cRing"><span class="lb">Progress look</span><button data-k="ring" class="on">Dot ring</button><button data-k="field">Dot field</button><button data-k="seg">Segmented ring</button></div>
+  <div class="ctl" id="cSpd"><span class="lb">Demo speed</span><button data-k="1" class="on">Normal</button><button data-k="0.25">Slow motion</button></div>
+  <div class="ctl"><span class="lb">Demo</span><button id="bReplay">Replay</button><button id="bPause">Pause the demo</button><button id="bBack">Back to the Queue</button></div>
+ </div>
+ <div class="side">
+  <h3>Try this</h3>
+  <ul>
+   <li><b>Tap a Queue row.</b> Watch the picture move into the ring. Back reverses it into the same row.</li>
+   <li><b>Video:</b> it downloads, then shows Saving while video and sound are joined, then Done with Open, Show in Vault, Share and Open in.</li>
+   <li><b>Playlist:</b> each dot is a track. Three run at once; tap a dot to see which track it is.</li>
+   <li><b>Live:</b> the timer and size keep growing. Stop and keep saves what was recorded. Discard asks once first.</li>
+   <li><b>Fails:</b> it stops partway with a plain reason. Retry runs it again; Copy link copies the address.</li>
+   <li><b>Slow motion</b> slows the whole demo so you can watch each change. There's no scrubber on purpose.</li>
+  </ul>
+  <h3>What the engine already gives</h3>
+  <ul>
+   <li><b>States:</b> Queued, Running, Paused, Downloaded, Done, Failed, Canceled. The page shows Downloaded as Saving, because the app is joining the streams then.</li>
+   <li><b>Numbers:</b> progress, bytes, the error text, and how many tries it took. Speed and time left aren't sent, so the app works them out from how fast the size grows.</li>
+   <li><b>Actions:</b> pause, resume, cancel, retry, remove, and stop, which keeps a live recording.</li>
+  </ul>
+  <h3>Decided</h3>
+  <div class="dec"><span class="pill-tag ok">Decided</span><span>The detail opens from its Queue row, with the picture as the shared element.</span><span class="pill-tag ok">Decided</span><span>Every button is at least 48 dp tall; red only for live and failures.</span></div>
+  <h3>Still open</h3>
+  <div class="dec"><span class="pill-tag open">Open</span><span>Dot ring, dot field or segmented ring.</span><span class="pill-tag open">Open</span><span>Whether a failure shows the site's own error text under the plain reason.</span><span class="pill-tag open">Open</span><span>How many downloads run at once, and whether you can change it. The demo uses 3.</span><span class="pill-tag eng">Needs engine work</span><span>A playlist track list with names before each track starts.</span></div>
+  <p class="note">Titles, sizes and speeds are demo data. Pictures are original stand-in gradients; the app shows each file's real frame.</p>
+ </div>
+</div>
+
+<script>
+//@base.js
+const ph=$('#ph');
+let SC='video',LOOK='ring',SPD=1,PAUSED=false,J=null,TK=null,last=0;
+const D={video:{t:'Learn Rust: ownership',src:'youtube.com',by:'No Boilerplate',fold:'Learn Rust',q:'1080p · MP4',mb:412,a:3,ic:'play'},
+ list:{t:'Lo-fi study tapes',src:'youtube.com',by:'a playlist',fold:'Playlists/Lo-fi study tapes',q:'Audio · M4A',n:39,a:5,ic:'list'},
+ live:{t:'Night market walk',src:'youtube.com',by:'live now',fold:'Live',q:'720p · TS',a:6,ic:'rec'},
+ fail:{t:'Rooftop timelapse',src:'vimeo.com',by:'',fold:'Videos',q:'4K · MP4',mb:96,a:1,ic:'play'}};
+const TRACKS=['Rainy window','Late bus home','Paper lanterns','Slow tea','Night library','Soft static','Window seat','Old radio','Cloud shapes','Last train','Warm sweater','Quiet street','Moss and stone'];
+const fmtMB=mb=>mb>=1000?(mb/1000).toFixed(2)+' GB':mb>=100?Math.round(mb)+' MB':mb.toFixed(1)+' MB';
+const clock=s=>{s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0')};
+function newJob(k){const d=D[k];const j={k,d,st:k=='list'?'running':'running',p:0,mb:0,hist:[],t:0,try:1,sel:null,ask:false};
+ if(k=='live'){j.sec=1112;j.mb=214}
+ if(k=='list'){j.items=Array.from({length:d.n},(_,i)=>({n:TRACKS[i%TRACKS.length]+(i>=TRACKS.length?' '+(Math.floor(i/TRACKS.length)+1):''),p:0,s:'q',mb:3+((i*7)%6)}));j.items[17].bad=true}
+ return j}
+/* ---------- the Queue the page opens from ---------- */
+function rowsHTML(){return ['video','list','live','fail'].map(k=>{const d=D[k],s={video:'38% · 6.1 MB/s',list:'12 of 39 tracks',live:'● Recording 18:32',fail:'Running · 37%'}[k];
+ return `<div class="qr" data-k="${k}" tabindex="0" role="button" aria-label="Open ${d.t}"><span class="th" style="--a:${art(d.a)}">${IC[d.ic]}</span><span class="tx"><b>${d.t}</b><small class="${k=='live'?'lv':''}">${s}</small></span><span class="chev">›</span><span class="hb" style="width:${{video:38,list:31,live:0,fail:37}[k]}%"></span></div>`}).join('')}
+function boot(){ph.innerHTML=`<span class="sb">14:02</span><span class="demo">Demo data</span><div class="view"><div class="hdr"><div class="tt"><h4>Queue</h4><small>4 downloads · 3 at once</small></div></div><div class="sec">Now</div>${rowsHTML()}<p class="note" style="margin:14px 4px 0;font-size:12px;color:var(--t3)">Tap any row to open its detail page.</p></div>${tabsHTML(1,1,0)}<div class="scrim"></div><div class="sh"></div><div class="snk"></div>`;
+ $$('.qr',ph).forEach(r=>{r.onclick=()=>open(r.dataset.k);r.onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();open(r.dataset.k)}}})}
+/* ---------- progress looks ---------- */
+function ringSVG(j){const S=228,c=S/2,st=j.st,lv=j.k=='live',p=lv?1:j.p;let out='';
+ const on=st=='failed'?'#E5484D':lv&&st=='running'?'#E5484D':'#F2F2F0',off='#2C2C2C';
+ const saving=st=='saving',phase=(performance.now()/90)|0;
+ if(LOOK=='ring'){const N=64,R=104;for(let i=0;i<N;i++){const a=i/N*2*Math.PI-Math.PI/2,x=c+R*Math.cos(a),y=c+R*Math.sin(a);let lit=i<Math.round(p*N),r=3.2,f=lit?on:off;
+   if(lv&&st=='running'){const k=(i-phase%N+N)%N;f=k<10?on:off;r=k<10?3.2+(10-k)*.08:3}
+   if(saving){const k=(i-phase%N+N)%N;r=k<8?4.2:3;f=k<8?'#F2F2F0':'#5a5a5a'}
+   out+=`<circle class="ring-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(2)}" fill="${f}"/>`}}
+ else if(LOOK=='seg'){const N=40,R=104,gap=.035;for(let i=0;i<N;i++){const a0=i/N*2*Math.PI-Math.PI/2+gap,a1=(i+1)/N*2*Math.PI-Math.PI/2-gap;let lit=i<Math.round(p*N),f=lit?on:off;
+   if(lv&&st=='running')f=((i-(phase>>1)%N+N)%N)<6?on:off;if(saving)f=((i-(phase>>1)%N+N)%N)<5?'#F2F2F0':'#4a4a4a';
+   out+=`<path d="M${(c+R*Math.cos(a0)).toFixed(1)} ${(c+R*Math.sin(a0)).toFixed(1)} A${R} ${R} 0 0 1 ${(c+R*Math.cos(a1)).toFixed(1)} ${(c+R*Math.sin(a1)).toFixed(1)}" stroke="${f}" stroke-width="9" fill="none" stroke-linecap="round"/>`}}
+ else{const G=19,step=S/G;for(let gy=0;gy<G;gy++)for(let gx=0;gx<G;gx++){const x=step*(gx+.5),y=step*(gy+.5),d=Math.hypot(x-c,y-c);if(d>110||d<70)continue;
+   const fill=1-(y-(c-110))/220;let rr=Math.max(.6,Math.min(3.6,(p-fill)*24+2.4)),f=fill<=p?on:off;if(fill>p)rr=1.6;
+   if(lv&&st=='running'){const w=Math.sin((x+y)/22-phase/3);rr=1.4+Math.max(0,w)*2.2;f=w>.3?on:off}
+   if(saving){const w=Math.sin(Math.atan2(y-c,x-c)*2-phase/4);rr=1.6+Math.max(0,w)*1.8;f=w>.4?'#F2F2F0':'#555'}
+   out+=`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rr.toFixed(2)}" fill="${f}"/>`}}
+ return `<svg class="rg" viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" aria-hidden="true">${out}</svg>`}
+/* ---------- numbers worked out from how the size grows ---------- */
+function speed(j){const h=j.hist;if(h.length<2)return 0;const a=h[0],b=h[h.length-1];return (b[1]-a[1])/Math.max(.001,b[0]-a[0])}
+function left(mb,sp){if(sp<=0)return '';const s=mb/sp;return s<60?'about '+Math.max(5,Math.round(s/5)*5)+' s left':'about '+Math.round(s/60)+' min left'}
+function bigHTML(j){if(j.k=='live'&&j.st=='running')return `<div class="big lv">${clock(j.sec)}</div>`;
+ if(j.st=='done')return `<div class="big">Done</div>`;if(j.st=='saving')return `<div class="big">Saving</div>`;
+ if(j.st=='canceled')return `<div class="big" style="color:var(--t3)">Canceled</div>`;
+ if(j.st=='failed')return `<div class="big" style="color:#ff8f92">Failed</div>`;
+ return `<div class="big">${Math.floor(j.p*100)}<small>%</small></div>`}
+function stlHTML(j){const sp=speed(j);
+ switch(j.st){case 'running':if(j.k=='live')return `<span class="rd"></span>Recording · ${fmtMB(j.mb)} so far`;
+   if(j.k=='list')return `${j.items.filter(x=>x.s=='r').length} tracks at once · ${sp.toFixed(1)} MB/s`;
+   return `${sp.toFixed(1)} MB/s · ${left(j.d.mb-j.mb,sp)}`;
+  case 'paused':return `Paused at ${Math.floor(j.p*100)}% · ${fmtMB(j.mb)} kept`;
+  case 'saving':return j.k=='live'?'Saving the recording':j.k=='list'?'Saving the last tracks':'Joining video and sound';
+  case 'done':return j.k=='live'?`Kept ${clock(j.sec)} of the stream`:`Saved to Vault › ${j.d.fold.split('/')[0]}`;
+  case 'failed':return 'Stopped at '+Math.floor(j.p*100)+'%';
+  case 'canceled':return j.k=='live'?'The recording was discarded':'Nothing was kept'}}
+function factsHTML(j){const d=j.d;let f;
+ if(j.k=='live')f=[['Recorded',clock(j.sec)],['Size',fmtMB(j.mb)],['Folder',d.fold],['Quality',d.q]];
+ else if(j.k=='list'){const dn=j.items.filter(x=>x.s=='d').length;f=[['Tracks',`${dn} of ${d.n}`],['Size',fmtMB(j.mb)],['Folder','Playlists'],['Format',d.q]]}
+ else f=[['Size',j.st=='done'?fmtMB(d.mb):`${fmtMB(j.mb)} of ${fmtMB(d.mb)}`],['Speed',j.st=='running'?speed(j).toFixed(1)+' MB/s':'–'],['Folder',d.fold],['Quality',d.q]];
+ return `<div class="facts">${f.map(([a,b])=>`<div class="fct"><span>${a}</span><b>${b}</b></div>`).join('')}</div>`}
+function trkHTML(j){if(j.k!='list')return '';const dn=j.items.filter(x=>x.s=='d').length,sel=j.sel!=null?j.items[j.sel]:null;
+ const lab=x=>x.s=='d'?'saved':x.s=='r'?Math.floor(x.p*100)+'%':x.s=='f'?'failed: not available in your country':'waiting';
+ return `<div class="trk"><div class="hd"><span>Tracks</span><span>${dn} of ${j.items.length} saved</span></div><div class="dots">${j.items.map((x,i)=>`<button class="${x.s=='q'?'':x.s} ${j.sel==i?'sel':''}" style="--p:${x.p.toFixed(2)}" data-i="${i}" aria-label="Track ${i+1}, ${x.n}, ${lab(x)}"></button>`).join('')}</div>
+ <div class="now">${sel?`<b>${j.sel+1}. ${sel.n}</b> · ${lab(sel)}`:'Tap a dot to see the track.'}</div></div>`}
+function whyHTML(j){if(j.st!='failed')return '';return `<div class="why">${IC.alert}<span>The site stopped sending the video partway, so Stash couldn't finish it. This often clears up if you try again. Tried ${j.try} time${j.try>1?'s':''}.</span></div>`}
+function actsHTML(j){const B=(id,l,c='',ic='')=>`<button data-a="${id}" class="${c}">${ic?IC[ic]:''}${l}</button>`;
+ if(j.ask)return `<div class="acts"><div class="ask">Discard ${clock(j.sec)} of recording? This can't be undone.</div>${B('noask','Keep recording')}${B('discard','Discard','red')}</div>`;
+ switch(j.st){case 'running':return `<div class="acts">${j.k=='live'?B('stop','Stop and keep','pri','stop')+B('askd','Discard'):B('pause','Pause','pri','pause')+B('cancel','Cancel')}</div>`;
+  case 'paused':return `<div class="acts">${B('resume','Resume','pri','play')}${B('cancel','Cancel')}</div>`;
+  case 'saving':return `<div class="acts"><button disabled style="opacity:.45">Saving…</button></div>`;
+  case 'done':return `<div class="acts">${B('open','Open','pri','open')}${B('vault','Show in Vault','','folder')}${B('share','Share','','share')}${B('openin','Open in…')}</div>`;
+  case 'failed':return `<div class="acts">${B('retry','Retry','pri','retry')}${B('copy','Copy link','','copy')}</div>`;
+  case 'canceled':return `<div class="acts">${B('retry','Start again','pri','retry')}${B('back','Back to the Queue')}</div>`}}
+function detailHTML(j){const d=j.d;return `<div class="hdr"><button class="rb bk" aria-label="Back to the Queue">${IC.back}</button><div class="tt"><h4>${{running:j.k=='live'?'Recording':'Downloading',paused:'Paused',saving:'Saving',done:'Saved',failed:'Failed',canceled:'Canceled'}[j.st]}</h4><small>${d.src}</small></div><button class="rb" aria-label="More">${IC.more}</button></div>
+ <div class="scroll"><div class="hero ${j.st=='failed'?'fail':''} ${j.st=='canceled'?'cancel':''}"><div class="rgw">${ringSVG(j)}</div><div class="thc" style="--a:${art(d.a)}"><span class="gl">${j.st=='done'?IC.check:j.st=='failed'?IC.alert:IC[d.ic]}</span></div></div>
+ <div class="bigw">${bigHTML(j)}</div><div class="stl ${j.st=='failed'?'bad':''}">${stlHTML(j)}</div>
+ <div class="ttl"><b>${d.t}</b><small>${d.src}${d.by?' · '+d.by:''}</small></div><div class="whyw">${whyHTML(j)}</div><div class="trkw">${trkHTML(j)}</div><div class="factw">${factsHTML(j)}</div></div><div class="actw">${actsHTML(j)}</div>`}
+/* ---------- open with the picture as the shared element ---------- */
+function open(k){if(ph._dv)ph._dv.remove();$$('#cSc button').forEach(b=>b.classList.toggle('on',b.dataset.k==k));SC=k;J=newJob(k);
+ const row=$(`.qr[data-k="${k}"]`,ph),dv=document.createElement('div');dv.className='dv';dv.innerHTML=detailHTML(J);ph.appendChild(dv);ph._dv=dv;bind();
+ const pr=ph.getBoundingClientRect(),rr=row.getBoundingClientRect(),th=$('.th',row).getBoundingClientRect(),thc=$('.thc',dv),tr=thc.getBoundingClientRect();
+ an(dv,[{clipPath:`inset(${rr.top-pr.top}px ${pr.right-rr.right}px ${pr.bottom-rr.bottom}px ${rr.left-pr.left}px round 18px)`},{clipPath:'inset(0 0 0 0 round 42px)'}],{duration:480,easing:E});
+ an(thc,[{transform:`translate(${th.left+th.width/2-tr.left-tr.width/2}px,${th.top+th.height/2-tr.top-tr.height/2}px) scale(${th.width/tr.width})`,borderRadius:'36%'},{transform:'none',borderRadius:'50%'}],{duration:520,easing:E});
+ $$('.rgw,.bigw,.stl,.ttl,.factw,.trkw,.actw',dv).forEach((e,i)=>an(e,[{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'none'}],{duration:420,delay:140+i*40,easing:E,fill:'backwards'}));
+ start()}
+function close(){const dv=ph._dv;if(!dv)return;const row=$(`.qr[data-k="${J.k}"]`,ph);stop();
+ if(RM||!row){dv.remove();ph._dv=null;return}
+ const pr=ph.getBoundingClientRect(),rr=row.getBoundingClientRect(),th=$('.th',row).getBoundingClientRect(),thc=$('.thc',dv),tr=thc.getBoundingClientRect();
+ an(thc,[{transform:'none'},{transform:`translate(${th.left+th.width/2-tr.left-tr.width/2}px,${th.top+th.height/2-tr.top-tr.height/2}px) scale(${th.width/tr.width})`,borderRadius:'36%'}],{duration:380,easing:E,fill:'forwards'});
+ an(dv,[{clipPath:'inset(0 0 0 0 round 42px)'},{clipPath:`inset(${rr.top-pr.top}px ${pr.right-rr.right}px ${pr.bottom-rr.bottom}px ${rr.left-pr.left}px round 18px)`}],{duration:380,easing:E,fill:'forwards'}).finished.then(()=>{dv.remove();ph._dv=null})}
+/* ---------- redraw only what changes, so buttons stay put ---------- */
+function paint(full){const dv=ph._dv;if(!dv)return;const j=J;
+ $('.rgw',dv).innerHTML=ringSVG(j);$('.bigw',dv).innerHTML=bigHTML(j);const s=$('.stl',dv);s.innerHTML=stlHTML(j);s.classList.toggle('bad',j.st=='failed');
+ $('.factw',dv).innerHTML=factsHTML(j);$('.hero',dv).classList.toggle('fail',j.st=='failed');$('.hero',dv).classList.toggle('cancel',j.st=='canceled');
+ if(j.k=='list'){$('.trkw',dv).innerHTML=trkHTML(j);bindDots()}
+ if(full){$('.hdr h4',dv).textContent={running:j.k=='live'?'Recording':'Downloading',paused:'Paused',saving:'Saving',done:'Saved',failed:'Failed',canceled:'Canceled'}[j.st];
+  $('.gl',dv).innerHTML=j.st=='done'?IC.check:j.st=='failed'?IC.alert:IC[j.d.ic];$('.whyw',dv).innerHTML=whyHTML(j);
+  const a=$('.actw',dv);a.innerHTML=actsHTML(j);an(a,[{opacity:.3,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:280,easing:E});bindActs()}}
+function bind(){$('.bk',ph._dv).onclick=close;bindActs();bindDots()}
+function bindDots(){$$('.dots button',ph._dv).forEach(b=>b.onclick=()=>{J.sel=+b.dataset.i;paint()})}
+function bindActs(){$$('.acts button[data-a]',ph._dv).forEach(b=>b.onclick=()=>act(b.dataset.a))}
+function set(st){J.st=st;J.hist=[];paint(true)}
+function act(a){const j=J;switch(a){
+ case 'pause':set('paused');break;case 'resume':set('running');break;
+ case 'cancel':set('canceled');snack(ph,`Canceled ${j.d.t}`,['Undo',()=>set('running')]);break;
+ case 'stop':set('saving');setTimeout(()=>{if(J===j)set('done')},1800/SPD);break;
+ case 'askd':j.ask=true;paint(true);break;case 'noask':j.ask=false;paint(true);break;
+ case 'discard':j.ask=false;set('canceled');break;
+ case 'retry':j.try++;j.p=0;j.mb=0;j.retried=true;if(j.k=='live'){j.sec=0}set('running');break;
+ case 'copy':snack(ph,'Link copied');break;case 'open':snack(ph,`Opens ${j.d.t} in the player`);break;
+ case 'vault':snack(ph,`Opens Vault › ${j.d.fold.split('/')[0]}`);break;case 'share':snack(ph,"Opens Android's share sheet");break;
+ case 'openin':openIn();break;case 'back':close();break}}
+function openIn(){const sc=$('.scrim',ph),sh=$('.sh',ph);sh.innerHTML=`<div class="gb"></div><h5>Open in…</h5><p>The app list is Android's own; these are stand-ins.</p><div class="apps">${['Player','Editor','Files','Notes'].map((n,i)=>`<button style="--a:${art(i+2)}"><i></i>${n}</button>`).join('')}</div>`;
+ const cl=()=>{sc.classList.remove('on');sh.classList.remove('on')};sc.onclick=cl;$$('.apps button',sh).forEach(b=>b.onclick=cl);requestAnimationFrame(()=>{sc.classList.add('on');sh.classList.add('on')})}
+/* ---------- the demo clock ---------- */
+function step(dt){const j=J;if(!j)return;j.t+=dt;
+ if(j.st=='running'){
+  if(j.k=='video'||j.k=='fail'){const base=j.k=="video"?14:8,sp=base*(1+.35*Math.sin(j.t*1.7)+.15*Math.sin(j.t*4.3));j.mb=Math.min(j.d.mb,j.mb+sp*dt*1.5);j.p=j.mb/j.d.mb;
+   if(j.k=='fail'&&!j.retried&&j.p>=.37){j.p=.37;set('failed');return}
+   if(j.p>=1){set('saving');setTimeout(()=>{if(J===j)set('done')},2200/SPD);return}}
+  else if(j.k=='live'){j.sec+=dt;j.mb+=.42*dt}
+  else{let run=j.items.filter(x=>x.s=='r');const q=j.items.filter(x=>x.s=='q');while(run.length<3&&q.length){const x=q.shift();x.s='r';run.push(x)}
+   run.forEach(x=>{x.p=Math.min(1,x.p+dt*(.35+((x.mb*13)%5)/10));if(x.bad&&x.p>.5){x.s='f';x.p=0}else if(x.p>=1){x.s='d'}});
+   const dn=j.items.filter(x=>x.s=='d'||x.s=='f').length;j.mb=j.items.reduce((s,x)=>s+(x.s=='d'?x.mb:x.s=='r'?x.mb*x.p:0),0);j.p=j.items.reduce((s,x)=>s+(x.s=='d'||x.s=='f'?1:x.s=='r'?x.p:0),0)/j.items.length;
+   if(dn==j.items.length){set('saving');setTimeout(()=>{if(J===j){set('done');snack(ph,'38 of 39 tracks saved. One isn\'t available in your country.')}},1600/SPD);return}}
+  j.hist.push([j.t,j.mb]);while(j.hist.length&&j.t-j.hist[0][0]>2)j.hist.shift()}
+ paint()}
+function start(){stop();last=performance.now();TK=setInterval(()=>{const n=performance.now(),dt=(n-last)/1000;last=n;if(!PAUSED)step(Math.min(dt,.25)*SPD)},100)}
+function stop(){clearInterval(TK);TK=null}
+/* ---------- review controls ---------- */
+seg($('#cSc'),k=>{if(ph._dv){ph._dv.remove();ph._dv=null}open(k)});
+seg($('#cRing'),k=>{LOOK=k;if(ph._dv)paint()});
+seg($('#cSpd'),k=>{SPD=+k});
+$('#bReplay').onclick=()=>{if(ph._dv){ph._dv.remove();ph._dv=null}open(SC)};
+$('#bPause').onclick=e=>{PAUSED=!PAUSED;e.target.textContent=PAUSED?'Play the demo':'Pause the demo';e.target.classList.toggle('on',PAUSED)};
+$('#bBack').onclick=close;
+boot();
+</script>
+</body></html>
