@@ -22,7 +22,7 @@
 
 use super::file_format;
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry};
+use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, first_thumbnail};
 use serde_json::Value;
 
 pub const NAME: &str = "hearthis";
@@ -306,7 +306,7 @@ fn parse_track(v: &Value, default_webpage_url: &str) -> Result<Media, String> {
         thumbnail,
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -329,13 +329,19 @@ fn parse_set(v: &Value, id: String, title: String) -> Result<Playlist, String> {
                 let slug = non_empty_str(&item["permalink"])?;
                 Some(format!("https://hearthis.at/{artist}/{slug}/"))
             })?;
-            Some(PlaylistEntry { url, title: non_empty_str(&item["title"]) })
+            Some(PlaylistEntry { kind: None,
+                url,
+                title: non_empty_str(&item["title"]),
+                thumbnail: non_empty_url(&item["artwork_url"]).or_else(|| non_empty_url(&item["thumb"])),
+                duration: duration_secs(&item["duration"]),
+            })
         })
         .collect();
     if entries.is_empty() {
         return Err("This hearthis.at set has no public tracks".into());
     }
-    Ok(Playlist { id, title, extractor: NAME.into(), entries })
+    let thumbnail = first_thumbnail(&entries);
+    Ok(Playlist { id, title, extractor: NAME.into(), entries, thumbnail })
 }
 
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {

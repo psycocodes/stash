@@ -205,6 +205,7 @@ fn file_from_json(host: &str, id: &str, info: &Value) -> Result<Extracted, Strin
         filesize: info["size"].as_u64(),
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     };
     let thumbnail = info["thumbnail_href"]
@@ -230,7 +231,7 @@ fn file_from_json(host: &str, id: &str, info: &Value) -> Result<Extracted, Strin
         thumbnail,
         formats: vec![format],
         subtitles: vec![],
-        filename: Some(name),
+        filename: Some(name), live: false,
     }))
 }
 
@@ -242,9 +243,11 @@ fn list_from_json(host: &str, id: &str, data: &Value) -> Result<Extracted, Strin
         .filter_map(|f| {
             let fid = f["id"].as_str().filter(|s| valid_id(s))?;
             let name = f["name"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-            Some(PlaylistEntry {
+            Some(PlaylistEntry { kind: None,
                 url: format!("https://{host}/u/{fid}"),
                 title: name,
+                thumbnail: None,
+                duration: None,
             })
         })
         .collect();
@@ -256,6 +259,7 @@ fn list_from_json(host: &str, id: &str, data: &Value) -> Result<Extracted, Strin
         title,
         extractor: NAME.into(),
         entries,
+        thumbnail: None,
     }))
 }
 

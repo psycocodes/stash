@@ -12,7 +12,7 @@
 
 use super::file_format;
 use crate::http::Http;
-use crate::model::{Extracted, Media, Options, Playlist, PlaylistEntry};
+use crate::model::{Extracted, Media, Options, Playlist, PlaylistEntry, first_thumbnail};
 use serde_json::Value;
 
 pub const NAME: &str = "audius";
@@ -103,7 +103,7 @@ fn track(d: &Value, page: &str) -> Result<Extracted, String> {
         thumbnail: d["artwork"]["1000x1000"].as_str().map(str::to_string),
         formats: vec![file_format("stream", &format!("{API}/tracks/{id}/stream?app_name={APP_NAME}"), "mp3")],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -116,7 +116,14 @@ fn listed(body: &mut Value) -> Result<Vec<Value>, String> {
 }
 
 fn to_entries(items: &[Value]) -> impl Iterator<Item = PlaylistEntry> + '_ {
-    items.iter().filter_map(|t| permalink_url(t).map(|url| PlaylistEntry { url, title: t["title"].as_str().map(str::to_string) }))
+    items.iter().filter_map(|t| {
+        permalink_url(t).map(|url| PlaylistEntry { kind: None,
+            url,
+            title: t["title"].as_str().map(str::to_string),
+            thumbnail: t["artwork"]["1000x1000"].as_str().map(str::to_string),
+            duration: t["duration"].as_u64(),
+        })
+    })
 }
 
 /// A playlist's tracks come in one response (the endpoint ignores `limit` and `offset`).
@@ -126,6 +133,7 @@ fn playlist(http: &Http, d: &Value) -> Result<Extracted, String> {
     Ok(Extracted::Playlist(Playlist {
         title: d["playlist_name"].as_str().unwrap_or("Audius playlist").to_string(),
         extractor: NAME.into(),
+        thumbnail: d["artwork"]["1000x1000"].as_str().map(str::to_string),
         entries: to_entries(&items).collect(),
         id,
     }))
@@ -146,6 +154,7 @@ fn artist(http: &Http, d: &Value) -> Result<Extracted, String> {
     Ok(Extracted::Playlist(Playlist {
         title: user_name(d).unwrap_or_else(|| "Audius artist".into()),
         extractor: NAME.into(),
+        thumbnail: first_thumbnail(&entries),
         entries,
         id,
     }))

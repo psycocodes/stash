@@ -6,7 +6,7 @@
 //! Go+-only tracks expose a 30-second preview and fail honestly; DRM-protected streams are skipped.
 
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol};
+use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, first_thumbnail};
 use regex::Regex;
 use serde_json::Value;
 use std::sync::{LazyLock, Mutex};
@@ -187,6 +187,7 @@ fn track(http: &Http, d: &Value, url: &str, secret: Option<&str>) -> Result<Extr
             filesize: None,
             language: None,
             preferred: !snipped,
+            animated_gif: false,
             headers: vec![],
         });
     }
@@ -216,7 +217,7 @@ fn track(http: &Http, d: &Value, url: &str, secret: Option<&str>) -> Result<Extr
         thumbnail: d["artwork_url"].as_str().map(|a| a.replace("-large.", "-t500x500.")),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -234,13 +235,19 @@ fn set(http: &Http, d: &Value) -> Result<Extracted, String> {
         .iter()
         .filter_map(|t| {
             let t = if t["permalink_url"].is_null() { full.iter().find(|f| f["id"] == t["id"])? } else { t };
-            Some(PlaylistEntry { url: t["permalink_url"].as_str()?.to_string(), title: t["title"].as_str().map(str::to_string) })
+            Some(PlaylistEntry { kind: None,
+                url: t["permalink_url"].as_str()?.to_string(),
+                title: t["title"].as_str().map(str::to_string),
+                thumbnail: t["artwork_url"].as_str().map(|a| a.replace("-large.", "-t500x500.")),
+                duration: t["duration"].as_u64().map(|ms| (ms + 500) / 1000),
+            })
         })
         .collect();
     Ok(Extracted::Playlist(Playlist {
         id: d["id"].to_string(),
         title: d["title"].as_str().unwrap_or("SoundCloud set").to_string(),
         extractor: NAME.into(),
+        thumbnail: d["artwork_url"].as_str().map(|a| a.replace("-large.", "-t500x500.")),
         entries,
     }))
 }
@@ -255,7 +262,12 @@ fn user(http: &Http, d: &Value, endpoint: &str, label: &str) -> Result<Extracted
         for e in page["collection"].as_array().into_iter().flatten() {
             let item = [e, &e["track"], &e["playlist"]].into_iter().find(|t| t["permalink_url"].is_string());
             if let Some(t) = item {
-                entries.push(PlaylistEntry { url: t["permalink_url"].as_str().unwrap_or_default().to_string(), title: t["title"].as_str().map(str::to_string) });
+                entries.push(PlaylistEntry { kind: None,
+                    url: t["permalink_url"].as_str().unwrap_or_default().to_string(),
+                    title: t["title"].as_str().map(str::to_string),
+                    thumbnail: t["artwork_url"].as_str().map(|a| a.replace("-large.", "-t500x500.")),
+                    duration: t["duration"].as_u64().map(|ms| (ms + 500) / 1000),
+                });
             }
         }
         next = page["next_href"].as_str().filter(|_| entries.len() < 2000).map(str::to_string);
@@ -265,6 +277,7 @@ fn user(http: &Http, d: &Value, endpoint: &str, label: &str) -> Result<Extracted
         id: d["id"].to_string(),
         title: if label.is_empty() { name.to_string() } else { format!("{name} ({label})") },
         extractor: NAME.into(),
+        thumbnail: first_thumbnail(&entries),
         entries,
     }))
 }

@@ -242,7 +242,7 @@ fn from_feed(video: &Value, feed: &Value, fallback_id: &str, url: &str) -> Resul
         thumbnail,
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

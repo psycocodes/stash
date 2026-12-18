@@ -74,7 +74,7 @@ fn parse(html: &str, id: &str, page: &str) -> Result<Media, String> {
         thumbnail: meta(html, "og:image"),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

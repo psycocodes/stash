@@ -266,6 +266,11 @@ pub fn site_for(url: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether the broadcast is on air now. Extractors set it where they know; radio needs ICY headers for a direct link.
+pub fn is_live(m: &crate::model::Media) -> bool {
+    m.live
+}
+
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
     // Links copied out of HTML can carry escaped ampersands ("&amp;v=..."), sometimes twice over.
     let mut url = url.trim().to_string();
@@ -307,6 +312,7 @@ pub(crate) fn hls_format(url: &str) -> Format {
         filesize: None,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     }
 }
@@ -329,6 +335,7 @@ pub(crate) fn file_format(id: &str, url: &str, ext: &str) -> Format {
         filesize: None,
         language: None,
         preferred: true,
+        animated_gif: false,
         headers: vec![],
     }
 }

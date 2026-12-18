@@ -144,7 +144,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         thumbnail: p.poster,
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

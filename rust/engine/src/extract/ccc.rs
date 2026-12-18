@@ -143,7 +143,7 @@ fn parse_event(event_id: &str, url: &str, data: &Value) -> Result<Media, String>
         thumbnail: data["thumb_url"].as_str().filter(|u| u.starts_with("http")).map(str::to_string),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -161,7 +161,7 @@ fn parse_conference(conf_id: &str, data: &Value) -> Result<Playlist, String> {
         .filter_map(|e| {
             let url = e["frontend_link"].as_str().filter(|u| u.starts_with("http"))?.to_string();
             let title = e["title"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-            Some(PlaylistEntry { url, title })
+            Some(PlaylistEntry { kind: None, url, title, thumbnail: None, duration: None })
         })
         .collect();
     if entries.is_empty() {
@@ -172,6 +172,7 @@ fn parse_conference(conf_id: &str, data: &Value) -> Result<Playlist, String> {
         title,
         extractor: NAME.into(),
         entries,
+        thumbnail: None,
     })
 }
 

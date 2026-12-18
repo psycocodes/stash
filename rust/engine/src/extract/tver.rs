@@ -147,7 +147,7 @@ fn media_from(play: &Value, content: &Value, episode: &Value, id: &str, url: &st
         thumbnail: Some(nonempty(&play["thumbnail"]["src"]).or_else(|| nonempty(&play["poster"]["src"])).unwrap_or(thumb)),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

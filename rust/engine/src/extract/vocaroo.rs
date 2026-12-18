@@ -59,7 +59,7 @@ fn build_media(id: &str, filesize: Option<u64>) -> Media {
         thumbnail: None,
         formats: vec![format],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }
 }
 

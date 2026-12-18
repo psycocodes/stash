@@ -58,7 +58,7 @@ fn from_page(html: &str, id: &str, url: &str) -> Result<Extracted, String> {
         thumbnail: text("coverUrl").filter(|u| u.starts_with("https://")),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

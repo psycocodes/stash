@@ -120,7 +120,7 @@ pub(crate) fn media(text: &str, extractor: &str, webpage_url: &str) -> Result<Me
         thumbnail,
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     })
 }
 

@@ -68,6 +68,9 @@ pub struct Output {
     /// Absent for non-media files and jobs downloaded by older versions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_media: Option<ExpectedMedia>,
+    /// Format the platform finaliser must convert the parts to, when `ext` is not a container it can copy to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convert: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +90,9 @@ pub struct Job {
     /// 0.0–1.0 when known.
     pub progress: Option<f32>,
     pub bytes: u64,
+    /// Serialized as `live_radio`: the app reads that key, and saved jobs.log entries use it.
+    #[serde(default, rename = "live_radio", skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
     pub error: Option<String>,
     /// Requested caption languages that could not be saved alongside the media.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -374,6 +380,7 @@ impl Store {
             updated: t,
             progress: None,
             bytes: 0,
+            live: false,
             error: None,
             missing_subtitles: vec![],
             attempts: 0,
@@ -619,6 +626,7 @@ mod tests {
                     folder: None,
                     parts: ["video", "audio"].iter().map(|r| Part { role: Role::Media, path: format!("/data/user/0/dev.download.app/files/engine/work/{i}/{r}.mp4"), ext: "mp4".into(), lang: None }).collect(),
                     expected_media: None,
+                    convert: None,
                 });
             }
             let median = |mut v: Vec<f64>| {

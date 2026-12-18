@@ -94,7 +94,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: None,
         formats: vec![hls_format(manifest.as_str())],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

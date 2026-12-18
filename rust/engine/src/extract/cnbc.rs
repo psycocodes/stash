@@ -89,7 +89,7 @@ fn from_page(html: &str, slug: &str, url: &str) -> Result<Extracted, String> {
         thumbnail: str_of("thumbnail").filter(|u| u.starts_with("https://")).map(str::to_string),
         formats: vec![hls_format(&playback)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

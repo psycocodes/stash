@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Stash: Logo loading animation</title>
+<meta name="claude:search" content="Six fast launch animations for the Stash Android app's pixel down-arrow logo, each 0.5 or 0.7 seconds: Drop, Assemble, Shaft, Decode, Burst and Halftone wipe, with an optional wordmark and a handoff into the Queue.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/*@base.css*/
+.splash{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:radial-gradient(120% 80% at 0 0,#262626,#0d0d0d 55%,#000)}
+.stage{position:relative;width:240px;height:240px;display:grid;place-items:center}
+.logo{position:relative;width:106px;height:128px}
+.logo i{position:absolute;width:18px;height:18px;background:var(--tx);border-radius:2px;will-change:transform,opacity}
+.tray{position:absolute;left:50%;top:calc(50% + 78px);width:106px;height:3px;margin-left:-53px;background:var(--tx);border-radius:2px;transform:scaleX(0);opacity:0}
+.word{position:absolute;left:0;right:0;top:calc(50% + 96px);text-align:center;font:600 13px 'Geist Mono',monospace;letter-spacing:.42em;padding-left:.42em;color:var(--tx);clip-path:inset(0 100% 0 0)}
+.ht{position:absolute;inset:-60px;background:radial-gradient(circle,#ffffff44 1.2px,transparent 1.7px) 0 0/9px 9px;opacity:0;-webkit-mask-image:radial-gradient(circle at 50% 50%,#000 0,#000 var(--r,0px),transparent calc(var(--r,0px) + 1px));mask-image:radial-gradient(circle at 50% 50%,#000 0,#000 var(--r,0px),transparent calc(var(--r,0px) + 1px))}
+.scan{position:absolute;left:-30px;right:-30px;height:2px;background:linear-gradient(90deg,transparent,#fff,transparent);top:0;opacity:0;box-shadow:0 0 18px #fff8}
+.ringd{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--tx);opacity:0}
+.clock{position:absolute;left:0;right:0;bottom:24px;text-align:center;font:500 11px 'Geist Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--t3);z-index:21}
+.grid6{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
+.mini{border:1px solid var(--ln);border-radius:18px;overflow:hidden;cursor:pointer;background:none;color:var(--tx);font:inherit;padding:0;text-align:left}
+.mini .box{position:relative;height:120px;display:grid;place-items:center;background:radial-gradient(120% 80% at 0 0,#202020,#050505)}
+.mini .box .logo{transform:scale(.42)}
+.mini .box .tray{top:calc(50% + 33px);transform-origin:center}
+.mini .nm{padding:9px 12px;font:500 11px 'Geist Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--t2);border-top:1px solid var(--ln);display:flex;justify-content:space-between}
+.mini.on{border-color:var(--tx)}.mini.on .nm{color:var(--tx)}
+.mini .stage{width:100%;height:100%}
+</style></head><body>
+<h1>Stash: Logo loading animation</h1>
+<p class="lede">Six ways the pixel arrow can open the app, each over in half a second or 0.7 seconds. Pick one on the right and it plays big in the phone; every small tile replays on hover or tap so you can compare them side by side. The logo is the real one from the app's launcher icon: ten pixels in a down arrow.</p>
+<div class="wrap">
+ <div>
+  <div class="ph" id="ph"></div>
+  <div class="ctl" id="cV"><span class="lb">Animation</span><button data-k="drop" class="on">Drop</button><button data-k="assemble">Assemble</button><button data-k="shaft">Shaft</button><button data-k="decode">Decode</button><button data-k="burst">Burst</button><button data-k="wipe">Halftone</button></div>
+  <div class="ctl" id="cD"><span class="lb">Length</span><button data-k="500">0.5 s</button><button data-k="700" class="on">0.7 s</button></div>
+  <div class="ctl" id="cW"><span class="lb">Wordmark</span><button data-k="1" class="on">Show STASH</button><button data-k="0">Logo only</button></div>
+  <div class="ctl" id="cT"><span class="lb">After it</span><button data-k="q" class="on">Open the Queue</button><button data-k="s">Stay on the logo</button></div>
+  <div class="ctl" id="cS"><span class="lb">Review</span><button data-k="1" class="on">Real speed</button><button data-k="5">5× slower</button><button id="bPlay" data-k="x">Play again</button></div>
+ </div>
+ <div class="side">
+  <div class="box"><h3>All six at once</h3><p class="note" style="margin:0">Hover or tap a tile to replay it. Tap the name to load it in the phone.</p></div>
+  <div class="grid6" id="g"></div>
+  <h3>How each one moves</h3>
+  <ul>
+   <li><b>Drop:</b> the pixels fall in from above, bottom row first, and land with a small bounce. The download is landing.</li>
+   <li><b>Assemble:</b> scattered pixels spin and snap into the arrow on a spring.</li>
+   <li><b>Shaft:</b> the stem shoots down one pixel at a time, the arrowhead closes in from the sides, then a white line lands under it like a tray.</li>
+   <li><b>Decode:</b> each pixel flickers like a loading glyph while a light scans down, then locks solid.</li>
+   <li><b>Burst:</b> every pixel starts at the centre and bursts out to its place, with a dot ring that echoes the download ring.</li>
+   <li><b>Halftone:</b> the halftone dot field from the app opens from the middle, the arrow pops out of it, and the dots fade away.</li>
+  </ul>
+  <h3>Notes</h3>
+  <ul>
+   <li>Each animation is fixed to the length you pick; the handoff into the Queue adds 0.25 s and can overlap the app's first draw.</li>
+   <li>On Android this maps to the splash screen's animated icon (it allows up to 1 s), then a shared fade into the Queue.</li>
+   <li>With reduced motion on, the logo simply appears.</li>
+  </ul>
+  <p class="note">Logo pixels are taken from the launcher icon in the repo. Everything else is drawn in the page.</p>
+ </div>
+</div>
+<script>
+//@base.js
+const CELLS=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]],P=22;
+let V='drop',DUR=700,WORD=1,THEN='q',SLOW=1;
+const rnd=(i,s=1)=>{const x=Math.sin(i*127.1+s*311.7)*43758.5453;return x-Math.floor(x)};
+function stageHTML(){return `<div class="stage"><div class="ht"></div><div class="logo">${CELLS.map(([c,r])=>`<i style="left:${c*P}px;top:${r*P}px"></i>`).join('')}<div class="scan"></div></div><div class="tray"></div>${Array.from({length:24},()=>'<span class="ringd"></span>').join('')}<div class="word">STASH</div></div>`}
+const VAR={
+ drop(st,D,o){$$('.logo i',st).forEach((e,i)=>{const [c,r]=CELLS[i];an(e,[{transform:'translateY(-300px) scaleY(1.6)',opacity:0},{transform:'translateY(6px) scaleY(.8)',opacity:1,offset:.78},{transform:'none',opacity:1}],{duration:D*.55,delay:(5-r)*D*.06+rnd(i)*D*.04,easing:'cubic-bezier(.5,0,.75,0)',fill:'backwards'})});
+  an($('.logo',st),[{transform:'none'},{transform:'scaleY(.9) translateY(6px)'},{transform:'none'}],{duration:D*.18,delay:D*.78,easing:E})},
+ assemble(st,D){$$('.logo i',st).forEach((e,i)=>{const a=rnd(i)*6.28,d=110+rnd(i,2)*60;an(e,[{transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px) rotate(${(rnd(i,3)-.5)*540}deg) scale(.3)`,opacity:0},{opacity:1,offset:.3},{transform:'none',opacity:1}],{duration:D*.72,delay:i*D*.028,easing:'cubic-bezier(.3,1.5,.5,1)',fill:'backwards'})})},
+ shaft(st,D){$$('.logo i',st).forEach((e,i)=>{const [c,r]=CELLS[i];
+   if(c==2)an(e,[{transform:'scaleY(0)',transformOrigin:'top',opacity:1},{transform:'none',transformOrigin:'top',opacity:1}],{duration:D*.12,delay:r*D*.065,easing:'cubic-bezier(.2,.9,.3,1)',fill:'backwards'});
+   else an(e,[{transform:`translateX(${(c<2?-1:1)*60}px)`,opacity:0},{transform:'none',opacity:1}],{duration:D*.22,delay:D*.42+(r==4?D*.05:0),easing:'cubic-bezier(.2,1.4,.4,1)',fill:'backwards'})});
+  an($('.logo',st),[{transform:'none'},{transform:'translateY(8px)'},{transform:'none'}],{duration:D*.2,delay:D*.7,easing:E});
+  an($('.tray',st),[{transform:'scaleX(0)',opacity:1},{transform:'scaleX(1)',opacity:1}],{duration:D*.22,delay:D*.74,easing:E,fill:'both'})},
+ decode(st,D){$$('.logo i',st).forEach((e,i)=>{const k=[0,.6,.1,.9,.3,1,.5,1].map((v,j)=>({opacity:j<7?(rnd(i,j)>.5?v:1-v)*(j/7):1}));k[0]={opacity:0};an(e,k,{duration:D*.6,delay:rnd(i,9)*D*.3,easing:'steps(8,end)',fill:'backwards'})});
+  const sc=$('.scan',st);an(sc,[{top:'-10px',opacity:1},{top:'138px',opacity:1},{top:'138px',opacity:0}],{duration:D*.85,easing:'linear'});
+  an($('.logo',st),[{filter:'brightness(2)'},{filter:'none'}],{duration:D*.2,delay:D*.8})},
+ burst(st,D){const ctr=[2*P,3*P];$$('.logo i',st).forEach((e,i)=>{const [c,r]=CELLS[i],dx=ctr[0]-c*P,dy=ctr[1]-r*P,dist=Math.hypot(dx,dy);
+   an(e,[{transform:`translate(${dx}px,${dy}px) scale(0)`,opacity:0},{transform:`translate(${-dx*.15}px,${-dy*.15}px) scale(1.15)`,opacity:1,offset:.7},{transform:'none',opacity:1}],{duration:D*.5,delay:dist/66*D*.16,easing:'cubic-bezier(.2,.8,.3,1)',fill:'backwards'})});
+  $$('.ringd',st).forEach((e,i)=>{const a=i/24*6.28;an(e,[{transform:'translate(0,0) scale(.4)',opacity:0},{opacity:1,offset:.25},{transform:`translate(${Math.cos(a)*118}px,${Math.sin(a)*118}px) scale(1)`,opacity:0}],{duration:D*.62,delay:D*.22,easing:'cubic-bezier(.1,.7,.3,1)'})})},
+ wipe(st,D){const h=$('.ht',st);h.style.opacity=1;const t0=performance.now();(function f(){const t=(performance.now()-t0)/D;h.style.setProperty('--r',Math.min(1,t/.5)*200+'px');if(t<1.2)requestAnimationFrame(f)})();
+  an(h,[{opacity:1},{opacity:1,offset:.55},{opacity:0}],{duration:D,fill:'forwards',easing:'linear'});
+  $$('.logo i',st).forEach((e,i)=>{const [c,r]=CELLS[i],d=Math.hypot(c-2,r-3);an(e,[{transform:'scale(0)',borderRadius:'50%',opacity:0},{transform:'scale(1.25)',borderRadius:'50%',opacity:1,offset:.6},{transform:'none',borderRadius:'2px',opacity:1}],{duration:D*.45,delay:D*.15+d*D*.07,easing:E,fill:'backwards'})})}};
+function play(st,v,D,word){st.querySelectorAll('*').forEach(e=>e.getAnimations&&e.getAnimations().forEach(a=>a.cancel()));const h=$('.ht',st);if(h){h.style.opacity=0;h.style.setProperty('--r','0px')}
+ VAR[v](st,D);const w=$('.word',st);if(w){w.style.display=word?'':'none';if(word)an(w,[{clipPath:'inset(0 100% 0 0)',letterSpacing:'.9em'},{clipPath:'inset(0 0 0 0)',letterSpacing:'.42em'}],{duration:D*.35,delay:D*.62,easing:E,fill:'both'})}}
+const ph=$('#ph');let tmr=[];
+function run(){tmr.forEach(clearTimeout);tmr=[];const D=DUR*SLOW;
+ ph.innerHTML=`${SB}<div class="view" style="opacity:0"><div class="hdr"><div class="tt"><h4>Queue</h4><small>3 running</small></div></div><div class="sec">Running</div>${[3,5,7].map(a=>`<div class="jr" style="--p:.${a}"><span class="th" style="--a:${art(a)}"></span><div class="tt"><div>${['Learn Rust: ownership','Lo-fi study tapes','Night market walk'][a%3]}</div><small class="m">${a*9}% · ${a}.2 MB/s</small><div class="hb"><i></i></div></div></div>`).join('')}</div>${tabsHTML(1,3,0)}<div class="splash">${stageHTML()}<div class="clock">0.00 s</div></div>`;
+ const sp=$('.splash',ph),ck=$('.clock',sp),t0=performance.now();play(sp,V,D,WORD);
+ (function f(){const t=Math.min(D,performance.now()-t0);ck.textContent=(t/SLOW/1000).toFixed(2)+' s'+(t>=D?' · done':'');if(t<D)requestAnimationFrame(f)})();
+ if(THEN=='q')tmr.push(setTimeout(()=>{an($('.stage',sp),[{transform:'none',opacity:1},{transform:'scale(.86)',opacity:0}],{duration:250*SLOW,easing:E,fill:'forwards'});an(sp,[{opacity:1},{opacity:0}],{duration:250*SLOW,delay:80*SLOW,easing:E,fill:'forwards'}).finished.then(()=>sp.style.pointerEvents='none');
+   const v=$('.view',ph);v.style.opacity='';an(v,[{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{duration:300*SLOW,delay:80*SLOW,easing:E,fill:'backwards'});
+   $$('.jr',ph).forEach((r,i)=>an(r,[{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:260*SLOW,delay:(140+i*40)*SLOW,easing:E,fill:'backwards'}))},D+120*SLOW));
+ tmr.push(setTimeout(run,D+(THEN=='q'?2200:1500)*SLOW))}
+const NAMES={drop:'Drop',assemble:'Assemble',shaft:'Shaft',decode:'Decode',burst:'Burst',wipe:'Halftone'};
+$('#g').innerHTML=Object.keys(VAR).map(k=>`<button class="mini" data-k="${k}"><div class="box">${stageHTML()}</div><div class="nm"><span>${NAMES[k]}</span><span>▶</span></div></button>`).join('');
+$$('.mini').forEach(m=>{const go=()=>play($('.box',m),m.dataset.k,DUR,0);m.onmouseenter=go;m.onclick=()=>{go();V=m.dataset.k;$$('#cV button').forEach(b=>b.classList.toggle('on',b.dataset.k==V));$$('.mini').forEach(x=>x.classList.toggle('on',x==m));run()};go()});
+$('.mini').classList.add('on');
+seg($('#cV'),k=>{V=k;$$('.mini').forEach(x=>x.classList.toggle('on',x.dataset.k==k));run()});
+seg($('#cD'),k=>{DUR=+k;run()});seg($('#cW'),k=>{WORD=+k;run()});seg($('#cT'),k=>{THEN=k;run()});
+$$('#cS button').forEach(b=>b.onclick=()=>{if(b.dataset.k!='x'){SLOW=+b.dataset.k;$$('#cS button').forEach(x=>x.classList.toggle('on',x==b))}run()});
+run();
+</script>
+</body></html>

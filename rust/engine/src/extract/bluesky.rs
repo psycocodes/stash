@@ -105,6 +105,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
             filesize: record.pointer("/video/size").and_then(Value::as_u64),
             language: None,
             preferred: true,
+            animated_gif: false,
             headers: vec![],
         });
         for c in record["captions"].as_array().into_iter().flatten() {
@@ -135,7 +136,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         thumbnail: view["thumbnail"].as_str().map(str::to_string),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

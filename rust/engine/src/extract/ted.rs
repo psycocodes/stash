@@ -71,7 +71,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         thumbnail: pd["thumb"].as_str().map(|t| t.split('?').next().unwrap_or(t).to_string()),
         formats,
         subtitles: master.map(|m| captions(http, m)).unwrap_or_default(),
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

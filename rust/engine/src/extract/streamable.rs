@@ -90,7 +90,7 @@ fn parse_video(id: &str, video: &Value) -> Result<Media, String> {
         thumbnail: non_empty(&video["thumbnail_url"]).map(|u| abs_url(&u)),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 

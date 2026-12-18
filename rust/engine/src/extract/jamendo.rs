@@ -64,7 +64,7 @@ fn track_media(t: &Value, artist: Option<String>) -> Result<Media, String> {
         thumbnail: t["albumId"].as_u64().map(|a| format!("https://usercontent.jamendo.com?type=album&id={a}&width=300&trackid={id}")),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
         id,
     })
 }
@@ -86,8 +86,9 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     Ok(Extracted::Playlist(Playlist {
         title: item["name"].as_str().unwrap_or(&id).to_string(),
         extractor: NAME.into(),
-        entries: ids.iter().map(|t| PlaylistEntry { url: format!("https://www.jamendo.com/track/{t}"), title: name(t) }).collect(),
+        entries: ids.iter().map(|t| PlaylistEntry { kind: None, url: format!("https://www.jamendo.com/track/{t}"), title: name(t), thumbnail: None, duration: None }).collect(),
         id,
+        thumbnail: None,
     }))
 }
 

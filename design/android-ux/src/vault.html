@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Stash: Vault</title>
+<meta name="claude:search" content="Final interactive design of the Vault tab in Stash, the Android download app. Frosted glass folders, small glass folders and playing-card file tiles inside a folder, icons for the base folders, and Organise with default folders, first-match rules, a new-rule sentence and a link tester.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/*@base.css*/
+/* ---------- the approved frosted folder ---------- */
+.lib{display:grid;grid-template-columns:1fr 1fr;gap:22px 10px;justify-items:center;padding-top:6px}
+.fc{width:140px;cursor:pointer;display:flex;flex-direction:column;align-items:center}
+.fold{width:128px;height:110px;position:relative}
+.fbk{position:absolute;left:0;top:8px;width:128px;height:96px;border-radius:14px;background:color-mix(in srgb,var(--tint) 88%,#1a1a1a);box-shadow:inset 0 1px 0 #ffffff40}
+.plain .fbk{background:#3a3a3e}
+.pp{position:absolute;width:86px;height:64px;border-radius:7px;border:3px solid #fff;background:var(--a);box-shadow:0 4px 10px #0006;transition:transform .4s var(--e)}
+.pp.a{left:14px;top:6px;transform:rotate(-13deg)}
+.pp.c{left:30px;top:2px;transform:rotate(2deg)}
+.fc:hover .pp.a,.fc.press .pp.a{transform:translateY(-12px) rotate(-16deg)}
+.fc:hover .pp.c,.fc.press .pp.c{transform:translateY(-16px) rotate(4deg)}
+.ffr{position:absolute;left:0;top:26px;width:128px;height:84px;clip-path:path("M0 12 Q0 0 12 0 H44 Q50 0 54 4 L60 10 Q62 12 68 12 H116 Q128 12 128 24 V72 Q128 84 116 84 H12 Q0 84 0 72 Z");transform:perspective(210px) rotateX(-21deg);transform-origin:50% 100%;transition:transform .35s var(--e)}
+.fc:hover .ffr,.fc.press .ffr{transform:perspective(210px) rotateX(-30deg)}
+.fz{position:absolute;left:0;top:-26px;width:128px;height:110px;background:rgb(190,198,210);overflow:hidden}
+.fz .pp{filter:blur(16px) saturate(1.8);opacity:.6;transform:none!important;border:0;box-shadow:none}
+.ffr:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,rgba(255,255,255,.14),rgba(255,255,255,0) 60%),color-mix(in srgb,var(--tint) 16%,transparent);pointer-events:none}
+.plain .ffr:after{background:linear-gradient(100deg,rgba(255,255,255,.14),rgba(255,255,255,0) 60%)}
+.ffr .rim{position:absolute;inset:0;z-index:2;pointer-events:none}
+.stk{position:absolute;z-index:1;filter:drop-shadow(0 0 0 #fff) drop-shadow(1.2px 0 0 #fff) drop-shadow(-1.2px 0 0 #fff) drop-shadow(0 1.2px 0 #fff) drop-shadow(0 -1.2px 0 #fff) drop-shadow(0 2px 3px #0005);line-height:0}
+.meta{text-align:center;margin-top:8px}
+.fn{font-size:13.5px;font-weight:500}
+.fcnt{font:500 11px 'Geist Mono',monospace;color:var(--t3)}
+/* base-folder marks */
+.bi{position:absolute;z-index:1;pointer-events:none;line-height:0}
+.bi.etch{left:50%;top:50%;transform:translate(-50%,-34%);color:rgba(30,34,48,.42);filter:drop-shadow(0 1px 0 rgba(255,255,255,.6))}
+.bi.tab{left:13px;top:3px;color:rgba(30,34,48,.6)}
+.bi.tabl{left:12px;bottom:10px;font:600 8.5px/1 'Geist Mono',monospace;letter-spacing:.12em;color:rgba(30,34,48,.55)}
+.bi.badge{right:10px;top:20px;width:28px;height:28px;border-radius:9px;background:var(--tint);display:grid;place-items:center;box-shadow:0 2px 6px #0003,inset 0 1px 0 #ffffff60}
+.cut{position:absolute;inset:-26px 0 0;z-index:1;pointer-events:none}
+.cut .pp{filter:none;opacity:1;border:0;box-shadow:none}
+/* inside a folder */
+.fv{position:absolute;inset:0;background:var(--s1);z-index:22;padding:38px 16px 90px;overflow-y:auto;scrollbar-width:none}
+.fv::-webkit-scrollbar{display:none}
+.crumb{font:500 10.5px 'Geist Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--t3)}
+.subs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 4px;justify-items:center}
+.sf{width:92px;cursor:pointer;display:flex;flex-direction:column;align-items:center}
+.sf .fw{width:83px;height:72px}
+.sf .fold{transform:scale(.65);transform-origin:0 0}
+.sf .fn{font-size:12px;margin-top:6px;max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sf .fcnt{font-size:10px}
+.sf.nf .fw{display:grid;place-items:center;border:1.5px dashed #3a3a3a;border-radius:14px;color:var(--t3)}
+.files{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 10px}
+.fl{cursor:pointer;min-width:0}
+.fl .nm{font-size:11.5px;font-weight:500;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl .sz{font:500 10px 'Geist Mono',monospace;color:var(--t3)}
+/* playing-card file tile */
+.card{aspect-ratio:3/4;border-radius:12px;background:#ececE8;position:relative;box-shadow:0 1px 0 #ffffff30 inset,0 6px 14px #0007;transition:transform .3s var(--e)}
+.fl:hover .card{transform:translateY(-4px) rotate(-1.5deg)}
+.card .pic{position:absolute;left:6px;right:6px;top:19px;bottom:19px;border-radius:7px;background:var(--a);overflow:hidden;display:grid;place-items:center}
+.card .ix{position:absolute;font:700 8.5px/1 'Geist Mono',monospace;letter-spacing:.04em;color:#2a2a2e}
+.card .ix.tl{left:7px;top:6px}.card .ix.br{right:7px;bottom:6px;transform:rotate(180deg)}
+.card.lv .ix{color:var(--red)}
+.card .wv{display:flex;gap:2px;align-items:center;height:24px}.card .wv i{width:2.5px;border-radius:2px;background:#fff}
+.card .doc{position:absolute;inset:10px;display:flex;flex-direction:column;gap:5px}.card .doc i{height:2.5px;border-radius:2px;background:#9a9a96}.card .doc i:nth-child(3n){width:60%}
+/* sleeve file tile */
+.slv{aspect-ratio:3/4;position:relative}
+.slv .cv{position:absolute;left:10%;right:10%;top:2%;height:66%;border-radius:8px;background:var(--a);transform:rotate(-2deg);box-shadow:0 4px 10px #0007;transition:transform .35s var(--e);display:grid;place-items:center}
+.fl:hover .slv .cv{transform:translateY(-8px) rotate(-3deg)}
+.slv .sf2{position:absolute;inset:34% 0 0;clip-path:polygon(0 18%,44% 4%,50% 9%,56% 4%,100% 18%,100% 88%,94% 100%,6% 100%,0 88%);transform:perspective(220px) rotateX(-8deg);transform-origin:50% 100%;overflow:hidden}
+.slv .sf2 .fz2{position:absolute;inset:0;background:rgb(196,203,214)}
+.slv .sf2 .fz2:before{content:"";position:absolute;inset:-40% 10% 30%;background:var(--a);filter:blur(12px) saturate(1.7);opacity:.55}
+.slv .sf2:after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,#ffffff30,#fff0 60%)}
+.slv svg.srim{position:absolute;inset:34% 0 0;width:100%;height:66%;transform:perspective(220px) rotateX(-8deg);transform-origin:50% 100%;pointer-events:none;overflow:visible}
+.slv .ext{position:absolute;left:0;right:0;bottom:9%;text-align:center;font:600 9px/1 'Geist Mono',monospace;letter-spacing:.24em;color:rgba(30,34,48,.5);text-shadow:0 1px 0 rgba(255,255,255,.6);z-index:2}
+.slv.lv .ext{color:rgba(190,30,30,.7)}
+/* organise */
+.org{position:absolute;inset:0;background:var(--s1);z-index:26;padding:38px 16px 40px;overflow-y:auto;scrollbar-width:none}
+.org::-webkit-scrollbar{display:none}
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dc{border:1px solid var(--ln);border-radius:18px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-height:92px;transition:box-shadow .25s}
+.dc b{font-size:13px;font-weight:500}.dc small{font-size:11px;color:var(--t3);line-height:1.35}
+.dc.wide{grid-column:1/-1}
+.dc.hit,.rule.hit{border-color:var(--tx);box-shadow:0 0 0 .5px var(--tx)}
+.segm{display:flex;border:1px solid var(--ln);border-radius:14px;overflow:hidden}
+.segm button{flex:1;min-height:40px;font-size:12.5px;color:var(--t2)}.segm button+button{border-left:1px solid var(--ln)!important}
+.segm button.on{background:var(--tx);color:var(--onac);font-weight:600}
+.exl{font:500 10.5px 'Geist Mono',monospace;color:var(--t3);display:flex;flex-wrap:wrap;gap:4px 10px}
+.rule{display:flex;align-items:center;gap:10px;padding:10px 4px 10px 12px;border-radius:18px;border:1px solid var(--ln);margin-top:8px;transition:box-shadow .25s,border-color .25s,opacity .25s}
+.rule.off{opacity:.5}
+.rule .no{font:600 12px 'Geist Mono',monospace;color:var(--t3);width:18px}
+.rule p{flex:1;margin:0;font-size:13.5px;color:var(--t2);line-height:1.7}
+.tok{color:var(--tx);border:1px solid var(--ln);border-radius:8px;padding:1px 7px;white-space:nowrap}
+.sw{width:48px;height:48px;display:grid;place-items:center;flex:none}
+.sw i{width:36px;height:22px;border-radius:11px;background:#333;position:relative;transition:background .2s}
+.sw i:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#8a8a8a;transition:transform .25s var(--e),background .2s}
+.sw.on i{background:var(--tx)}.sw.on i:after{transform:translateX(14px);background:#111}
+/* new rule button, three looks */
+.nb{width:100%;min-height:56px;border-radius:18px;margin-top:4px;display:flex;align-items:center;gap:10px;padding:0 14px;text-align:left;font-size:14px;font-weight:500}
+.nb.sent{background:#151515;border:1.5px dashed #3a3a3a;color:var(--t2);font-weight:400;font-size:13.5px;line-height:1.6;padding:10px 14px}
+.nb.sent u{text-decoration:none;color:#777;border-bottom:1.5px dashed #555}
+.nb.sent .caret{display:inline-block;width:2px;height:16px;background:var(--tx);vertical-align:-3px;margin-left:2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.nb.slot{background:#151515;border:1.5px dashed #3a3a3a}
+.nb.slot .no{font:600 12px 'Geist Mono',monospace;color:var(--t3);width:18px}
+.nb.slot span.t{flex:1}.nb.slot small{display:block;font-weight:400;font-size:11.5px;color:var(--t3)}
+.nb.slot .pc{width:32px;height:32px;border-radius:16px;background:var(--tx);color:#111;display:grid;place-items:center}
+.nb.tone{justify-content:center;background:radial-gradient(circle,#ffffff2a 1.2px,transparent 1.6px) 0 0/6px 6px,#161616;box-shadow:inset 0 0 0 1px #2e2e2e;transition:background-size .4s var(--e)}
+.nb.tone:hover{background-size:5px 5px}
+.tester{border:1px solid var(--ln);border-radius:18px;padding:12px;margin-top:8px}
+.topts{display:flex;flex-wrap:wrap;gap:6px}
+.topts button{min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--ln)!important;font-size:12.5px;color:var(--t2)}
+.topts button.on{background:var(--tx);color:var(--onac);border-color:var(--tx)!important;font-weight:500}
+.tres{font-size:13px;color:var(--t2);margin-top:10px;min-height:22px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tres b{color:var(--tx);font-weight:500}
+.openq{border:1px solid #2f3d58;border-radius:18px;padding:4px 12px;margin-top:8px}
+.openq div{display:flex;align-items:center;gap:8px;min-height:48px;font-size:13px;color:var(--t2);border-bottom:1px solid var(--ln)}
+.openq div:last-child{border:0}.openq em{margin-left:auto;font-style:normal}
+.fine{font-size:11.5px;color:var(--t3);margin:12px 4px 0}
+/* new rule sheet */
+.nr{position:absolute;left:0;right:0;bottom:0;border-radius:28px 28px 0 0;background:var(--s1);box-shadow:0 -1px 0 var(--ln);z-index:36;padding:0 16px 16px;transform:translateY(105%);transition:transform .38s var(--e)}
+.nr.on{transform:none}
+.nr .gb{width:36px;height:4px;border-radius:2px;background:#6A6A6A;margin:15px auto 15px}
+.nr h5{margin:4px 0 0;font-size:19px;font-weight:600}
+.bsent{font-size:19px;line-height:1.9;font-weight:500;margin:10px 0 6px;color:var(--t2)}
+.bl{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0 9px;border-radius:11px;border:1px dashed #444!important;color:#777;line-height:1.3;vertical-align:middle}
+.bl.set{color:var(--tx);border:1px solid var(--ln)!important}
+.bl.act{color:var(--tx);box-shadow:0 0 0 1.5px var(--tx)}
+.nopts{display:flex;flex-wrap:wrap;gap:6px;min-height:92px;align-content:flex-start}
+.nopts button{min-height:36px;padding:0 12px;border-radius:18px;border:1px solid var(--ln)!important;font-size:12.5px;display:inline-flex;align-items:center;gap:5px}
+.nopts button.on{background:var(--tx);color:var(--onac);border-color:var(--tx)!important;font-weight:500}
+.prev{border:1px solid var(--ln);border-radius:18px;padding:10px 12px;margin-top:8px}
+.pd{display:grid;grid-template-columns:repeat(20,1fr);gap:4px}.pd i{aspect-ratio:1;border-radius:50%;background:#2a2a2a;transition:background .3s,transform .3s var(--e)}
+.pd i.on{background:var(--tx);transform:scale(1.15)}
+.prev small{display:block;color:var(--t3);font-size:11.5px;margin-top:7px}.prev small b{color:var(--tx)}
+.bb{display:flex;gap:8px;margin-top:12px}
+.bb button{flex:1;height:54px;border-radius:27px;box-shadow:inset 0 0 0 1px #3a3a3a;font-weight:600!important;font-size:16px;text-align:center!important}
+.bb button.pri{background:var(--tx);color:var(--onac);box-shadow:none}.bb button:disabled{opacity:.35;cursor:default}
+.mf{display:inline-flex;vertical-align:-3px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px 10px}
+.tiles .tl{font-size:12px;color:var(--t2);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.au{background:#1d1d1d}.tile.au:after{background:none}
+.tile.au .wv2{position:absolute;inset:0;display:flex;gap:2px;align-items:center;justify-content:center}.tile.au .wv2 i{width:2.5px;border-radius:2px;background:var(--t3)}
+.side .swatch{display:flex;gap:10px;margin:8px 0}
+</style></head><body>
+<h1>Stash: Vault</h1>
+<p class="lede">The Vault, rebuilt on your earlier Stash look: one dark surface, the Claude-style tabs, uppercase mono labels, bordered chips and groups, and a Saved today grid like your earlier Library page. The frosted folders stay exactly as you approved them. Inside a folder, smaller glass folders come first and files follow as cards. Organise reads top to bottom: default folders, your rules with New rule first, then a link tester.</p>
+
+<div class="wrap">
+ <div>
+  <div class="ph" id="ph"></div>
+  <div class="ctl" id="cBase"><span class="lb">Base folder icons</span><button data-k="etch" class="on">Etched</button><button data-k="tab">Tab</button><button data-k="badge">Badge</button><button data-k="cut">Cut-out</button></div>
+  <div class="ctl" id="cFile"><span class="lb">Files inside a folder</span><button data-k="card" class="on">Plain cards</button><button data-k="sleeve">Sleeves</button></div>
+  <div class="ctl" id="cNew"><span class="lb">New rule button in Organise</span><button data-k="sent" class="on">Sentence</button><button data-k="slot">Slot</button><button data-k="tone">Halftone</button></div>
+  <div class="ctl" id="cTint"><span class="lb">Folder colour</span><button data-k="tint" class="on">Tinted</button><button data-k="mono">Plain</button></div>
+  <div class="ctl"><span class="lb">Demo</span><button id="bReset">Start again</button></div>
+ </div>
+ <div class="side">
+  <div class="box"><h3>What changed in this round</h3><ul><li><b>The earlier base is back:</b> the 9:41 status bar, title with round Search and Organise buttons, bordered filter chips, uppercase mono labels and the icon-only tabs.</li><li><b>Saved today</b> is the grid from your earlier Library page, under the folders.</li><li><b>Organise and New rule</b> now use bordered groups and the share sheet's white and outlined buttons.</li><li><b>The later options are still switches:</b> base folder icons, files inside a folder, the New rule button and folder colour.</li></ul></div>
+  <h3>Try this</h3>
+  <ul>
+   <li><b>Tap a chip</b> (Video, Audio, GIF, Playlists, Photos). Folders that don't match fade out and the rest close up.</li>
+   <li><b>Press and hold a folder:</b> its pictures lift out. On a computer, hover does the same.</li>
+   <li><b>Open YouTube.</b> Its folders (Shorts, Podcast clips) come first as smaller glass folders, then its files as cards. Switch to Frosted sleeve under the phone to compare.</li>
+   <li><b>Open Organise</b> with the sliders button. Change Everything else between By site, By kind and One folder.</li>
+   <li><b>Tap New rule</b> and fill in the sentence. The dots show how many of your last 20 downloads it would have caught. The new rule goes in as number 1.</li>
+   <li><b>Try a link</b> at the bottom of Organise. The rule or default that wins is outlined.</li>
+  </ul>
+  <h3>How rules work</h3>
+  <ul>
+   <li><b>First match wins:</b> your rules are checked top to bottom, then the defaults, then Everything else.</li>
+   <li><b>Rules are typed:</b> each one checks what a download is (video, audio, GIF, playlist, live), where it's from (a site or a channel), or both.</li>
+   <li><b>New rules go in first</b>, so the one you just made always wins. Rules only decide where new downloads go; they never move files you already have.</li>
+  </ul>
+  <h3>Decided</h3>
+  <div class="dec"><span class="pill-tag ok">Decided</span><span>The frosted folder, its tint, tilt and rim.</span><span class="pill-tag ok">Decided</span><span>Folders first, then files, inside a folder. No jewel cases and no etched names.</span><span class="pill-tag ok">Decided</span><span>Organise order: Default, Rules, New rule first, Try a link.</span><span class="pill-tag ok">Decided</span><span>New rule is filled in as a sentence.</span></div>
+  <h3>Still open</h3>
+  <div class="dec"><span class="pill-tag open">Open</span><span>Which base folder icon.</span><span class="pill-tag open">Open</span><span>Plain cards or the frosted sleeve for files.</span><span class="pill-tag open">Open</span><span>Sentence, Slot or Halftone for the New rule button.</span><span class="pill-tag open">Open</span><span>The base folder: Downloads/Stash, or one you pick with Android's folder picker.</span><span class="pill-tag open">Open</span><span>How long finished items stay, and whether Stash ever clears old files.</span><span class="pill-tag">Later</span><span>Sticker customisation. The folders keep the stickers you saw, but the sticker tray and maker wait for a later round.</span></div>
+  <p class="note">Counts, sizes and the last 20 downloads are demo data. The pictures are original stand-in gradients; the app shows each file's real frame.</p>
+ </div>
+</div>
+
+<script>
+//@base.js
+const ph=$('#ph');
+let BASE='etch',FILE='card',NRV='sent',TINTED=true,ELSE='site',TEST=null,RID=10;
+const FOLD_D="M0 12 Q0 0 12 0 H44 Q50 0 54 4 L60 10 Q62 12 68 12 H116 Q128 12 128 24 V72 Q128 84 116 84 H12 Q0 84 0 72 Z";
+const TINT={YouTube:'#ff5a4e',X:'#7fa8ff',Instagram:'#ff7ad9',Music:'#8ff0b0',GIFs:'#ffd36e',Playlists:'#c6a6ff',Photos:'#ffc2e0',Live:'#ff7a7a',Shorts:'#ff8a5e','Podcast clips':'#ffb36e','Learn Rust':'#c6a6ff',Videos:'#9fb4ff',Stash:'#9a9aa6',SoundCloud:'#ff9f5a',Audio:'#8ff0b0'};
+const BG={Music:'<path d="M9 17V6l10-2v11"/><circle cx="7" cy="17" r="2.5"/><circle cx="17" cy="15" r="2.5"/>',GIFs:'<rect x="2.5" y="6" width="19" height="12" rx="3.5"/><path d="M8.6 10.3H7.4a1.4 1.4 0 0 0-1.4 1.4v.6a1.4 1.4 0 0 0 1.4 1.4h1.2V12M11.5 10.3v3.4M14.5 13.7v-3.4H17M14.5 12h2"/>',Playlists:'<path d="M4 6h11M4 11h11M4 16h7"/><path d="M16 14v6l5-3z" fill="CC"/>',Photos:'<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m4.5 17 5-5 4 4 2-2 3.5 3.5"/><circle cx="15.5" cy="9.5" r="1.4"/>',Live:'<circle cx="12" cy="12" r="2.4" fill="CC"/><path d="M8 8a5.6 5.6 0 0 0 0 8M16 8a5.6 5.6 0 0 1 0 8M5 5a9.8 9.8 0 0 0 0 14M19 5a9.8 9.8 0 0 1 0 14"/>'};
+const glyph=(n,c,w,sw=2)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BG[n].replace(/CC/g,c)}</svg>`;
+/* a few simple stickers, original shapes; customising them is parked */
+const SK={play:'<svg width="28" height="28" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#ff3b30"/><path d="M9.5 7.5v9l7-4.5z" fill="#fff"/></svg>',bolt:'<svg width="22" height="30" viewBox="0 0 18 24"><path d="M11 1 2 14h6l-2 9 10-14h-6z" fill="#8AB4FF" stroke="#4d7fe0" stroke-width=".8" stroke-linejoin="round"/></svg>',heart:'<svg width="28" height="26" viewBox="0 0 24 22"><path d="M12 21s-9-5.6-9-12.2C3 5.3 5.5 3 8.4 3c1.6 0 3 .8 3.6 2 .6-1.2 2-2 3.6-2C18.5 3 21 5.3 21 8.8 21 15.4 12 21 12 21z" fill="#FF5A6E"/></svg>',star:'<svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6 6.6.8-4.9 4.5 1.3 6.5L12 17l-5.9 3.3 1.3-6.5L2.5 9.3l6.6-.8z" fill="#FFD34E" stroke="#e0a800" stroke-width=".8" stroke-linejoin="round"/></svg>'};
+const F=[{n:'YouTube',c:24,t:['video','audio'],a:[1,6],stk:[['play',88,14,-12],['star',8,42,14]],subs:[{n:'Shorts',c:7},{n:'Podcast clips',c:3}]},
+ {n:'X',c:11,t:['video','gif'],a:[5,2],stk:[['bolt',96,18,10]]},
+ {n:'Instagram',c:6,t:['video','photo'],a:[3,4],stk:[['heart',90,20,12]]},
+ {n:'Music',c:9,t:['audio'],a:[2,0],base:1},{n:'GIFs',c:14,t:['gif'],a:[4,7],base:1},
+ {n:'Playlists',c:3,t:['video','playlist'],a:[3,5],base:1,sub:'folders'},{n:'Photos',c:31,t:['photo'],a:[0,6],base:1},{n:'Live',c:2,t:['video','live'],a:[6,1],base:1}];
+const RECENTS=[['Morning rain ambience','41:20',2,1],['Skate park line','1:12',0],['Night market walk','12:08',6],['Cat on a keyboard','GIF',7]];
+const CH=[['all','All'],['video','Video'],['audio','Audio'],['gif','GIF'],['playlist','Playlists'],['photo','Photos']];
+function papers(f){return `<span class="pp a" style="--a:${art(f.a[0])}"></span><span class="pp c" style="--a:${art(f.a[1])}"></span>`}
+function mark(f){if(!f.base)return '';const n=f.n;
+ if(BASE=='etch')return `<b class="bi etch">${glyph(n,'currentColor',30,2.2)}</b>`;
+ if(BASE=='tab')return `<b class="bi tab">${glyph(n,'currentColor',12,2.6)}</b><b class="bi tabl">${n.toUpperCase()}</b>`;
+ if(BASE=='badge')return `<b class="bi badge">${glyph(n,'#fff',16,2.4)}</b>`;
+ const m=encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="128" height="110" viewBox="0 0 128 110"><g transform="translate(44 50) scale(1.67)">${glyph(n,'#000',24,2.6).replace(/<\/?svg[^>]*>/g,'')}</g></svg>`);
+ return `<div class="cut" style="-webkit-mask:url('data:image/svg+xml,${m}') 0 0/128px 110px no-repeat;mask:url('data:image/svg+xml,${m}') 0 0/128px 110px no-repeat">${papers(f)}</div>`}
+function fold(f){const st=(f.stk||[]).map(([k,x,y,r])=>`<span class="stk" style="left:${x}px;top:${y}px;rotate:${r}deg">${SK[k]}</span>`).join('');
+ return `<div class="fold" style="--tint:${TINT[f.n]||'#9a9aa6'}"><div class="fbk"></div>${papers(f)}<div class="ffr"><div class="fz">${papers(f)}</div>${mark(f)}${st}<svg class="rim" viewBox="0 0 128 84" width="128" height="84"><path d="${FOLD_D}" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="1.6"/></svg></div></div>`}
+function mf(n,w=16){const t=TINT[n]||'#9a9aa6',h=Math.round(w*.875),fr='M1.5 11a2.5 2.5 0 0 1 2.5-2.5h24a2.5 2.5 0 0 1 2.5 2.5v11.5a3 3 0 0 1-3 3H4.5a3 3 0 0 1-3-3z';
+ return `<span class="mf" aria-hidden="true"><svg width="${w}" height="${h}" viewBox="0 0 32 28"><path d="M2 5a3 3 0 0 1 3-3h7l2.5 2.5H27a3 3 0 0 1 3 3V22H2z" fill="${t}"/><rect x="8" y="4.2" width="15" height="13" rx="1.6" fill="#fff" transform="rotate(-7 15 11)"/><path d="${fr}" fill="rgba(214,219,229,.84)"/><path d="${fr}" fill="${t}" opacity=".16"/><path d="${fr}" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width=".9"/></svg></span>`}
+/* ---------- the Vault ---------- */
+function boot(){ph.className="ph"+(TINTED?"":" plain");
+ ph.innerHTML=`${SB}<span class="demo">Demo</span><div class="view" id="main"><div class="hdr"><div class="tt"><h4>Vault</h4><small>108 items · 3.1 GB</small></div><button class="rb" aria-label="Search">${IC.search}</button><button class="rb og" aria-label="Organise">${IC.org}</button></div>
+ <div class="chips" role="tablist">${CH.map(([k,n],i)=>`<button data-f="${k}" class="${i?'':'on'}">${n}</button>`).join('')}</div>
+ <div class="lib">${F.map((f,i)=>`<div class="fc" data-i="${i}" tabindex="0" role="button" aria-label="${f.n}, ${f.c} ${f.sub||'items'}">${fold(f)}<div class="meta"><div class="fn">${f.n}</div><div class="fcnt">${f.subs?f.subs.length+' folders · ':''}${f.c} ${f.sub||(f.n=='Music'?'tracks':'items')}</div></div></div>`).join('')}</div>
+ <div class="sec" style="margin-top:26px">Saved today<button class="sa">See all</button></div><div class="tiles">${RECENTS.map(([n,len,a,au])=>`<div class="rt" tabindex="0" role="button"><div class="tile ${au?'au':''}" style="--a:${art(a)}">${au?`<span class="wv2">${[8,16,22,12,18,24,10,14,6,12,20].map(h=>`<i style="height:${h}px"></i>`).join('')}</span>`:''}<b>${len}</b></div><div class="tl">${n}</div></div>`).join('')}</div></div>
+ ${tabsHTML(2,2,0)}<div class="scrim"></div><div class="nr"></div><div class="snk"></div>`;
+ $$('.fc',ph).forEach((e,i)=>{an(e,[{opacity:0,transform:'translateY(22px) scale(.95)'},{opacity:1,transform:'none'}],{duration:500,delay:60+i*50,easing:E,fill:'backwards'});
+  let tm;e.onpointerdown=()=>{tm=setTimeout(()=>e.classList.add('press'),120)};e.onpointerup=e.onpointerleave=()=>{clearTimeout(tm);e.classList.remove('press')};
+  e.onclick=()=>openFolder(e);e.onkeydown=k=>{if(k.key=='Enter'||k.key==' '){k.preventDefault();openFolder(e)}}});
+ $$('.chips button',ph).forEach(c=>c.onclick=()=>filter(c));$('.og',ph).onclick=openOrg;
+ $$('.rt',ph).forEach(r=>r.onclick=()=>snack(ph,`Opens ${$('.tl',r).textContent} in the viewer`));$('.sa',ph).onclick=()=>snack(ph,'Shows everything by date')}
+function flip(els,mut){const r0=new Map(els.map(e=>[e,e.getBoundingClientRect()]));mut();els.forEach(e=>{if(e.style.display=='none')return;const a=r0.get(e),b=e.getBoundingClientRect();if(!a.width){an(e,[{opacity:0,transform:'scale(.85)'},{opacity:1,transform:'none'}],{duration:360,easing:E});return}const dx=a.left-b.left,dy=a.top-b.top;if(dx||dy)an(e,[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:420,easing:E})})}
+function filter(c){$$('.chips button',ph).forEach(x=>x.classList.toggle('on',x===c));const k=c.dataset.f,all=$$('.fc',ph),fits=e=>k=='all'||F[e.dataset.i].t.includes(k);
+ const hide=all.filter(e=>e.style.display!='none'&&!fits(e));hide.forEach(e=>an(e,[{opacity:1},{opacity:0,transform:'scale(.85)'}],{duration:180,easing:'ease-in'}));
+ setTimeout(()=>flip(all,()=>all.forEach(e=>e.style.display=fits(e)?'':'none')),hide.length&&!RM?190:0)}
+/* ---------- inside a folder ---------- */
+const FILES=[['v','Desk tour 2026','MP4','3:33',1],['v','Night market walk','MP4','12:08',6],['a','Morning rain','M4A','41:20',2],['p','Cover frame','JPG','',4],['g','Cat on a keyboard','GIF','',7],['s','Desk tour (English)','SRT','',0],['l','Live: launch stream','TS','1:02:11',5],['v','Paper boats','MP4','0:48',3],['v','Skate park line','MP4','1:12',0]];
+function cardTile([k,n,ext,len,a]){const inner=k=='a'?`<span class="wv">${[8,16,22,12,18,24,10,14,6].map(h=>`<i style="height:${h}px"></i>`).join('')}</span>`:k=='s'?`<span class="doc">${'<i></i>'.repeat(6)}</span>`:'';
+ const bg=k=='s'?'#f6f6f2':art(a);
+ if(FILE=='card')return `<div class="card ${k=='l'?'lv':''}"><span class="ix tl">${k=='l'?'● REC':ext}</span><span class="pic" style="--a:${bg}">${inner}</span><span class="ix br">${len||ext}</span></div>`;
+ return `<div class="slv ${k=='l'?'lv':''}" style="--a:${bg}"><span class="cv">${inner}</span><div class="sf2"><div class="fz2"></div></div><svg class="srim" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon points="0,18 44,4 50,9 56,4 100,18 100,88 94,100 6,100 0,88" fill="none" stroke="${k=='l'?'#E5484D':'rgba(255,255,255,.55)'}" stroke-width="1.4" vector-effect="non-scaling-stroke"/></svg><span class="ext">${ext}</span></div>`}
+function inside(f){const subs=f.subs||[];return `<div class="hdr"><button class="rb bk" aria-label="Back to Vault">${IC.back}</button><div class="tt"><span class="crumb">Vault ›</span><h4>${f.n}</h4><small class="mono">Downloads/Stash/${f.n}</small></div></div>
+ <div class="sec">Folders<span>${subs.length}</span></div><div class="subs">${subs.map(s=>`<div class="sf"><div class="fw">${fold({n:s.n,a:[s.c,s.c+3],t:[]})}</div><div class="fn">${s.n}</div><div class="fcnt">${s.c} items</div></div>`).join('')}<div class="sf nf"><div class="fw">${IC.plus}</div><div class="fn">New folder</div></div></div>
+ <div class="sec">Files<span>newest first</span></div><div class="files">${FILES.map(x=>`<div class="fl" tabindex="0" role="button" aria-label="${x[1]}">${cardTile(x)}<div class="nm">${x[1]}</div><div class="sz">${x[2]}${x[3]?' · '+x[3]:''}</div></div>`).join('')}</div>`}
+function openFolder(fc){const f=F[fc.dataset.i];if(!f.subs)f.subs=[];const fr=$('.fold',fc).getBoundingClientRect(),pr=ph.getBoundingClientRect();
+ const fv=document.createElement('div');fv.className='fv';fv.innerHTML=inside(f);ph.appendChild(fv);ph._fv=fv;ph._f=f;
+ const t=fr.top-pr.top,l=fr.left-pr.left,b=pr.bottom-fr.bottom,r=pr.right-fr.right;
+ an(fv,[{clipPath:`inset(${t}px ${r}px ${b}px ${l}px round 16px)`},{clipPath:'inset(0 0 0 0 round 36px)'}],{duration:460,easing:E});
+ const cx=fr.left+fr.width/2,cy=fr.top+fr.height/2;
+ $$('.sf,.fl',fv).forEach((it,i)=>{const ir=it.getBoundingClientRect();an(it,[{transform:`translate(${cx-ir.left-ir.width/2}px,${cy-ir.top-ir.height/2}px) scale(.3)`,opacity:0},{transform:'none',opacity:1}],{duration:540,delay:120+i*30,easing:E,fill:'backwards'})});
+ bindInside(fv,f)}
+function bindInside(fv,f){$('.bk',fv).onclick=()=>{an(fv,[{opacity:1},{opacity:0,transform:'scale(.96)'}],{duration:260,easing:'ease-in'}).finished.then(()=>fv.remove());if(RM)fv.remove();ph._fv=null};
+ $$('.fl',fv).forEach(x=>x.onclick=()=>snack(ph,`Opens ${$('.nm',x).textContent} in the viewer`));
+ $$('.sf:not(.nf)',fv).forEach(x=>x.onclick=()=>snack(ph,`Opens ${$('.fn',x).textContent}`));$('.sf.nf',fv).onclick=()=>snack(ph,'New folder: you name it, Stash makes it on disk')}
+function redrawInside(){if(ph._fv&&ph._fv.isConnected){ph._fv.innerHTML=inside(ph._f);bindInside(ph._fv,ph._f)}}
+/* ---------- Organise ---------- */
+const KIND={video:'a video',audio:'audio only',gif:'a GIF',playlist:'a playlist',live:'live',photo:'a photo',any:'anything'};
+let RULES=[{id:1,kind:'any',site:'channel:Ferris Lab',to:'Learn Rust',on:true},{id:2,kind:'video',site:'instagram.com',to:'Instagram/Reels',on:true}];
+const DEF=[{id:'d1',kind:'playlist',to:null,lab:'A folder per playlist',sm:'Every playlist · Playlists/its name'},{id:'d2',kind:'audio',to:'Music',lab:'Music',sm:'Anything audio only'},{id:'d3',kind:'gif',to:'GIFs',lab:'GIFs',sm:'Every GIF'},{id:'d4',kind:'live',to:'Live',lab:'Live',sm:'Live recordings'}];
+const TESTS=[{l:'A YouTube video',site:'youtube.com',kind:'video'},{l:'A Ferris Lab playlist',site:'youtube.com',kind:'playlist',ch:'Ferris Lab'},{l:'A SoundCloud track',site:'soundcloud.com',kind:'audio'},{l:'A GIF from X',site:'x.com',kind:'gif'},{l:'An Instagram reel',site:'instagram.com',kind:'video'}];
+const SITEN={'youtube.com':'YouTube','x.com':'X','instagram.com':'Instagram','soundcloud.com':'SoundCloud'};
+const hits=(r,t)=>r.on&&(r.kind=='any'||r.kind==t.kind)&&(r.site=='any'||(r.site.startsWith('channel:')?t.ch==r.site.slice(8):t.site==r.site));
+const elseTo=t=>ELSE=='site'?SITEN[t.site]:ELSE=='kind'?({video:'Videos',audio:'Music',gif:'GIFs',playlist:'Playlists',photo:'Photos',live:'Live'}[t.kind]):'Stash';
+function where(t){const u=RULES.findIndex(r=>hits(r,t));if(u>=0)return {id:RULES[u].id,to:RULES[u].to,why:`rule ${u+1}`};const d=DEF.find(d=>d.kind==t.kind);if(d)return {id:d.id,to:d.to||'Playlists/'+(t.ch||'its name'),why:'default'};return {id:'else',to:elseTo(t),why:'everything else'}}
+function sentence(r){const s=r.site=='any'?'':r.site.startsWith('channel:')?` by <span class="tok">${r.site.slice(8)}</span>`:` from <span class="tok">${r.site}</span>`;
+ return `If it's <span class="tok">${KIND[r.kind]}</span>${s}, save to <span class="tok">${mf(r.to.split('/')[0],15)} ${r.to}</span>`}
+function newBtn(){if(NRV=='sent')return `<button class="nb sent addr">If it's <u>anything</u> from <u>any site</u>, save to <u>a folder</u><span class="caret"></span></button>`;
+ if(NRV=='slot')return `<button class="nb slot addr"><span class="no">1</span><span class="t">New rule<small>goes in first, so it wins</small></span><span class="pc">${IC.plus}</span></button>`;
+ return `<button class="nb tone addr">${IC.plus}New rule</button>`}
+function orgHTML(){const t=TEST!=null?TESTS[TEST]:null,w=t?where(t):null;
+ return `<div class="hdr"><button class="rb bk" aria-label="Back to Vault">${IC.back}</button><div class="tt"><h4>Organise</h4><small>Where new downloads go</small></div></div>
+ <div class="sec">Default<span>when no rule matches</span></div><div class="dgrid">${DEF.map(d=>`<div class="dc ${w&&w.id==d.id?'hit':''}">${mf(d.to||'Playlists',30)}<b>${d.lab}</b><small>${d.sm}</small></div>`).join('')}
+ <div class="dc wide ${w&&w.id=='else'?'hit':''}"><b>Everything else</b><div class="segm">${[['site','By site'],['kind','By kind'],['one','One folder']].map(([k,n])=>`<button data-k="${k}" class="${ELSE==k?'on':''}">${n}</button>`).join('')}</div><div class="exl">${(ELSE=='site'?[['youtube.com','YouTube'],['x.com','X'],['instagram.com','Instagram']]:ELSE=='kind'?[['A video','Videos'],['A photo','Photos'],['Live','Live']]:[['Everything','Stash']]).map(([a,b])=>`<span>${a} → ${mf(b,14)} ${b}</span>`).join('')}</div></div></div>
+ <div class="sec">Rules<span>checked first, top to bottom</span></div>${newBtn()}${RULES.map((r,i)=>`<div class="rule ${r.on?'':'off'} ${w&&w.id==r.id?'hit':''}" data-id="${r.id}"><span class="no">${i+1}</span><p>${sentence(r)}</p><button class="sw ${r.on?'on':''}" role="switch" aria-checked="${r.on}" aria-label="Rule ${i+1}"><i></i></button></div>`).join('')}
+ <div class="sec">Try a link</div><div class="tester"><div class="topts">${TESTS.map((x,i)=>`<button data-i="${i}" class="${TEST===i?'on':''}">${x.l}</button>`).join('')}</div><div class="tres">${w?`Goes to ${mf(w.to.split('/')[0],16)} <b>${w.to}</b> · ${w.why}`:'Pick one to see where it would go.'}</div></div>
+ <div class="sec">Not decided yet</div><div class="openq"><div>${IC.folder}Base folder: Downloads/Stash<em class="pill-tag open">Open</em></div><div>${IC.retry.replace('width="20" height="20"','width="18" height="18"')}How long finished items stay<em class="pill-tag open">Open</em></div></div>
+ <p class="fine">Rules only decide where new downloads go. They never move files you already have.</p>`}
+function openOrg(){const o=document.createElement('div');o.className='org';ph.appendChild(o);ph._org=o;drawOrg();an(o,[{transform:'translateX(100%)'},{transform:'none'}],{duration:420,easing:E})}
+function drawOrg(){const o=ph._org;if(!o||!o.isConnected)return;const first=new Map($$('.rule',o).map(e=>[e.dataset.id,e.getBoundingClientRect().top]));const sc=o.scrollTop;o.innerHTML=orgHTML();o.scrollTop=sc;
+ $$('.rule',o).forEach(e=>{const y=first.get(e.dataset.id);if(y==null)an(e,[{opacity:0,transform:'scale(.95)',background:'#2a2a2a'},{opacity:1,transform:'none',background:'rgba(0,0,0,0)'}],{duration:600,easing:E});else{const d=y-e.getBoundingClientRect().top;if(d)an(e,[{transform:`translateY(${d}px)`},{transform:'none'}],{duration:380,easing:E})}});
+ $('.bk',o).onclick=()=>{an(o,[{transform:'none'},{transform:'translateX(100%)'}],{duration:300,easing:'cubic-bezier(.4,0,1,1)',fill:'forwards'}).finished.then(()=>o.remove());if(RM)o.remove()};
+ $$('.segm button',o).forEach(b=>b.onclick=()=>{ELSE=b.dataset.k;drawOrg()});
+ $$('.rule .sw',o).forEach(s=>s.onclick=()=>{const r=RULES.find(x=>x.id==s.parentNode.dataset.id);r.on=!r.on;drawOrg()});
+ $$('.tester .topts button',o).forEach(b=>b.onclick=()=>{TEST=TEST===+b.dataset.i?null:+b.dataset.i;drawOrg()});
+ $('.addr',o).onclick=newRule}
+/* ---------- new rule, filled in as a sentence ---------- */
+const RECENT=[['youtube.com','video'],['youtube.com','video'],['youtube.com','audio'],['x.com','gif'],['x.com','video'],['instagram.com','photo'],['youtube.com','playlist'],['soundcloud.com','audio'],['youtube.com','video'],['x.com','gif'],['instagram.com','video'],['youtube.com','live'],['youtube.com','video'],['x.com','gif'],['soundcloud.com','audio'],['instagram.com','photo'],['youtube.com','audio'],['x.com','video'],['youtube.com','video'],['instagram.com','video']];
+function newRule(){const sc=$('.scrim',ph),nr=$('.nr',ph),st={kind:null,site:null,to:null};let act='kind';
+ const OPT={kind:[['any','anything'],['video','a video'],['audio','audio only'],['gif','a GIF'],['playlist','a playlist'],['live','live']],site:[['any','any site'],['youtube.com','youtube.com'],['x.com','x.com'],['instagram.com','instagram.com'],['soundcloud.com','soundcloud.com']],to:['YouTube','YouTube/Shorts','Music','GIFs','Learn Rust','X','Instagram'].map(x=>[x,x])};
+ const lab=(k)=>st[k]==null?{kind:'something',site:'somewhere',to:'a folder'}[k]:k=='to'?`${mf(st.to.split('/')[0],15)} ${st.to}`:OPT[k].find(o=>o[0]==st[k])[1];
+ const draw=()=>{const done=st.kind&&st.site&&st.to,n=st.kind&&st.site?RECENT.filter(([s,k])=>(st.site=='any'||s==st.site)&&(st.kind=='any'||k==st.kind)).length:0;
+  nr.innerHTML=`<div class="gb"></div><h5>New rule</h5><div class="bsent">If it's <button class="bl ${st.kind?'set':''} ${act=='kind'?'act':''}" data-b="kind">${lab('kind')}</button> from <button class="bl ${st.site?'set':''} ${act=='site'?'act':''}" data-b="site">${lab('site')}</button>, save to <button class="bl ${st.to?'set':''} ${act=='to'?'act':''}" data-b="to">${lab('to')}</button></div>
+  <div class="nopts">${OPT[act].map(([v,l])=>`<button data-v="${v}" class="${st[act]==v?'on':''}">${act=='to'?mf(v.split('/')[0],15)+' ':''}${l}</button>`).join('')}</div>
+  <div class="prev"><div class="pd">${RECENT.map(([s,k])=>`<i class="${st.kind&&st.site&&(st.site=='any'||s==st.site)&&(st.kind=='any'||k==st.kind)?'on':''}"></i>`).join('')}</div><small>${st.kind&&st.site?`Would have caught <b>${n} of your last 20</b> downloads.`:'Fill in the sentence to see what it would catch.'}</small></div>
+  <div class="bb"><button class="cn">Cancel</button><button class="pri ok" ${done?'':'disabled'}>Add as rule 1</button></div>`;
+  $$('.bl',nr).forEach(b=>b.onclick=()=>{act=b.dataset.b;draw()});
+  $$('.nopts button',nr).forEach(b=>b.onclick=()=>{st[act]=b.dataset.v;act=['kind','site','to'].find(k=>!st[k])||act;draw()});
+  $('.cn',nr).onclick=close;$('.ok',nr).onclick=()=>{if(!done)return;RULES.unshift({id:++RID,kind:st.kind,site:st.site,to:st.to,on:true});close();setTimeout(()=>{drawOrg();snack(ph,'Added as rule 1. It wins over the others.')},240)}};
+ const close=()=>{nr.classList.remove('on');sc.classList.remove('on')};sc.onclick=close;draw();requestAnimationFrame(()=>{nr.classList.add('on');sc.classList.add('on')})}
+/* ---------- review controls ---------- */
+seg($('#cBase'),k=>{BASE=k;const s=$('#main',ph)?.scrollTop;boot();$('#main',ph).scrollTop=s||0});
+seg($('#cFile'),k=>{FILE=k;if(ph._fv&&ph._fv.isConnected)redrawInside();else{openFolder($('.fc',ph))}});
+seg($('#cNew'),k=>{NRV=k;if(ph._org&&ph._org.isConnected){drawOrg();const n=$('.addr',ph._org);an(n,[{transform:'scale(.95)',opacity:.4},{transform:'none',opacity:1}],{duration:380,easing:E})}else openOrg()});
+seg($('#cTint'),k=>{TINTED=k=='tint';ph.classList.toggle("plain",!TINTED)});
+$('#bReset').onclick=()=>{RULES=RULES.filter(r=>r.id<10);TEST=null;ELSE='site';boot()};
+boot();
+</script>
+</body></html>

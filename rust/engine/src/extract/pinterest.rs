@@ -83,7 +83,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         thumbnail: d.pointer("/images/orig/url").and_then(Value::as_str).map(str::to_string),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

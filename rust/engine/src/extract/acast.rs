@@ -13,7 +13,7 @@
 
 use super::file_format;
 use crate::http::Http;
-use crate::model::{Extracted, Media, Options, Playlist, PlaylistEntry};
+use crate::model::{Extracted, Media, Options, Playlist, PlaylistEntry, first_thumbnail};
 use serde_json::Value;
 use ytdlp_utils::{clean_html, determine_ext};
 
@@ -72,7 +72,7 @@ fn parse_episode(ep: &Value) -> Result<Media, String> {
         thumbnail: str_of(&ep["image"]),
         formats: vec![file_format("audio", &audio, &ext)],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
         id,
     })
 }
@@ -86,7 +86,12 @@ fn parse_show(slug: &str, show: &Value) -> Result<Playlist, String> {
         .filter(|e| e["premium"].as_bool() != Some(true))
         .filter_map(|e| {
             let ep = str_of(&e["episodeUrl"]).or_else(|| str_of(&e["id"]))?;
-            Some(PlaylistEntry { url: format!("https://shows.acast.com/{slug}/episodes/{ep}"), title: str_of(&e["title"]) })
+            Some(PlaylistEntry { kind: None,
+                url: format!("https://shows.acast.com/{slug}/episodes/{ep}"),
+                title: str_of(&e["title"]),
+                thumbnail: str_of(&e["image"]),
+                duration: e["duration"].as_u64(),
+            })
         })
         .collect();
     if entries.is_empty() {
@@ -96,6 +101,7 @@ fn parse_show(slug: &str, show: &Value) -> Result<Playlist, String> {
         id: str_of(&show["id"]).unwrap_or_else(|| slug.to_string()),
         title: str_of(&show["title"]).unwrap_or_else(|| slug.to_string()),
         extractor: NAME.into(),
+        thumbnail: first_thumbnail(&entries),
         entries,
     })
 }

@@ -190,7 +190,7 @@ fn extract_episode(http: &Http, id: &str, webpage_url: &str) -> Result<Extracted
         thumbnail,
         formats: vec![file_format("mp3", stream, "mp3")],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 
@@ -225,7 +225,7 @@ fn extract_show(http: &Http, id: &str) -> Result<Extracted, String> {
                 .or_else(|| ep_id.as_ref().map(|eid| format!("{API}/episodes/{eid}")));
             let Some(url) = ep_url else { continue };
             let title = item["title"].as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-            entries.push(PlaylistEntry { url, title });
+            entries.push(PlaylistEntry { kind: None, url, title, thumbnail: None, duration: None });
         }
         next = page["response"]["next_url"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
     }
@@ -234,7 +234,7 @@ fn extract_show(http: &Http, id: &str) -> Result<Extracted, String> {
         return Err("This Spreaker show has no public episodes".into());
     }
 
-    Ok(Extracted::Playlist(Playlist { id: id.to_string(), title: show_title, extractor: NAME.into(), entries }))
+    Ok(Extracted::Playlist(Playlist { id: id.to_string(), title: show_title, extractor: NAME.into(), entries, thumbnail: None }))
 }
 
 fn resolve_legacy_user_link(http: &Http, url: &str) -> Result<Extracted, String> {

@@ -107,7 +107,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: ch.pointer("/thumbnailUrls/normal").and_then(|t| t.as_str()).map(str::to_string),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

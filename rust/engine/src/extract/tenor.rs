@@ -164,7 +164,7 @@ fn parse_store_cache(html: &str, id: &str, webpage_url: &str) -> Option<Media> {
         thumbnail,
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -241,7 +241,7 @@ fn parse_og_tags(html: &str, id: &str, webpage_url: &str) -> Option<Media> {
         thumbnail,
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -257,7 +257,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
             thumbnail: None,
             formats: vec![file_format(&ext, url, &ext)],
             subtitles: vec![],
-            filename: None,
+            filename: None, live: false,
         }));
     }
     let id = view_id(url)

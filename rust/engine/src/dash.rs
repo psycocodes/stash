@@ -83,6 +83,7 @@ pub fn try_base_url_formats(mpd: &str, base: &str) -> Result<Vec<Format>, String
                 filesize: num("FBContentLength"),
                 language: None,
                 preferred: true,
+                animated_gif: false,
                 headers: vec![],
             });
         }
@@ -325,6 +326,7 @@ pub fn formats(mpd: &str, url: &str) -> Result<Vec<Format>, String> {
             filesize: None,
             language: Some(get("lang").to_string()).filter(|l| !l.is_empty()),
             preferred: true,
+            animated_gif: false,
             headers: vec![],
         });
     }

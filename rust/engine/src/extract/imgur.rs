@@ -6,7 +6,7 @@
 
 use super::file_format;
 use crate::http::Http;
-use crate::model::{Extracted, Media, Options, Playlist, PlaylistEntry};
+use crate::model::{Extracted, Media, Options, Playlist, PlaylistEntry, first_thumbnail};
 use regex::Regex;
 use serde_json::Value;
 
@@ -40,20 +40,22 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
     let media = d["media"].as_array().cloned().unwrap_or_default();
     let title = d["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(&id).to_string();
     if d["is_album"].as_bool() == Some(true) && media.len() > 1 {
-        return Ok(Extracted::Playlist(Playlist {
-            id: id.clone(),
-            title,
-            extractor: NAME.into(),
-            entries: media
-                .iter()
-                .filter_map(|m| {
-                    Some(PlaylistEntry {
-                        url: format!("https://imgur.com/{}", m["id"].as_str()?),
-                        title: m.pointer("/metadata/title").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string),
-                    })
+        let entries: Vec<PlaylistEntry> = media
+            .iter()
+            .filter_map(|m| {
+                let mid = m["id"].as_str()?;
+                Some(PlaylistEntry {
+                    url: format!("https://imgur.com/{mid}"),
+                    title: m.pointer("/metadata/title").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string),
+                    // Same thumbnail URL the single-item branch below uses.
+                    thumbnail: Some(format!("https://i.imgur.com/{mid}h.jpg")),
+                    duration: None,
+                    kind: Some(if m["type"].as_str() == Some("video") { "video" } else { "photo" }.into()),
                 })
-                .collect(),
-        }));
+            })
+            .collect();
+        let thumbnail = first_thumbnail(&entries);
+        return Ok(Extracted::Playlist(Playlist { id: id.clone(), title, extractor: NAME.into(), entries, thumbnail }));
     }
     let m = media.first().ok_or("This Imgur post has no media")?;
     let mid = m["id"].as_str().unwrap_or(&id);
@@ -85,7 +87,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: Some(format!("https://i.imgur.com/{mid}h.jpg")),
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

@@ -42,7 +42,7 @@ fn resume(response: &'static str, replacement: Option<&[u8]>) {
         id: "resume".into(), url: format!("http://{address}/media.mp4"),
         protocol: Protocol::Https, ext: "mp4".into(), vcodec: None, acodec: None,
         height: None, fps: None, bitrate: None, filesize: Some(8), language: None,
-        preferred: true, headers: vec![],
+        preferred: true, animated_gif: false, headers: vec![],
     };
     let result = download::http(&Http::new(), &format, &dest, &AtomicBool::new(false), &mut |_, _| {});
     let request = received.recv_timeout(Duration::from_secs(5)).expect("no localhost request received");

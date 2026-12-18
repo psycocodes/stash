@@ -108,7 +108,7 @@ fn from_config(cfg: &Value, lang: &str, url: &str) -> Result<Extracted, String> 
         thumbnail: m["images"][0]["url"].as_str().map(str::to_string),
         formats: vec![format],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

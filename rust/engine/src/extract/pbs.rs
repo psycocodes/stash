@@ -366,7 +366,7 @@ fn parse_kids_page(id: &str, url: &str, html: &str) -> Result<Media, String> {
         thumbnail: None,
         formats,
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     })
 }
 
@@ -461,11 +461,14 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
                     extractor: NAME.into(),
                     entries: tabbed
                         .into_iter()
-                        .map(|vid| PlaylistEntry {
+                        .map(|vid| PlaylistEntry { kind: None,
                             url: format!("https://video.pbs.org/video/{vid}/"),
                             title: None,
+                            thumbnail: None,
+                            duration: None,
                         })
                         .collect(),
+                        thumbnail: None,
                 }));
             }
             if let Some(mid) = tabbed.into_iter().next().or_else(|| parse_article_media_id(&page.body)) {
@@ -553,7 +556,7 @@ pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, Stri
         thumbnail: info["image_url"].as_str().filter(|u| u.starts_with("http")).map(str::to_string),
         formats,
         subtitles,
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

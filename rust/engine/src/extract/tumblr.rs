@@ -90,7 +90,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: native.and_then(|b| b.pointer("/poster/0/url")).and_then(Value::as_str).map(str::to_string).or_else(|| meta(&page.body, "og:image")),
         formats: vec![format],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: false,
     }))
 }
 

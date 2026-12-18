@@ -61,7 +61,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         thumbnail: None,
         formats: vec![f],
         subtitles: vec![],
-        filename: None,
+        filename: None, live: true,
     }))
 }
 

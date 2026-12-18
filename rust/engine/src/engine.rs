@@ -148,13 +148,21 @@ impl Engine {
         self.store.lock().unwrap().jobs.iter().any(|j| matches!(j.state, State::Queued | State::Running))
     }
 
-    /// pause | resume | cancel | retry | remove
+    /// pause | resume | cancel | retry | remove | stop (save a live recording)
     pub fn control(&self, id: u64, action: &str) -> Result<(), String> {
         let flag = self.cancels.lock().unwrap().get(&id).cloned();
         let running = flag.is_some();
         let mut st = self.store.lock().unwrap();
         let children: Vec<u64> = st.jobs.iter().filter(|j| j.parent == Some(id)).map(|j| j.id).collect();
         let j = st.get(id).ok_or("No such job")?;
+        if action == "stop" {
+            if let Some(flag) = flag.as_ref().filter(|_| j.live && j.state == State::Running && j.bytes > 0) {
+                // Retain Running so the downloader can publish the recording when it returns.
+                flag.store(true, Ordering::Relaxed);
+                return Ok(());
+            }
+            return Err("There is no active live recording to save yet".into());
+        }
         if j.kind == Kind::Playlist {
             // A playlist entry is a group: act on its items.
             if action == "remove" {
@@ -338,7 +346,11 @@ impl Engine {
             Extracted::Media(m) => m,
         };
         let plan = select::choose(&media, options, &self.caps)?;
-        let ids: Vec<String> = [&plan.single, &plan.video, &plan.audio].iter().filter_map(|f| f.as_ref().map(|f| f.id.clone())).collect();
+        let live = extract::is_live(&media);
+        let ids: Vec<String> = [&plan.single, &plan.video, &plan.audio].into_iter().flatten().map(|f| {
+            // Keep partial ICY streams created before the extractor identified them explicitly.
+            if media.extractor == extract::generic::NAME && live { "direct".into() } else { f.id.clone() }
+        }).collect();
         let work = self.work_dir(id);
         let (index, folder, stale, listed) = self
             .update(id, |j| {
@@ -346,6 +358,7 @@ impl Engine {
                 let listed = j.parent.and(media.filename.as_ref()).and(j.title.clone());
                 j.title = Some(listed.clone().unwrap_or_else(|| media.title.clone()));
                 j.site = Some(media.extractor.clone());
+                j.live = live;
                 let stale = j.formats != ids;
                 j.formats = ids.clone();
                 (j.index, j.folder.clone(), stale, listed)
@@ -479,11 +492,13 @@ impl Engine {
             (None, None) => format!("{} [{}]", media.title, media.id),
         };
         let ext = plan.ext.clone();
+        // shortcut: only the Android finaliser converts (select::choose gates "gif" on media_muxer); desktop keeps the MP4.
+        let convert = (ext == "gif").then(|| ext.clone());
         let video = options.mode == Mode::Video && (plan.video.is_some() || plan.single.as_ref().is_some_and(|f| f.has_video()));
         let audio = plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.has_audio()) || parts.iter().any(|p| p.role == Role::Audio);
         let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds: media.duration.filter(|&d| d > 0) });
         self.update(id, |j| {
-            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media });
+            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media, convert });
             j.missing_subtitles = missing_subtitles;
             j.state = if j.state == State::Running { State::Downloaded } else { j.state };
             j.progress = Some(1.0);
@@ -552,7 +567,7 @@ mod tests {
     use crate::select::Plan;
 
     fn fmt(ext: &str, size: Option<u64>) -> Format {
-        Format { id: ext.into(), url: String::new(), protocol: Protocol::Https, ext: ext.into(), vcodec: None, acodec: None, height: None, fps: None, bitrate: None, filesize: size, language: None, preferred: true, headers: vec![] }
+        Format { id: ext.into(), url: String::new(), protocol: Protocol::Https, ext: ext.into(), vcodec: None, acodec: None, height: None, fps: None, bitrate: None, filesize: size, language: None, preferred: true, animated_gif: false, headers: vec![] }
     }
 
     #[test]
@@ -607,5 +622,47 @@ mod tests {
                   "This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported", "Unsupported link", "ARTE: Cette vidéo n'est plus disponible.", "HTTP 5"] {
             assert!(!super::transient(e), "{e}");
         }
+    }
+
+    #[test]
+    fn stop_saves_only_an_active_live_recording() {
+        use super::{Engine, Options, State};
+        use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+        let dir = std::env::temp_dir().join(format!("dl-stop-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = Engine::open(&dir, Default::default()).unwrap();
+        let jobs = engine.submit("https://example.com/radio https://example.com/file", &Options::default()).unwrap();
+        let live = jobs[0].id;
+        let file = jobs[1].id;
+        let live_flag = Arc::new(AtomicBool::new(false));
+        let file_flag = Arc::new(AtomicBool::new(false));
+        engine.cancels.lock().unwrap().extend([(live, live_flag.clone()), (file, file_flag.clone())]);
+        engine.update(live, |j| { j.state = State::Running; j.live = true; });
+        engine.update(file, |j| { j.state = State::Running; j.bytes = 1234; });
+        assert!(engine.control(file, "stop").is_err());
+        assert!(engine.control(live, "stop").is_err(), "a recording needs some bytes to save");
+        assert!(!file_flag.load(Ordering::Relaxed) && !live_flag.load(Ordering::Relaxed));
+        engine.update(live, |j| j.bytes = 1234);
+        engine.control(live, "stop").unwrap();
+        assert!(live_flag.load(Ordering::Relaxed));
+        assert!(!file_flag.load(Ordering::Relaxed));
+        assert_eq!(engine.jobs()[0].state, State::Running, "the downloader may still publish its result");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn live_flag_keeps_the_key_saved_jobs_use() {
+        use super::{Engine, Options};
+        let dir = std::env::temp_dir().join(format!("dl-live-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = Engine::open(&dir, Default::default()).unwrap();
+        let job = engine.submit("https://example.com/live", &Options::default()).unwrap().remove(0);
+        let mut saved = serde_json::to_value(&job).unwrap();
+        assert!(saved.get("live_radio").is_none(), "a job that is not live saves no flag");
+        saved["live_radio"] = true.into();
+        let loaded: crate::jobs::Job = serde_json::from_value(saved).unwrap();
+        assert!(loaded.live);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
