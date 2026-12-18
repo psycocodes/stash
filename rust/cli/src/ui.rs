@@ -12,7 +12,10 @@ use std::time::Instant;
 pub enum Level {
     Info,
     Warn,
+    /// A job failed: red, and counted in the live block's "N failed".
     Fail,
+    /// A request was turned away (`download serve`): red, but no job failed, so it is not counted.
+    Refused,
 }
 
 pub struct Ui {
@@ -85,7 +88,7 @@ impl Ui {
             eprintln!("{text}");
         } else {
             match level {
-                Level::Fail => eprintln!("  {} {}", self.red(self.glyph("✕", "x")), self.red(text)),
+                Level::Fail | Level::Refused => eprintln!("  {} {}", self.red(self.glyph("✕", "x")), self.red(text)),
                 Level::Warn => eprintln!("  {text}"),
                 Level::Info => eprintln!("  {}", self.dim(text)),
             }

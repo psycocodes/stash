@@ -439,10 +439,10 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool) -> ! {
                     let (code, body, note) = respond(&mut stream, &engine, &digest);
                     reply(&mut stream, code, &body);
                     let line = format!("{}  {code}  {note}", peer.ip());
-                    ui.note(if code >= 400 { Level::Fail } else { Level::Info }, &line);
+                    ui.note(if code >= 400 { Level::Refused } else { Level::Info }, &line);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
-                Err(e) => ui.note(Level::Fail, &format!("accept failed: {e}")),
+                Err(e) => ui.note(Level::Refused, &format!("accept failed: {e}")),
             }
             // Queue controls from other processes (`download pause 3` while this runs).
             if asked.elapsed() >= Duration::from_millis(200) {
