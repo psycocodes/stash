@@ -10,6 +10,7 @@ pub mod archiveorg;
 pub mod ard;
 pub mod art19;
 pub mod audioboom;
+pub mod audiomack;
 pub mod audius;
 pub mod arte;
 pub mod bandcamp;
@@ -145,6 +146,7 @@ const SITES_BY_HOST: &[Site] = &[
     site!(genius),
     site!(mixlr),
     site!(audius),
+    site!(audiomack),
     site!(jamendo),
     site!(imgur),
     site!(giphy),
@@ -368,6 +370,7 @@ pub const SITES: &[(&str, &str)] = &[
     ("Freesound", "Sounds (freesound.org/people/<user>/sounds/<id>/): the public full-length MP3 preview (128 kbps HQ preferred, 64 kbps LQ fallback; the original WAV/FLAC upload needs a Freesound login and is not downloaded). Verified 2026-12-16: a 130 s sound downloaded as its HQ MP3 preview (180 kbps VBR, decoded)."),
     ("Genius", "Video pages (genius.com/videos/<slug>) and articles with a Brightcove video (genius.com/a/<slug>): Brightcove HLS up to 1080p. Lyrics pages and third-party embeds (YouTube/Spotify) are not supported. Verified 2026-12-16: a 388 s video downloaded at 1080p H.264 + AAC; article pages are tested offline only."),
     ("Audius", "Tracks, playlists and albums (audius.co/<artist>/<track>, /playlist/<slug>, /album/<slug>) and artist pages (their tracks as a playlist): the public MP3 stream. Stream-gated tracks fail with that reason. Verified live on 2026-12-15 for public tracks, playlists and artist pages; the gated-track error is unverified."),
+    ("Audiomack", "Songs (audiomack.com/<artist>/song/<slug>, /song/<artist>/<slug>, /embed/song/...), albums (/album/...) and playlists (/playlist/...): the public HQ M4A/MP3 stream via the v1 API. Private and Audiomack+-only tracks fail. Verified 2026-12-16: one 125 s track downloaded as 256 kbps AAC (.m4a) and one 249 s track as 192 kbps MP3 (both decoded), and an album and playlist were probed; private and Audiomack+ errors are tested offline only."),
     ("Jamendo", "Tracks and albums (jamendo.com/track/<id>, /album/<id>, licensing.jamendo.com): FLAC, with MP3 (VBR and 96k) as the other formats. Downloaded on 2026-12-15."),
     ("Imgur", "Posts, albums and galleries; animated images as MP4."),
     ("Giphy", "GIFs and clips (giphy.com/gifs/..., /clips/..., media*.giphy.com, i.giphy.com): MP4 renditions (audio-enabled MP4s for clips) and original GIF."),
