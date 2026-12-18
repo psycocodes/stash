@@ -206,10 +206,14 @@ fn queues_a_link_and_reports_status_without_local_paths() {
     assert_eq!(std::fs::read(s.out.join("doc.pdf")).unwrap(), b"%PDF-1.4\n% stash test file\n%%EOF\n");
     assert_eq!(get(a, &t, "/v1/downloads").1["jobs"][0]["id"], id);
 
-    // The data folder belongs to serve: writers wait their turn, read-only views still work.
+    // The data folder belongs to serve: other writers wait their turn, queue controls are passed to
+    // serve (tests/control.rs), read-only views still work.
     let data = s.data.to_string_lossy().to_string();
-    let busy = Command::new(BIN).args(["pause", "1", "--data", &data]).output().unwrap();
+    let busy = Command::new(BIN).args(["prefs", "audio", "--data", &data]).output().unwrap();
     assert_eq!(busy.status.code(), Some(75), "{}", String::from_utf8_lossy(&busy.stderr));
+    let done = Command::new(BIN).args(["pause", &id.to_string(), "--data", &data]).output().unwrap();
+    assert_eq!(done.status.code(), Some(1), "a saved download cannot be paused");
+    assert!(String::from_utf8_lossy(&done.stderr).contains("cannot pause a job that is done"), "{}", String::from_utf8_lossy(&done.stderr));
     let q = Command::new(BIN).args(["history", "--json", "--data", &data]).output().unwrap();
     assert!(q.status.success());
     let h: serde_json::Value = serde_json::from_slice(&q.stdout).unwrap();

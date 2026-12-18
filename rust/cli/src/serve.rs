@@ -14,12 +14,12 @@
 //! Errors are `{"error": "..."}` with 400, 401, 403, 404, 405, 408, 411, 413, 415, 429 or 431.
 
 use crate::ui::Level;
-use crate::{Ctx, INTERRUPTED, Runner, catch_interrupt, die, open, view};
+use crate::{Ctx, INTERRUPTED, Runner, answer_requests, catch_interrupt, die, open, view};
 use download_engine::{Engine, Kind, Mode, Options, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -44,7 +44,33 @@ pub fn parse_listen(s: Option<&str>) -> Result<SocketAddr, String> {
     if addr.ip().is_unspecified() {
         return Err("refusing to listen on every interface (0.0.0.0 or ::). Pick one address: 127.0.0.1 (the default, for `tailscale serve`), or this machine's Tailscale or LAN address".into());
     }
+    if network(addr.ip()) == Net::Public {
+        return Err(format!("refusing to listen on {}, a public internet address. Use 127.0.0.1 with `tailscale serve` (docs/IOS-SHORTCUT.md), or a Tailscale or LAN address", addr.ip()));
+    }
     Ok(addr)
+}
+
+#[derive(PartialEq, Debug)]
+pub enum Net {
+    Loopback,
+    /// Tailscale's ranges (100.64.0.0/10, fd7a:115c:a1e0::/48): traffic is already encrypted by WireGuard.
+    Tailscale,
+    /// RFC 1918, link-local and IPv6 unique-local: plain HTTP here crosses the local network readable.
+    Local,
+    Public,
+}
+
+pub fn network(ip: IpAddr) -> Net {
+    match ip {
+        IpAddr::V4(v) if v.is_loopback() => Net::Loopback,
+        IpAddr::V4(v) if v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]) => Net::Tailscale,
+        IpAddr::V4(v) if v.is_private() || v.is_link_local() => Net::Local,
+        IpAddr::V6(v) if v.is_loopback() => Net::Loopback,
+        IpAddr::V6(v) if v.to_ipv4_mapped().is_some() => network(IpAddr::V4(v.to_ipv4_mapped().unwrap())),
+        IpAddr::V6(v) if v.segments()[..3] == Ipv6Addr::new(0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 0).segments()[..3] => Net::Tailscale,
+        IpAddr::V6(v) if (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80 => Net::Local,
+        _ => Net::Public,
+    }
 }
 
 fn hex(b: &[u8]) -> String {
@@ -195,7 +221,8 @@ fn read_head(s: &mut TcpStream, buf: &mut Vec<u8>, deadline: Instant) -> Result<
                             head.length = n;
                         }
                         "transfer-encoding" => head.chunked = true,
-                        "origin" => head.origin = true,
+                        // Browsers send Origin, and Sec-Fetch-* even where they leave Origin out.
+                        "origin" | "sec-fetch-site" | "sec-fetch-mode" => head.origin = true,
                         _ => {}
                     }
                 }
@@ -343,8 +370,17 @@ fn reply(s: &mut TcpStream, code: u16, body: &Value) {
     }
 }
 
-pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool) -> ! {
+pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool) -> ! {
     let addr = parse_listen(listen).unwrap_or_else(|e| die(2, e));
+    if network(addr.ip()) == Net::Local && !plain_http {
+        die(
+            2,
+            format!(
+                "{} is on your local network, where plain HTTP lets anyone on it read the token. Use Tailscale (docs/IOS-SHORTCUT.md), or add --plain-http if you accept that",
+                addr.ip()
+            ),
+        );
+    }
     let (_guard, engine) = open(ctx);
     let (digest, new) = token(&ctx.data, pair).unwrap_or_else(|e| die(1, e));
     let listener = TcpListener::bind(addr).unwrap_or_else(|e| die(1, format!("cannot listen on {addr}: {e}")));
@@ -368,8 +404,10 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool) -> ! {
         ui.out(&format!("listening http://{local}"));
         eprintln!("{}", ui.dim(&format!("  saving to {} · Ctrl-C stops", out.display())));
     }
-    if !local.ip().is_loopback() {
-        eprintln!("  plain HTTP on {}: the token crosses this network unencrypted. Use it on Tailscale or a network you trust.", local.ip());
+    match network(local.ip()) {
+        Net::Local => eprintln!("  plain HTTP on {}: the token crosses this network readable (--plain-http)", local.ip()),
+        Net::Tailscale => eprintln!("{}", ui.dim(&format!("  {} looks like a Tailscale address: Tailscale encrypts traffic to it", local.ip()))),
+        _ => {}
     }
     let runner = Runner { engine: &engine, ctx, failed: AtomicBool::new(false) };
     engine.ready().iter().for_each(|j| runner.finish(j.id));
@@ -386,6 +424,7 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool) -> ! {
             });
         }
         let mut drawn = Instant::now();
+        let mut asked = Instant::now();
         loop {
             if INTERRUPTED.load(Ordering::Relaxed) {
                 ui.note(Level::Info, "stopping: live recordings are kept, other downloads resume next time (Ctrl-C again quits now)");
@@ -404,6 +443,11 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool) -> ! {
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
                 Err(e) => ui.note(Level::Fail, &format!("accept failed: {e}")),
+            }
+            // Queue controls from other processes (`download pause 3` while this runs).
+            if asked.elapsed() >= Duration::from_millis(200) {
+                answer_requests(ctx, &engine, "serve");
+                asked = Instant::now();
             }
             if drawn.elapsed() >= Duration::from_millis(150) {
                 ui.tick(&engine.jobs());
@@ -428,6 +472,25 @@ mod tests {
             assert!(parse_listen(Some(any)).is_err(), "{any}");
         }
         assert!(parse_listen(Some("localhost")).is_err());
+        for public in ["8.8.8.8", "203.0.113.9:80", "[2606:4700::1111]:8765", "100.128.0.1"] {
+            assert!(parse_listen(Some(public)).unwrap_err().contains("public"), "{public}");
+        }
+    }
+
+    #[test]
+    fn sorts_addresses_by_network() {
+        let n = |s: &str| network(s.parse().unwrap());
+        assert_eq!(n("127.0.0.1"), Net::Loopback);
+        assert_eq!(n("::1"), Net::Loopback);
+        assert_eq!(n("100.64.0.1"), Net::Tailscale);
+        assert_eq!(n("100.127.255.254"), Net::Tailscale);
+        assert_eq!(n("fd7a:115c:a1e0::1"), Net::Tailscale);
+        for local in ["10.0.0.2", "172.16.5.4", "192.168.1.20", "169.254.3.3", "fd12::1", "fe80::1", "::ffff:192.168.1.2"] {
+            assert_eq!(n(local), Net::Local, "{local}");
+        }
+        for public in ["8.8.8.8", "100.63.0.1", "100.128.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
+            assert_eq!(n(public), Net::Public, "{public}");
+        }
     }
 
     #[test]

@@ -132,11 +132,15 @@ impl Ui {
                     parts.push(format!("{n} {what}"));
                 }
             }
-            let mut line = self.dim(&format!("  {}", parts.join(" · ")));
-            if live.failed > 0 {
-                line += &self.dim(" · ");
-                line += &self.red(&format!("{} failed", live.failed));
-            }
+            let failed = format!("{} failed", live.failed);
+            let plain = parts.join(" · ") + &if live.failed > 0 { format!(" · {failed}") } else { String::new() };
+            // On a narrow terminal the summary is cut rather than wrapped, so the redraw stays in place.
+            let room = width.saturating_sub(3);
+            let line = if live.failed > 0 && cells(&plain) <= room {
+                format!("{}{}", self.dim(&format!("  {} · ", parts.join(" · "))), self.red(&failed))
+            } else {
+                self.dim(&format!("  {}", fit(&plain, room)))
+            };
             rows.push(line);
         }
         live.seen.retain(|id, _| running.iter().any(|j| j.id == *id));
