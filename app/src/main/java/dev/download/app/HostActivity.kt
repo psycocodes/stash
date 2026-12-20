@@ -37,6 +37,7 @@ import java.io.ByteArrayInputStream
  */
 class HostActivity : Activity() {
     private lateinit var web: WebView
+    private lateinit var frame: FrameLayout
     private lateinit var bridge: StashBridge
     private var backCallback: OnBackInvokedCallback? = null
     @Volatile private var pageReady = false
@@ -71,7 +72,7 @@ class HostActivity : Activity() {
         launch = savedInstanceState?.getString(STATE_LAUNCH)?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (savedInstanceState == null) readIntent(intent)
 
-        val frame = FrameLayout(this).apply { setBackgroundColor(BG) }
+        frame = FrameLayout(this).apply { setBackgroundColor(BG) }
         web = WebView(this).apply {
             setBackgroundColor(BG)
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -123,7 +124,12 @@ class HostActivity : Activity() {
 
     private fun bundlePresent(): Boolean = runCatching { assets.open("ui/index.html").close(); true }.getOrDefault(false)
 
-    /** Edge-to-edge: the page draws under the system bars and reads the bar sizes as CSS variables. */
+    /**
+     * The window is edge to edge. A page that draws under the system bars itself says so with
+     * `<meta name="stash-insets" content="css">` (or `window.__stashHandlesInsets = true`) and reads the
+     * bar and keyboard sizes from `--safe-top/right/bottom/left/keyboard`. Otherwise the host keeps the
+     * page clear of the bars and the keyboard, and paints the bars in the page's own background colour.
+     */
     private fun applyInsets(insets: WindowInsets) {
         val d = resources.displayMetrics.density
         val (l, t, r, b) = if (Build.VERSION.SDK_INT >= 30) {
@@ -135,7 +141,35 @@ class HostActivity : Activity() {
         }
         val ime = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.ime()).bottom else 0
         safeArea = JSONObject().put("top", t / d).put("right", r / d).put("bottom", b / d).put("left", l / d).put("keyboard", ime / d)
+        barInsets = intArrayOf(l, t, r, maxOf(b, ime))
+        layoutForInsets()
         pushInsets()
+    }
+
+    private var barInsets = IntArray(4)
+    @Volatile private var pageHandlesInsets = false
+
+    private fun layoutForInsets() {
+        val (l, t, r, b) = if (pageHandlesInsets) listOf(0, 0, 0, 0) else barInsets.toList()
+        val lp = web.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (lp.leftMargin != l || lp.topMargin != t || lp.rightMargin != r || lp.bottomMargin != b) {
+            lp.setMargins(l, t, r, b)
+            web.layoutParams = lp
+        }
+    }
+
+    /** After a load: does the page handle insets, and which background does it paint? */
+    private fun readPageChrome() {
+        val js = "(function(){var m=document.querySelector('meta[name=stash-insets]');" +
+            "var e=document.getElementById('app')||document.body;" +
+            "return JSON.stringify({own:!!(window.__stashHandlesInsets||(m&&m.content==='css')),bg:e?getComputedStyle(e).backgroundColor:''})})()"
+        web.evaluateJavascript(js) { raw ->
+            val o = runCatching { JSONObject(JSONObject("{\"v\":$raw}").getString("v")) }.getOrNull() ?: return@evaluateJavascript
+            pageHandlesInsets = o.optBoolean("own")
+            BridgeJson.cssColour(o.optString("bg"))?.let { frame.setBackgroundColor(it) }
+            layoutForInsets()
+            pushInsets()
+        }
     }
 
     private var safeArea: JSONObject = JSONObject().put("top", 0).put("right", 0).put("bottom", 0).put("left", 0).put("keyboard", 0)
@@ -172,6 +206,7 @@ class HostActivity : Activity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             pageReady = true
+            readPageChrome()
             pushInsets()
             deliverLaunch()
         }

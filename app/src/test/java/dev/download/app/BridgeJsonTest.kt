@@ -188,4 +188,13 @@ class BridgeJsonTest {
             }
         }
     }
+
+    @Test fun pageBackgroundColour() {
+        assertEquals(0xFF111111.toInt(), BridgeJson.cssColour("rgb(17, 17, 17)"))
+        assertEquals(0xFF0B0B0B.toInt(), BridgeJson.cssColour("rgba(11, 11, 11, 1)"))
+        assertNull(BridgeJson.cssColour("rgba(0, 0, 0, 0)"))
+        assertNull(BridgeJson.cssColour("rgb(300, 0, 0)"))
+        assertNull(BridgeJson.cssColour("transparent"))
+        assertNull(BridgeJson.cssColour(null))
+    }
 }

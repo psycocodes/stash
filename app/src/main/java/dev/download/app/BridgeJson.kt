@@ -241,6 +241,16 @@ internal object BridgeJson {
         return JSONObject().put("path", rel).put("folders", JSONArray(outFolders)).put("files", JSONArray(outFiles))
     }
 
+    /** An opaque CSS `rgb(r, g, b)` / `rgba(r, g, b, 1)` colour as an ARGB int; null for anything else. */
+    fun cssColour(css: String?): Int? {
+        val m = Regex("""rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+)\s*)?\)""").matchEntire(css?.trim().orEmpty()) ?: return null
+        val (r, g, b) = m.destructured.toList().take(3).map { it.toInt() }
+        if (listOf(r, g, b).any { it > 255 }) return null
+        val a = m.groupValues[4]
+        if (a.isNotEmpty() && a.toDoubleOrNull() != 1.0) return null
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
     /** The JS snippet that settles a pending bridge call. Every value is a JSON literal. */
     fun resolveScript(callId: String, ok: Boolean, payload: String): String =
         "window.__stashResolve&&window.__stashResolve(${JSONObject.quote(callId)},$ok,${JSONObject.quote(payload)})"
