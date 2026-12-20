@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
@@ -26,7 +27,6 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.MediaController
 import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
 import java.io.File
@@ -76,6 +76,9 @@ class ViewerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.isNavigationBarContrastEnforced = false
+        window.isStatusBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val uri = intent.data ?: return finish()
         val mime = intent.type ?: contentResolver.getType(uri)
         val name = Viewers.name(this, uri)
@@ -83,9 +86,18 @@ class ViewerActivity : Activity() {
 
         val bar = LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(ctx, 20), 0, Ui.dp(ctx, 8), 0)
-            addView(Ui.text(ctx, "label", name).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Ui.textButton(ctx, "Open with").apply { setOnClickListener { Viewers.external(ctx, uri, mime) } })
+            setPadding(Ui.dp(ctx, 4), 0, Ui.dp(ctx, 8), 0)
+            addView(Ui.backButton(ctx, "Back") { finishAfterTransition() })
+            addView(Ui.text(ctx, "label", name).apply {
+                typeface = Ui.font(ctx, 600)
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                isAccessibilityHeading = true
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Ui.textButton(ctx, "Open with").apply {
+                textSize = 13f
+                setOnClickListener { Viewers.external(ctx, uri, mime) }
+            })
         }
         val content: View = try {
             when (Viewers.kind(mime, name)) {
@@ -101,7 +113,10 @@ class ViewerActivity : Activity() {
         }
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 56)))
+            bar.minimumHeight = Ui.dp(ctx, 56)
+            addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(View(ctx).apply { setBackgroundColor(getColor(R.color.outline)) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 1)))
             addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         val frame = FrameLayout(ctx).apply { addView(root) }
@@ -266,10 +281,10 @@ object Markdown {
         }
         flush(); closeList()
         if (code) out.append("</code></pre>\n")
-        val css = "body{font:16px/1.6 sans-serif;max-width:70ch;margin:20px auto;padding:0 20px;color:#161A19;background:#F7F8F7}" +
-            "@media(prefers-color-scheme:dark){body{color:#E3E8E6;background:#111413}a{color:#7FD3CC}}" +
-            "pre{overflow-x:auto;padding:12px;border-radius:8px;background:rgba(127,127,127,.15)}code{font-family:monospace}" +
-            "blockquote{margin:0;padding-left:12px;border-left:1px solid #888;opacity:.85}h1,h2,h3{line-height:1.25;margin:1.4em 0 .5em}"
+        val css = "body{font:16px/1.6 sans-serif;max-width:70ch;margin:20px auto;padding:0 20px;color:#F2F2F0;background:#111}" +
+            "a{color:#F2F2F0;text-underline-offset:3px}" +
+            "pre{overflow-x:auto;padding:12px;border-radius:12px;background:#232323}code{font-family:monospace}" +
+            "blockquote{margin:0;padding-left:12px;border-left:1px solid #8A8A8A;color:#A3A3A3}h1,h2,h3{line-height:1.25;margin:1.4em 0 .5em}"
         return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><style>$css</style></head><body>$out</body></html>"
     }
 }

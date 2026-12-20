@@ -3,12 +3,17 @@
 
 use download_engine::{Caps, Engine, Options};
 use jni::JNIEnv;
-use jni::objects::{JClass, JString};
-use jni::sys::{jlong, jstring};
+use jni::objects::{JClass, JIntArray, JString};
+use jni::sys::{jint, jlong, jstring};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
+mod gifenc;
+mod share;
+
 static ENGINE: OnceLock<Engine> = OnceLock::new();
+
+const ANDROID_CAPS: Caps = Caps { media_muxer: true, av1_mux: false, ffmpeg: false };
 
 fn engine() -> Result<&'static Engine, String> {
     ENGINE.get().ok_or_else(|| "engine not initialised".to_string())
@@ -41,7 +46,9 @@ pub extern "system" fn Java_dev_download_app_Core_init(mut env: JNIEnv, _: JClas
     let (dir, caps) = (arg(&mut env, &dir), arg(&mut env, &caps));
     respond(&mut env, move || {
         if ENGINE.get().is_none() {
-            let caps: Caps = serde_json::from_str(&caps).map_err(|e| format!("bad caps: {e}"))?;
+            let caps: Caps = if caps.is_empty() { ANDROID_CAPS } else {
+                serde_json::from_str(&caps).map_err(|e| format!("bad caps: {e}"))?
+            };
             let e = Engine::open(std::path::Path::new(&dir), caps)?;
             let _ = ENGINE.set(e);
         }
@@ -57,6 +64,18 @@ pub extern "system" fn Java_dev_download_app_Core_preview(mut env: JNIEnv, _: JC
         let sites: Vec<_> = c.urls.iter().map(|u| download_engine::extract::site_for(u)).collect();
         Ok(json!({ "command": c, "sites": sites }))
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_probeShare(mut env: JNIEnv, _: JClass, url: JString, opts: JString) -> jstring {
+    let (url, opts) = (arg(&mut env, &url), arg(&mut env, &opts));
+    respond(&mut env, move || share::probe(&url, &options(&opts)?))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_safeName(mut env: JNIEnv, _: JClass, name: JString) -> jstring {
+    let name = arg(&mut env, &name);
+    env.new_string(download_engine::jobs::sanitize(&name)).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -143,4 +162,29 @@ pub extern "system" fn Java_dev_download_app_Core_hasWork(mut env: JNIEnv, _: JC
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_download_app_Core_sites(mut env: JNIEnv, _: JClass) -> jstring {
     respond(&mut env, || Ok(json!(download_engine::extract::SITES.iter().map(|(s, d)| json!({"site": s, "status": d})).collect::<Vec<_>>())))
+}
+
+/// Returns a GIF handle (> 0), or 0 on failure; `gifEnd(0)` then reports the error.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_gifBegin(mut env: JNIEnv, _: JClass, path: JString, width: jint, height: jint, delay_cs: jint) -> jlong {
+    let path = arg(&mut env, &path);
+    std::panic::catch_unwind(move || gifenc::begin_or_record(&path, width, height, delay_cs)).unwrap_or(0)
+}
+
+/// One frame of `width * height` ARGB ints (`Bitmap.getPixels` order).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_gifFrame(mut env: JNIEnv, _: JClass, handle: jlong, argb: JIntArray) -> jstring {
+    let pixels = env.get_array_length(&argb).and_then(|n| {
+        let mut buf = vec![0; n as usize];
+        env.get_int_array_region(&argb, 0, &mut buf).map(|()| buf)
+    }).map_err(|e| e.to_string());
+    respond(&mut env, move || {
+        gifenc::frame(handle, &pixels?)?;
+        Ok(json!({}))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_gifEnd(mut env: JNIEnv, _: JClass, handle: jlong) -> jstring {
+    respond(&mut env, move || gifenc::end(handle))
 }

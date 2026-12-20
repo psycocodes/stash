@@ -1,49 +1,61 @@
 package dev.download.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Android finaliser: merges or re-containers downloaded streams with MediaMuxer (no re-encoding),
  * then copies the results into the user's folder. Mirrors rust/engine/src/finalize.rs.
  */
 object Finalizer {
+    @Synchronized
     fun runAll(ctx: Context) {
         val jobs = Core.ok(Core.ready()).getJSONArray("jobs")
         for (i in 0 until jobs.length()) {
             val job = jobs.getJSONObject(i)
             val id = job.getLong("id")
             val result = try {
-                JSONObject().put("files", JSONArray(finalize(ctx, job.getJSONObject("output"))))
+                val destination = Store.shareOutputForJob(ctx, job) ?: ShareOutput(
+                    Store.folder(ctx) ?: throw CoreError("Choose an output folder, then retry"), null,
+                )
+                JSONObject().put("files", JSONArray(finalize(ctx, job.getJSONObject("output"), destination)))
             } catch (e: Exception) {
+                Log.w("Finalizer", "job $id failed", e)
                 JSONObject().put("error", e.message ?: e.javaClass.simpleName)
             }
             Core.ok(Core.finalized(id, result.toString()))
+            if (result.has("files")) Store.forgetShareOutput(ctx, id)
         }
     }
 
     private class Part(val role: String, val file: File, val ext: String, val lang: String?)
 
-    private fun finalize(ctx: Context, out: JSONObject): List<String> {
-        val tree = Store.folder(ctx) ?: throw CoreError("Choose an output folder, then retry")
+    private fun finalize(ctx: Context, out: JSONObject, destination: ShareOutput): List<String> {
         val cr = ctx.contentResolver
         val parts = out.getJSONArray("parts").let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.map {
                 Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.str("lang"))
             }
         }
-        var stem = out.getString("stem")
+        for (p in parts) if (p.ext == "mp4" || p.ext == "m4a") runCatching { Mp4Fix.clearCttsFlags(p.file) }
+        val defaultStem = out.getString("stem")
+        var stem = defaultStem
         val wanted = out.getString("ext")
-        val dir = Saf.dir(cr, tree, out.str("folder"))
+        val folder = out.str("folder") ?: destination.subfolder
         val results = mutableListOf<Uri>()
         val video = parts.firstOrNull { it.role == "video" }
         val audio = parts.firstOrNull { it.role == "audio" }
@@ -53,16 +65,43 @@ object Finalizer {
         val needsVideo = expected?.getBoolean("video") ?: legacyPair
         val needsAudio = expected?.getBoolean("audio") ?: legacyPair
         val duration = expected?.optLong("duration_seconds", 0L) ?: 0L
-        fun publish(file: File, ext: String) {
+        fun validateMedia(file: File, removeOnError: Boolean) {
             if (needsVideo || needsAudio) {
                 try {
                     validate(file, needsVideo, needsAudio, duration)
                 } catch (e: Exception) {
-                    if (file != media?.file) file.delete()
+                    if (removeOnError) file.delete()
                     throw CoreError("Media validation failed: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
-            results += Saf.writeFile(cr, tree, dir, stem, ext, file)
+        }
+        fun publish(file: File, ext: String) {
+            // MediaExtractor cannot read GIF; toGif fails if the source has no decodable frames.
+            if (ext != "gif") validateMedia(file, removeOnError = file != media?.file)
+            stem = destination.stem(defaultStem, ext)
+            fun write(source: File) = source.inputStream().use { destination.write(ctx, folder, stem, ext, Saf.mimeFor(ext), it) }
+            val cover = destination.coverUrl
+            if (cover == null || ext == "gif") {
+                results += write(file)
+            } else {
+                if (ext != "mp4" && ext != "m4a") throw CoreError("Cannot embed a thumbnail in .$ext")
+                if (file.parentFile!!.usableSpace < file.length()) throw CoreError("Free more space to embed the thumbnail")
+                val tagged = File.createTempFile("cover-", ".$ext", file.parentFile)
+                try {
+                    try {
+                        val bitmap = StashThumbnails.fetch(cover) ?: throw CoreError("Could not load the thumbnail")
+                        val jpeg = ByteArrayOutputStream()
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 88, jpeg)) throw CoreError("Could not encode the thumbnail")
+                        Mp4Cover.write(file, tagged, jpeg.toByteArray())
+                        validateMedia(tagged, removeOnError = false)
+                    } catch (e: Exception) {
+                        throw CoreError("Could not embed thumbnail: ${e.message ?: e.javaClass.simpleName}")
+                    }
+                    results += write(tagged)
+                } finally {
+                    tagged.delete()
+                }
+            }
         }
         if (video != null && audio != null) {
             val merged = File(video.file.parentFile, "merged.$wanted")
@@ -83,6 +122,16 @@ object Finalizer {
                 throw CoreError("Could not extract audio on this device (${e.message})")
             }
             publish(target, ext)
+        } else if (media != null && out.str("convert") == "gif") {
+            // No MediaExtractor check here: it misses the video track in X's iso5 MP4s; decoding below fails if there are no frames.
+            val gif = File(media.file.parentFile, "converted.gif")
+            try {
+                toGif(media.file, gif)
+            } catch (e: Exception) {
+                gif.delete()
+                throw CoreError("Could not make the GIF on this device (${e.message ?: e.javaClass.simpleName})")
+            }
+            publish(gif, "gif")
         } else if (media != null) {
             var file = media.file
             var ext = media.ext
@@ -102,10 +151,43 @@ object Finalizer {
         // Subtitles follow the media file's final name ("x (1).webm" → "x (1).en.vtt") so players pair them.
         results.firstOrNull()?.let { Saf.name(cr, it) }?.let { stem = it.substringBeforeLast('.') }
         for (s in parts.filter { it.role == "subtitle" }) {
-            results += Saf.writeFile(cr, tree, dir, "$stem.${s.lang ?: "und"}", s.ext, s.file)
+            results += s.file.inputStream().use {
+                destination.write(ctx, folder, "$stem.${s.lang ?: "und"}", s.ext, Saf.mimeFor(s.ext), it)
+            }
         }
         if (results.isEmpty()) throw CoreError("Nothing was downloaded")
         return results.map { it.toString() }
+    }
+
+    /** Decode the silent MP4 frame by frame and stream it into a looping GIF (encoder in Rust). */
+    private fun toGif(src: File, out: File) {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(src.path)
+            val frames = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toIntOrNull()
+                ?: throw CoreError("unknown frame count")
+            val durationMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            if (frames <= 0) throw CoreError("no video frames")
+            val delayCs = if (durationMs > 0) ((durationMs / 10.0) / frames).roundToInt().coerceAtLeast(2) else 4
+            var handle = 0L
+            try {
+                for (i in 0 until frames) {
+                    val bmp = r.getFrameAtIndex(i) ?: throw CoreError("could not decode frame $i")
+                    if (handle == 0L) {
+                        handle = Core.gifBegin(out.path, bmp.width, bmp.height, delayCs)
+                        if (handle == 0L) Core.ok(Core.gifEnd(0))
+                    }
+                    val px = IntArray(bmp.width * bmp.height)
+                    bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+                    bmp.recycle()
+                    Core.ok(Core.gifFrame(handle, px))
+                }
+            } finally {
+                if (handle != 0L) Core.ok(Core.gifEnd(handle))
+            }
+        } finally {
+            r.release()
+        }
     }
 
     private fun containerFor(ext: String) = when (ext) {

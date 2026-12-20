@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Themed-icon silhouette of the Stash arrow. -->
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M51.16,35.00h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M51.16,41.46h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M51.16,47.93h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M38.23,54.39h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M51.16,54.39h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M64.08,54.39h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M44.69,60.85h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M51.16,60.85h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M57.62,60.85h5.69v5.69h-5.69z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="1" android:pathData="M51.16,67.31h5.69v5.69h-5.69z" />
+</vector>

@@ -1,0 +1,19 @@
+[package]
+name = "download-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "stash"
+path = "src/main.rs"
+
+[dependencies]
+download-engine = { path = "../engine" }
+serde.workspace = true
+serde_json.workspace = true
+# GPUI is pre-1.0: gpui and gpui_platform must move together, so both are pinned exactly.
+# wayland + x11 select the Linux backends (wgpu/Vulkan renderer); font-kit is the macOS text system.
+# Windows gets the D3D11 renderer through gpui_platform's default features.
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11", "font-kit"] }
