@@ -18,7 +18,7 @@ function call(method, ...args) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
     pending.set(String(id), { resolve, reject });
-    try { window.StashNative.call(id, method, JSON.stringify(args)) }
+    try { window.StashNative.call(String(id), method, JSON.stringify(args)) }
     catch (e) { pending.delete(String(id)); reject(new Error('stash could not reach the app')) }
   });
 }
