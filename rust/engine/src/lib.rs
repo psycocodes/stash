@@ -14,8 +14,10 @@ pub mod jobs;
 pub mod links;
 pub mod model;
 pub mod persist;
+pub mod rules;
 pub mod select;
 pub mod storage;
+pub mod vault;
 
 pub use engine::Engine;
 pub use jobs::{Job, Kind, State};

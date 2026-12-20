@@ -107,6 +107,9 @@ pub struct Job {
     /// Store revision of this job's latest change (see [`Store::rev`]).
     #[serde(default)]
     pub rev: u64,
+    /// "Do it now": while this job waits or runs, other downloads (except live recordings) hold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub priority: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -402,6 +405,7 @@ impl Store {
             output: None,
             results: vec![],
             rev: 0,
+            priority: false,
         });
         self.jobs.last_mut().unwrap()
     }

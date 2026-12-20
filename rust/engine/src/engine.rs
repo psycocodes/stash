@@ -11,10 +11,20 @@ use crate::storage;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const MAX_ATTEMPTS: u32 = 3;
+
+/// The job `run_next` starts: the oldest queued one, unless a "Do it now" job is waiting or running,
+/// when only those may start.
+fn next_queued(jobs: &[Job]) -> Option<usize> {
+    let urgent = jobs
+        .iter()
+        .any(|j| j.priority && matches!(j.state, State::Queued | State::Running));
+    jobs.iter()
+        .position(|j| j.state == State::Queued && j.kind != Kind::Import && (!urgent || j.priority))
+}
 
 pub struct Engine {
     dir: PathBuf,
@@ -26,6 +36,19 @@ pub struct Engine {
     draining: AtomicBool,
     /// When progress was last written to disk; progress ticks save at most every `PROGRESS_SAVE`.
     saved: Mutex<Instant>,
+    /// Vault folders and their routing rules (`vault.json`).
+    vault: Mutex<crate::rules::Tree>,
+    /// Bumped on every save, so [`Engine::wait_changes`] can sleep until something changes.
+    generation: Mutex<u64>,
+    changed: Condvar,
+}
+
+/// The type a download is routed by before its media is known.
+fn routing_type(o: &Options) -> crate::rules::MediaType {
+    match o.mode {
+        Mode::Audio => crate::rules::MediaType::Audio,
+        Mode::Video => crate::rules::MediaType::Video,
+    }
 }
 
 /// Bytes the work folder still has to gain: what is missing from the streams, plus a second copy of
@@ -71,17 +94,76 @@ impl Engine {
         crate::storage::sweep_work(&dir.join("work"), |id| store.jobs.iter().any(|j| j.id == id && !matches!(j.state, State::Done | State::Canceled)));
         let _ = std::fs::remove_file(dir.join("jobs.json.tmp")); // a save that died before its rename
         crate::persist::init(dir);
-        let e = Engine { dir: dir.to_path_buf(), http: Http::new(), caps, store: Mutex::new(store), cancels: Mutex::default(), draining: AtomicBool::new(false), saved: Mutex::new(Instant::now()) };
+        let vault = crate::rules::Tree::load(dir)?;
+        let e = Engine {
+            dir: dir.to_path_buf(),
+            http: Http::new(),
+            caps,
+            store: Mutex::new(store),
+            cancels: Mutex::default(),
+            draining: AtomicBool::new(false),
+            saved: Mutex::new(Instant::now()),
+            vault: Mutex::new(vault),
+            generation: Mutex::new(0),
+            changed: Condvar::new(),
+        };
         e.save();
         Ok(e)
     }
 
     fn save(&self) {
         *self.saved.lock().unwrap() = Instant::now();
-        let mut st = self.store.lock().unwrap();
-        if let Err(e) = st.save(&self.dir) {
-            eprintln!("download-engine: {e}");
+        {
+            let mut st = self.store.lock().unwrap();
+            if let Err(e) = st.save(&self.dir) {
+                eprintln!("download-engine: {e}");
+            }
         }
+        *self.generation.lock().unwrap() += 1;
+        self.changed.notify_all();
+    }
+
+    /// Like [`Engine::changes_since`], but waits up to `timeout` for a change when there is none yet.
+    /// Progress counts as a change: it is published at most twice a second.
+    pub fn wait_changes(&self, since: u64, timeout: Duration) -> crate::jobs::Changes {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let seen = *self.generation.lock().unwrap();
+            let c = self.changes_since(since);
+            if c.full || c.rev > since || !c.jobs.is_empty() || !c.removed.is_empty() {
+                return c;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return c;
+            }
+            let g = self.generation.lock().unwrap();
+            let _ = self.changed.wait_timeout_while(g, left, |g| *g == seen).unwrap();
+        }
+    }
+
+    /// The Vault folder tree and its rules.
+    pub fn folders(&self) -> crate::rules::Tree {
+        self.vault.lock().unwrap().clone()
+    }
+
+    /// Change the folder tree; the change is saved only when `f` succeeds.
+    pub fn edit_folders<R>(&self, f: impl FnOnce(&mut crate::rules::Tree) -> Result<R, String>) -> Result<R, String> {
+        let mut v = self.vault.lock().unwrap();
+        let mut next = v.clone();
+        let r = f(&mut next)?;
+        next.save(&self.dir)?;
+        *v = next;
+        drop(v);
+        *self.generation.lock().unwrap() += 1;
+        self.changed.notify_all();
+        Ok(r)
+    }
+
+    /// Where a download from `url` of type `media` is saved, below the base folder (`None`: the base folder).
+    pub fn route(&self, url: &str, media: crate::rules::MediaType) -> Option<String> {
+        let v = self.vault.lock().unwrap();
+        v.route(url, Some(media)).and_then(|id| v.path(id))
     }
 
     fn update<R>(&self, id: u64, f: impl FnOnce(&mut Job) -> R) -> Option<R> {
@@ -118,6 +200,24 @@ impl Engine {
 
     /// Queue every link in `text`. Options come from `base` plus any words in the text.
     pub fn submit(&self, text: &str, base: &Options) -> Result<Vec<Job>, String> {
+        self.submit_to(text, base, None)
+    }
+
+    /// Queue every link in `text` into `folder` (below the base folder), or into the folder its
+    /// Vault rules choose when `folder` is `None`. An explicit folder overrides routing.
+    pub fn submit_to(
+        &self,
+        text: &str,
+        base: &Options,
+        folder: Option<&str>,
+    ) -> Result<Vec<Job>, String> {
+        let folder = match folder.map(str::trim).filter(|f| !f.is_empty()) {
+            Some(f) => Some(
+                crate::vault::clean_rel(f)
+                    .ok_or_else(|| format!("“{f}” is not a folder inside the base folder"))?,
+            ),
+            None => None,
+        };
         let cmd = command::parse(text, base)?;
         if cmd.urls.is_empty() {
             return Err("No link found in the text".into());
@@ -126,8 +226,12 @@ impl Engine {
         {
             let mut st = self.store.lock().unwrap();
             for u in cmd.urls {
+                let routed = folder
+                    .clone()
+                    .or_else(|| self.route(&u, routing_type(&cmd.options)));
                 let j = st.add(Kind::Download, u.clone(), cmd.options.clone());
                 j.site = extract::site_for(&u).map(str::to_string);
+                j.folder = routed;
                 out.push(j.clone());
             }
         }
@@ -172,6 +276,36 @@ impl Engine {
             for c in children {
                 let _ = self.control(c, action);
             }
+            self.save();
+            return Ok(());
+        }
+        if action == "now" {
+            if matches!(j.state, State::Done | State::Downloaded) {
+                return Err("This download has already finished".into());
+            }
+            j.priority = true;
+            if matches!(j.state, State::Paused | State::Failed | State::Canceled) {
+                j.state = State::Queued;
+                j.error = None;
+                j.attempts = 0;
+            }
+            j.updated = now();
+            // Hold every other running download except live recordings: they stop now and resume,
+            // from their partial files, once nothing urgent is left.
+            let hold: Vec<u64> = st
+                .jobs
+                .iter()
+                .filter(|x| x.id != id && x.state == State::Running && !x.live && !x.priority)
+                .map(|x| x.id)
+                .collect();
+            drop(st);
+            let cancels = self.cancels.lock().unwrap();
+            for h in hold {
+                if let Some(f) = cancels.get(&h) {
+                    f.store(true, Ordering::Relaxed);
+                }
+            }
+            drop(cancels);
             self.save();
             return Ok(());
         }
@@ -229,7 +363,8 @@ impl Engine {
         }
         let (id, url, options) = {
             let mut st = self.store.lock().unwrap();
-            let j = st.jobs.iter_mut().find(|j| j.state == State::Queued && j.kind != Kind::Import)?;
+            let i = next_queued(&st.jobs)?;
+            let j = &mut st.jobs[i];
             j.state = State::Running;
             j.error = None;
             j.missing_subtitles.clear();
@@ -241,6 +376,9 @@ impl Engine {
         self.cancels.lock().unwrap().insert(id, flag.clone());
         let res = self.process(id, &url, &options, &flag);
         self.cancels.lock().unwrap().remove(&id);
+        if let Ok(()) = res {
+            self.update(id, |j| j.priority = false);
+        }
         match res {
             Ok(()) => {}
             Err(DlError::Canceled) => {
@@ -323,7 +461,18 @@ impl Engine {
                 let folder = sanitize(&p.title);
                 {
                     let mut st = self.store.lock().unwrap();
-                    let parent_folder = st.get(id).and_then(|j| j.folder.clone());
+                    let (mut parent_folder, urgent) = st
+                        .get(id)
+                        .map(|j| (j.folder.clone(), j.priority))
+                        .unwrap_or_default();
+                    // A folder chosen by the rules for this link's mode is chosen again now that it is a playlist.
+                    if parent_folder.is_some()
+                        && parent_folder == self.route(url, routing_type(options))
+                    {
+                        parent_folder = self
+                            .route(url, crate::rules::MediaType::Playlist)
+                            .or(parent_folder);
+                    }
                     for (i, e) in p.entries.iter().enumerate() {
                         let o = Options { playlist: Some(false), ..options.clone() };
                         let c = st.add(Kind::Download, e.url.clone(), o);
@@ -332,6 +481,7 @@ impl Engine {
                         c.title = e.title.clone();
                         c.site = Some(p.extractor.clone());
                         c.folder = Some(parent_folder.clone().map(|f| format!("{f}/{folder}")).unwrap_or_else(|| folder.clone()));
+                        c.priority = urgent;
                     }
                     let j = st.get(id).unwrap();
                     j.kind = Kind::Playlist;
@@ -666,5 +816,118 @@ mod tests {
         let loaded: crate::jobs::Job = serde_json::from_value(saved).unwrap();
         assert!(loaded.live);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod priority_tests {
+    use super::*;
+
+    fn engine() -> (PathBuf, Engine) {
+        let d = std::env::temp_dir().join(format!(
+            "stash-now-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        let e = Engine::open(&d, Caps::default()).unwrap();
+        (d, e)
+    }
+
+    #[test]
+    fn do_it_now_goes_first_and_holds_the_rest() {
+        let (d, e) = engine();
+        let o = Options::default();
+        let ids: Vec<u64> = e
+            .submit(
+                "https://example.com/a https://example.com/b https://example.com/c",
+                &o,
+            )
+            .unwrap()
+            .iter()
+            .map(|j| j.id)
+            .collect();
+        assert_eq!(next_queued(&e.jobs()).map(|i| e.jobs()[i].id), Some(ids[0]));
+        e.control(ids[2], "now").unwrap();
+        assert_eq!(next_queued(&e.jobs()).map(|i| e.jobs()[i].id), Some(ids[2]));
+        // While it runs nothing else starts.
+        let mut st = e.store.lock().unwrap();
+        st.get(ids[2]).unwrap().state = State::Running;
+        assert_eq!(next_queued(&st.jobs), None);
+        // Paused by hand, it stops holding the others.
+        st.get(ids[2]).unwrap().state = State::Paused;
+        assert_eq!(next_queued(&st.jobs).map(|i| st.jobs[i].id), Some(ids[0]));
+        st.get(ids[2]).unwrap().state = State::Done;
+        drop(st);
+        assert!(e.control(ids[2], "now").is_err());
+        // A paused job told to go now is queued again.
+        e.control(ids[1], "pause").unwrap();
+        e.control(ids[1], "now").unwrap();
+        let j = e.jobs().into_iter().find(|j| j.id == ids[1]).unwrap();
+        assert!(j.priority && j.state == State::Queued);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn submit_routes_by_rules_and_explicit_folder_wins() {
+        let (d, e) = engine();
+        e.edit_folders(|t| t.create(None, "YouTube Music", &crate::rules::RuleChoice::Auto, None))
+            .unwrap();
+        e.edit_folders(|t| t.create(None, "Videos", &crate::rules::RuleChoice::Auto, None))
+            .unwrap();
+        let audio = Options {
+            mode: Mode::Audio,
+            ..Options::default()
+        };
+        let j = e
+            .submit("https://music.youtube.com/watch?v=abc", &audio)
+            .unwrap()
+            .remove(0);
+        assert_eq!(j.folder.as_deref(), Some("YouTube Music"));
+        let j = e
+            .submit("https://vimeo.com/1", &Options::default())
+            .unwrap()
+            .remove(0);
+        assert_eq!(j.folder.as_deref(), Some("Videos"));
+        let j = e
+            .submit_to(
+                "https://vimeo.com/2",
+                &Options::default(),
+                Some("Trips/2026"),
+            )
+            .unwrap()
+            .remove(0);
+        assert_eq!(j.folder.as_deref(), Some("Trips/2026"));
+        assert!(
+            e.submit_to("https://vimeo.com/3", &Options::default(), Some("../x"))
+                .is_err()
+        );
+        // Rules persist across a restart.
+        drop(e);
+        let e = Engine::open(&d, Caps::default()).unwrap();
+        assert_eq!(e.folders().folders.len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn wait_changes_wakes_on_a_change() {
+        let (d, e) = engine();
+        e.submit("https://example.com/first", &Options::default())
+            .unwrap();
+        let rev = e.changes_since(0).rev;
+        assert!(rev > 0);
+        let t0 = Instant::now();
+        let quiet = e.wait_changes(rev, Duration::from_millis(150));
+        assert!(quiet.jobs.is_empty() && t0.elapsed() >= Duration::from_millis(140));
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                e.submit("https://example.com/x", &Options::default())
+                    .unwrap();
+            });
+            let c = e.wait_changes(rev, Duration::from_secs(5));
+            assert_eq!(c.jobs.len(), 1);
+        });
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
