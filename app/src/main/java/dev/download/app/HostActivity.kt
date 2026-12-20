@@ -99,7 +99,7 @@ class HostActivity : Activity() {
         val restored = savedInstanceState?.let { web.restoreState(it) } != null
         if (!restored) {
             // Without a bundle (web/app not built into this APK) the host stays a plain dark page.
-            if (bundlePresent()) web.loadUrl(START_URL)
+            if (bundlePresent()) web.loadUrl(START_URL + (synchronized(this) { launch }?.let(::hashFor) ?: ""))
         }
     }
 
@@ -198,14 +198,28 @@ class HostActivity : Activity() {
         }
     }
 
+    /** The web app's hash route for a destination (`#/queue`, `#/job/<id>`, `#/home`); onboarding has none. */
+    private fun hashFor(l: JSONObject): String? = when (l.optString("screen")) {
+        "queue" -> if (l.has("job")) "#/job/${l.getLong("job")}" else "#/queue"
+        "home" -> "#/home"
+        else -> null
+    }
+
     /** The bridge's `launch()`: where to open, once. */
     fun takeLaunch(): JSONObject? = synchronized(this) { launch.also { launch = null } }
 
-    /** Tell an already loaded page about a new destination (the page may also pull it with `launch()`). */
+    /**
+     * Tell an already loaded page about a new destination: `window.__stashOpen(l)` when the page has
+     * it, else its hash route (only once setup is done, so onboarding is never interrupted). The page
+     * may also pull it with the bridge's `launch()`.
+     */
     private fun deliverLaunch() {
         if (!pageReady) return
         val l = synchronized(this) { launch } ?: return
-        web.evaluateJavascript("(function(l){if(window.__stashOpen){window.__stashOpen(l);return true}return false})($l)") { took ->
+        val hash = if (AppSettings.onboarded(this)) hashFor(l) else null
+        val js = "(function(l,h){if(window.__stashOpen){window.__stashOpen(l);return true}" +
+            "if(h){if(location.hash!==h)location.hash=h;return true}return false})($l,${JSONObject.quote(hash ?: "")})"
+        web.evaluateJavascript(js) { took ->
             if (took == "true") synchronized(this) { if (launch === l) launch = null }
         }
     }
