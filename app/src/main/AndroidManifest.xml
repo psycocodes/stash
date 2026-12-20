@@ -60,6 +60,15 @@
             </intent-filter>
         </activity>
 
+        <!-- The share popup before setup: "Welcome to stash" and "Set it up". -->
+        <activity
+            android:name=".WelcomeShareActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/share_label"
+            android:theme="@style/AppTheme.Sheet" />
+
         <activity
             android:name=".ViewerActivity"
             android:exported="true"

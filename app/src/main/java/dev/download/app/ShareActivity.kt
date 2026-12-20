@@ -178,9 +178,21 @@ class ShareActivity : Activity() {
     private val settings: ShareSettings get() = flow.settings ?: ShareSettings()
     private val selected: Set<Int> get() = flow.selected.orEmpty()
 
+    /** Before setup, the share goes to [WelcomeShareActivity] and this activity shows nothing. */
+    private var forwarded = false
+
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && lastNonConfigurationInstance == null && intent.action != ShareProbe.READY &&
+            !AppSettings.onboarded(this)) {
+            forwarded = true
+            // The copy keeps the shared text and any attachments, and passes on the read grant.
+            startActivity(Intent(intent).setClass(this, WelcomeShareActivity::class.java)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            finish()
+            return
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setWindowAnimations(0)
         if (Build.VERSION.SDK_INT >= 34) {
@@ -2208,6 +2220,7 @@ class ShareActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        if (forwarded) return
         if (::sheetShell.isInitialized) sheetShell.settleInterruptedDrag()
     }
 
@@ -2218,14 +2231,16 @@ class ShareActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        if (forwarded) return
         if (handoff && !isFinishing) finish()
     }
 
     @Deprecated("Preserve an in-flight share across configuration changes")
-    override fun onRetainNonConfigurationInstance(): Any = flow
+    override fun onRetainNonConfigurationInstance(): Any? = if (::flow.isInitialized) flow else null
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (!::flow.isInitialized) return
         outState.putString("screen", flow.page.name)
         outState.putString("chooserReturnPage", flow.chooserReturnPage.name)
         outState.putString("oneItemReturnPage", flow.oneItemReturnPage.name)
@@ -2315,6 +2330,10 @@ class ShareActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (!::flow.isInitialized) {
+            super.onDestroy()
+            return
+        }
         ShareProbe.markFlowInactive(flow.request.id)
         openAnimator?.cancel()
         if (isFinishing && !isChangingConfigurations && flow.receipt == null && !flow.deferred) {
