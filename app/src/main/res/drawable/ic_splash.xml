@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash icon (Android 12+ SplashScreen): the dotted arrow from the logo pack (Logo/Bare.png),
+     same geometry as ic_launcher_fg, on the 108-unit icon grid with nothing behind it. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_launcher_fg" />
+</layer-list>

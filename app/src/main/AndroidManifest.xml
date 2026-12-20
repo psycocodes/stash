@@ -19,16 +19,27 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- The app's screens: the web/app bundle in a WebView (onboarding, Home, Download page,
+             Queue, Vault, Settings). The share sheet stays native. -->
         <activity
-            android:name=".MainActivity"
+            android:name=".HostActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
+            android:theme="@style/AppTheme.Starting"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The earlier native queue screen, kept for reference; nothing outside the app opens it. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".ShareActivity"

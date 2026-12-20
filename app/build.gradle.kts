@@ -34,9 +34,23 @@ android {
     sourceSets {
         getByName("main") {
             jniLibs.directories.add(layout.buildDirectory.dir("rustJniLibs").get().asFile.path)
+            // The in-app screens: web/app/ copied in by syncWebUi below, served from assets/ui/.
+            assets.directories.add(layout.buildDirectory.dir("generated/webui").get().asFile.path)
         }
     }
 }
+
+// Package the shared web screens (web/app/, without its notes) as assets/ui/. A checkout without
+// web/app/index.html still builds: the host then shows a plain dark page.
+val webApp = rootProject.layout.projectDirectory.dir("web/app")
+val syncWebUi = tasks.register<Sync>("syncWebUi") {
+    from(webApp) {
+        exclude("**/*.md")
+        exclude("**/.*")
+    }
+    into(layout.buildDirectory.dir("generated/webui/ui"))
+}
+tasks.named("preBuild") { dependsOn(syncWebUi) }
 
 // Build the shared Rust engine (rust/android) for each ABI with cargo-ndk.
 // Needs rustup targets aarch64-linux-android and x86_64-linux-android plus `cargo install cargo-ndk`.
@@ -62,5 +76,9 @@ tasks.named("preBuild") { dependsOn(cargoBuild) }
 
 dependencies {
     implementation("androidx.work:work-runtime:2.12.0")
+    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.core:core-splashscreen:1.0.1")
     testImplementation("junit:junit:4.13.2")
+    // The real org.json for JVM tests (android.jar's copy is a stub there).
+    testImplementation("org.json:json:20250517")
 }

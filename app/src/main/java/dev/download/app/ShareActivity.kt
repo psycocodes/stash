@@ -2159,19 +2159,10 @@ class ShareActivity : Activity() {
 
     private fun viewQueue() {
         val job = flow.receipt?.jobId
-        val queue = ShareProbe.queueIntent(this, job)
-        if (job == null || reduceMotion) {
-            startActivity(queue)
-            finish()
-        } else {
-            handoff = true
-            card.transitionName = "stash-card-$job"
-            // A new activity instance is needed for the enter transition when Main is already below this sheet.
-            queue.removeFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            queue.putExtra(MainActivity.EXTRA_CARD_TRANSITION, true)
-            val options = ActivityOptions.makeSceneTransitionAnimation(this, card, card.transitionName)
-            startActivity(queue, options.toBundle())
-        }
+        // The Queue is a screen of the web app (HostActivity), which opens on the job; there is no
+        // shared card element to carry across, so the sheet simply hands over.
+        startActivity(ShareProbe.queueIntent(this, job).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
     }
 
     private fun back() {
@@ -2615,8 +2606,9 @@ class ShareActivity : Activity() {
         clearPendingExpandLayout()
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
-        // NEW_TASK keeps MainActivity out of this sheet's task, which has no affinity.
-        val main = Intent(this, MainActivity::class.java)
+        // NEW_TASK keeps the app out of this sheet's task, which has no affinity. Home opens with the link.
+        val main = Intent(this, HostActivity::class.java)
+            .setAction(Intent.ACTION_SEND)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(Intent.EXTRA_TEXT, flow.request.text)
         val noAnimation = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()

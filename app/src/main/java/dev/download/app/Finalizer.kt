@@ -29,9 +29,8 @@ object Finalizer {
             val job = jobs.getJSONObject(i)
             val id = job.getLong("id")
             val result = try {
-                val destination = Store.shareOutputForJob(ctx, job) ?: ShareOutput(
-                    Store.folder(ctx) ?: throw CoreError("Choose an output folder, then retry"), null,
-                )
+                // Without a chosen folder, files go to the default base folder, Downloads/Stash.
+                val destination = Store.shareOutputForJob(ctx, job) ?: Store.shareOutput(ctx)
                 JSONObject().put("files", JSONArray(finalize(ctx, job.getJSONObject("output"), destination)))
             } catch (e: Exception) {
                 Log.w("Finalizer", "job $id failed", e)
