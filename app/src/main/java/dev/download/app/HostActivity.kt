@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -38,7 +39,7 @@ class HostActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var bridge: StashBridge
     private var backCallback: OnBackInvokedCallback? = null
-    private var pageReady = false
+    @Volatile private var pageReady = false
 
     /** Where the web app should open: `{screen, job?, text?}`, consumed by the bridge's `launch`. */
     @Volatile private var launch: JSONObject? = null
@@ -49,7 +50,9 @@ class HostActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        // The system splash (dotted arrow) stays until the first screen has loaded, at most 1.5 s.
+        val splashUntil = SystemClock.uptimeMillis() + 1500
+        installSplashScreen().setKeepOnScreenCondition { !pageReady && SystemClock.uptimeMillis() < splashUntil }
         super.onCreate(savedInstanceState)
         window.isNavigationBarContrastEnforced = false
         window.isStatusBarContrastEnforced = false

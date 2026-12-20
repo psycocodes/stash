@@ -78,18 +78,30 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
 
     private fun prefs(): JSONObject = Core.ok(Core.jobs()).getJSONObject("prefs")
 
-    private fun mapJobs(c: JSONObject): JSONObject {
+    /** Saved results as paths below the base folder. A MediaStore result costs a query, so answers are kept. */
+    private val rels = object : LinkedHashMap<String, String>(64, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 512
+    }
+
+    private fun rel(result: String): String? {
         val app = ctx()
+        val key = (Store.folder(app)?.toString() ?: "") + "\n" + result
+        synchronized(rels) { rels[key]?.let { return it.ifEmpty { null } } }
+        val r = Vault.relOf(app, result)
+        synchronized(rels) { rels[key] = r ?: "" }
+        return r
+    }
+
+    private fun mapJobs(c: JSONObject): JSONObject {
         val changed = c.optJSONArray("jobs")?.objects().orEmpty()
         val all = if (changed.any { it.optString("kind") == "playlist" }) Core.ok(Core.jobs()).getJSONArray("jobs").objects() else null
-        return BridgeJson.changes(c, all) { Vault.relOf(app, it) }
+        return BridgeJson.changes(c, all, ::rel)
     }
 
     private fun job(id: Long): JSONObject? {
         val all = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
         val j = all.firstOrNull { it.optLong("id") == id } ?: return null
-        val app = ctx()
-        return BridgeJson.job(j, all) { Vault.relOf(app, it) }
+        return BridgeJson.job(j, all, ::rel)
     }
 
     private fun invoke(method: String, a: BridgeJson.Args): Any? {
