@@ -1200,6 +1200,8 @@ dependencies = [
  "download-engine",
  "gpui",
  "gpui_platform",
+ "image",
+ "jiff",
  "serde",
  "serde_json",
 ]
