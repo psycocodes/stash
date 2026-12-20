@@ -151,10 +151,14 @@ class HostActivity : Activity() {
 
     private inner class Client(private val loader: WebViewAssetLoader) : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (request.url.host == DOMAIN) return loader.shouldInterceptRequest(request.url)
-            // No remote content: everything the screens show comes from the bundle or the bridge.
-            return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            // Only the bundle: a missing file is a 404 here, never a network request. No remote content:
+            // everything the screens show comes from the bundle or the bridge.
+            if (request.url.host == DOMAIN) return loader.shouldInterceptRequest(request.url) ?: refuse(404, "Not Found")
+            return refuse(403, "Forbidden")
         }
+
+        private fun refuse(code: Int, reason: String) =
+            WebResourceResponse("text/plain", "utf-8", code, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
