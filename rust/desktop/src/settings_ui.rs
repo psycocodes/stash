@@ -1,0 +1,314 @@
+//! Settings (artifact `settings`, "decided"): grouped cards with a small label above each, rows with
+//! an icon tile, a title and one line under it. Downloads at once is a stepper (default 3) and
+//! really sets how many worker threads download. The base folder defaults to Downloads/Stash and
+//! changes through the system folder picker; quality and audio go to the engine's preferences.
+//! Rows the desktop has nothing real behind (Wi-Fi only, battery, tab bar style) are left out.
+
+use crate::bridge::MAX_WORKERS;
+use crate::theme::*;
+use crate::ui::{StashApp, Tab, icon};
+use download_engine::{Mode, extract};
+use gpui::{ClickEvent, Context, Div, FontWeight, Stateful, Task, div, prelude::*, px};
+use std::path::Path;
+use std::time::Instant;
+
+#[derive(Default)]
+pub struct SettingsUi {
+    /// The row whose chooser is open under it.
+    pub open: Option<&'static str>,
+    /// Bytes in the base folder, measured in the background.
+    pub space: Option<(std::path::PathBuf, u64)>,
+    space_task: Option<Task<()>>,
+    pub toggled: std::collections::HashMap<&'static str, Instant>,
+}
+
+fn dir_size(p: &Path, depth: usize) -> u64 {
+    let Ok(rd) = std::fs::read_dir(p) else { return 0 };
+    rd.flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_file() => m.len(),
+            Ok(m) if m.is_dir() && depth < 8 => dir_size(&e.path(), depth + 1),
+            _ => 0,
+        })
+        .sum()
+}
+
+pub fn quality_label(h: Option<u32>) -> String {
+    match h {
+        None => "Best available".into(),
+        Some(h) => format!("Best, up to {h}p"),
+    }
+}
+
+impl StashApp {
+    fn toggle_view(&self, key: &'static str, on: bool) -> Div {
+        let k = self.settings_ui.toggled.get(key).map(|t| (t.elapsed().as_secs_f32() / 0.25).min(1.)).unwrap_or(1.);
+        let k = if self.reduce_motion() { 1. } else { ease_in(k) };
+        let x = if on { 3. + 16. * k } else { 19. - 16. * k };
+        div()
+            .w(px(42.))
+            .h(px(26.))
+            .flex_none()
+            .rounded(px(13.))
+            .relative()
+            .bg(rgb(if on { TEXT } else { 0x2a2a2a }))
+            .child(div().absolute().top(px(3.)).left(px(x)).size(px(20.)).rounded(px(10.)).bg(rgb(if on { 0x111111 } else { 0x8a8a8a })))
+    }
+
+    pub fn page_settings(&mut self, w: f32, _h: f32, cx: &mut Context<Self>) -> Div {
+        let Ok(core) = self.core.clone() else { return div() };
+        let prefs = self.jobs.prefs.clone();
+        let s = core.settings.lock().unwrap().clone();
+        if self.settings_ui.space.as_ref().is_none_or(|(p, _)| *p != s.out_dir) && self.settings_ui.space_task.is_none() {
+            let dir = s.out_dir.clone();
+            self.settings_ui.space_task = Some(cx.spawn(async move |this, cx| {
+                let d2 = dir.clone();
+                let n = cx.background_spawn(async move { dir_size(&d2, 0) }).await;
+                let _ = this.update(cx, |app, cx| {
+                    app.settings_ui.space = Some((dir, n));
+                    app.settings_ui.space_task = None;
+                    cx.notify();
+                });
+            }));
+        }
+        let col_w = (w - 72. - 64.).min(560.);
+        let workers = s.workers;
+        let stepper = div()
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(99.))
+            .bg(rgb(S3))
+            .flex_none()
+            .child(step_btn("w-less", "−").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings(|s| s.workers = workers.saturating_sub(1).max(1), cx))))
+            .child(div().min_w(px(22.)).text_center().font_family(MONO).font_weight(FontWeight::SEMIBOLD).text_size(px(14.)).child(workers.to_string()))
+            .child(step_btn("w-more", "+").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings(|s| s.workers = (workers + 1).min(MAX_WORKERS), cx))));
+        let warn = (workers > 5).then(|| "More than 5 at once can make your computer warm and slow, and some sites slow you down.");
+        let open = self.settings_ui.open;
+        let chooser = |key: &'static str, items: Vec<(&'static str, bool, Box<dyn Fn(&mut download_engine::Options)>)>, cx: &mut Context<Self>| -> Option<Div> {
+            (open == Some(key)).then(|| {
+                let mut seg = div().flex().p(px(3.)).rounded(px(14.)).bg(rgb(0x1f1f1f));
+                for (i, (label, on, f)) in items.into_iter().enumerate() {
+                    let f = std::rc::Rc::new(f);
+                    seg = seg.child(
+                        div()
+                            .id((key, i))
+                            .flex_1()
+                            .py(px(7.))
+                            .rounded(px(11.))
+                            .text_center()
+                            .font_family(MONO)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(13.))
+                            .bg(rgb(if on { TEXT } else { 0x1f1f1f }))
+                            .text_color(rgb(if on { INK } else { T2 }))
+                            .cursor_pointer()
+                            .child(label)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                let f = f.clone();
+                                this.set_prefs(move |o| f(o), cx);
+                            })),
+                    );
+                }
+                div().px(px(12.)).pb(px(10.)).child(seg)
+            })
+        };
+        let q = chooser(
+            "quality",
+            [("Best", None), ("1080p", Some(1080)), ("720p", Some(720)), ("480p", Some(480))]
+                .into_iter()
+                .map(|(l, h)| (l, prefs.max_height == h, Box::new(move |o: &mut download_engine::Options| o.max_height = h) as Box<dyn Fn(&mut download_engine::Options)>))
+                .collect(),
+            cx,
+        );
+        let mode = chooser(
+            "mode",
+            vec![
+                ("Video", prefs.mode == Mode::Video, Box::new(|o: &mut download_engine::Options| o.mode = Mode::Video) as Box<dyn Fn(&mut download_engine::Options)>),
+                ("Audio only", prefs.mode == Mode::Audio, Box::new(|o: &mut download_engine::Options| o.mode = Mode::Audio)),
+            ],
+            cx,
+        );
+        let expand = |key: &'static str| {
+            move |this: &mut StashApp, _: &ClickEvent, _: &mut gpui::Window, cx: &mut Context<StashApp>| {
+                this.settings_ui.open = if this.settings_ui.open == Some(key) { None } else { Some(key) };
+                cx.notify();
+            }
+        };
+        let chev = |open_: bool| div().text_size(px(18.)).text_color(rgb(T3)).child(if open_ { "⌄" } else { "›" });
+        let rules = core.engine.folders().folders.iter().filter(|f| f.rule.is_some()).count();
+        let out = s.out_dir.clone();
+        let is_default = out == crate::bridge::default_out_dir();
+        let space = self.settings_ui.space.as_ref().map(|(_, n)| crate::queue::bytes(*n)).unwrap_or_else(|| "Measuring…".into());
+        let ffmpeg = core.ffmpeg.is_some();
+        let data = core.data.clone();
+        let toggle = |this: &StashApp, key: &'static str, on: bool| this.toggle_view(key, on);
+        let mut downloads = vec![row("dl-once", "home", "At once", "How many download at the same time", Some(stepper)).into_any()];
+        if let Some(w_) = warn {
+            downloads.push(div().px(px(12.)).pb(px(10.)).text_size(px(11.5)).text_color(rgb(0xffb36e)).child(w_).into_any());
+        }
+        downloads.push(
+            row("dl-quality", "quality", "Video quality", &quality_label(prefs.max_height), Some(chev(open == Some("quality")))).cursor_pointer().on_click(cx.listener(expand("quality"))).into_any(),
+        );
+        if let Some(q) = q {
+            downloads.push(q.into_any());
+        }
+        downloads.push(
+            row("dl-mode", "music", "Saves as", if prefs.mode == Mode::Audio { "Audio only (M4A or the site's own audio)" } else { "Video with its sound" }, Some(chev(open == Some("mode"))))
+                .cursor_pointer()
+                .on_click(cx.listener(expand("mode")))
+                .into_any(),
+        );
+        if let Some(m) = mode {
+            downloads.push(m.into_any());
+        }
+        downloads.extend([
+            row("dl-subs", "subs", "Subtitles", "Keep subtitle tracks as files beside the video", Some(toggle(self, "subs", prefs.subtitles)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.settings_ui.toggled.insert("subs", Instant::now());
+                    this.set_prefs(|o| o.subtitles = !o.subtitles, cx)
+                }))
+                .into_any(),
+            row(
+                "dl-compat",
+                "quality",
+                "Plays everywhere",
+                if ffmpeg { "Turn files into H.264 + AAC (uses ffmpeg)" } else { "Needs ffmpeg on this computer" },
+                Some(toggle(self, "compat", prefs.compat)),
+            )
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.settings_ui.toggled.insert("compat", Instant::now());
+                this.set_prefs(|o| o.compat = !o.compat, cx)
+            }))
+            .into_any(),
+        ]);
+        let saving = vec![
+            row("sv-base", "folder", "Base folder", &format!("{}{}", out.display(), if is_default { " · default" } else { "" }), Some(chev(false)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.pick_folder(
+                        |app, p, cx| {
+                            app.set_settings(|s| s.out_dir = p, cx);
+                            app.vault.rel.clear();
+                            app.say("New downloads save there", false);
+                        },
+                        cx,
+                    )
+                }))
+                .into_any(),
+            row("sv-rules", "rule", "Folder rules", &format!("{rules} rule{} · where each site goes", if rules == 1 { "" } else { "s" }), Some(chev(false)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show(Tab::Vault, window, cx)))
+                .into_any(),
+            row("sv-rows", "clock", "Finished rows in the Queue", "Stay until you clear them · the files are never touched", None).into_any(),
+        ];
+        let notify = vec![
+            row("n-done", "ok", "When a download finishes", "A notification with its name", Some(toggle(self, "done", s.notify_done)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.settings_ui.toggled.insert("done", Instant::now());
+                    this.set_settings(|s| s.notify_done = !s.notify_done, cx)
+                }))
+                .into_any(),
+            row("n-fail", "err", "When something fails", "Says why in plain words", Some(toggle(self, "fail", s.notify_fail)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.settings_ui.toggled.insert("fail", Instant::now());
+                    this.set_settings(|s| s.notify_fail = !s.notify_fail, cx)
+                }))
+                .into_any(),
+        ];
+        let look = vec![
+            row("lf-motion", "motion", "Less motion", "Turns every animation off", Some(toggle(self, "motion", s.reduce_motion)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.settings_ui.toggled.insert("motion", Instant::now());
+                    this.set_settings(|s| s.reduce_motion = !s.reduce_motion, cx)
+                }))
+                .into_any(),
+        ];
+        let privacy = vec![row("pv-local", "lock", "Everything stays on this computer", "No account, nothing sent anywhere but the site", None).into_any()];
+        let storage = vec![
+            row("st-space", "disk", "Space used", &format!("{space} in {}", out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), Some(chev(false)))
+                .cursor_pointer()
+                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    let _ = std::fs::create_dir_all(&out);
+                    cx.open_with_system(&out)
+                }))
+                .into_any(),
+            row("st-data", "engine", "App data", &data.display().to_string(), Some(chev(false))).cursor_pointer().on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_with_system(&data))).into_any(),
+        ];
+        let about = vec![
+            row("ab-version", "info", "Version", &format!("stash {} · desktop", env!("CARGO_PKG_VERSION")), None).into_any(),
+            row("ab-engine", "engine", "Engine", &format!("{} · {} sites · runs on this computer", download_engine::VERSION, extract::SITES.len()), None).into_any(),
+            row("ab-licenses", "doc", "Licenses", "Geist and Geist Mono (SIL OFL 1.1), GPUI (Apache-2.0)", None).into_any(),
+        ];
+        let downloads_group = group("DOWNLOADS", downloads);
+        div().size_full().flex().justify_center().pl(px(72.)).child(
+            div()
+                .id("settings-scroll")
+                .w(px(col_w))
+                .h_full()
+                .overflow_y_scroll()
+                .pt(px(34.))
+                .pb(px(48.))
+                .child(div().mt(px(6.)).mb(px(8.)).text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                .child(downloads_group)
+                .child(group("SAVING", saving))
+                .child(group("NOTIFICATIONS", notify))
+                .child(group("LOOK & FEEL", look))
+                .child(group("PRIVACY", privacy))
+                .child(group("STORAGE", storage))
+                .child(group("ABOUT", about)),
+        )
+    }
+}
+
+fn step_btn(id: &'static str, label: &str) -> Stateful<Div> {
+    div().id(id).size(px(28.)).rounded(px(14.)).flex().items_center().justify_center().text_size(px(16.)).cursor_pointer().hover(|s| s.bg(rgb(0x2e2e2e))).child(label.to_string())
+}
+
+/// A settings row: icon tile, title, one line, the control on the right.
+fn row(id: &'static str, ic: &str, title: &str, sub: &str, right: Option<Div>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .px(px(12.))
+        .py(px(11.))
+        .min_h(px(52.))
+        .child(div().size(px(30.)).flex_none().rounded(px(10.)).bg(rgb(0x1f1f1f)).flex().items_center().justify_center().child(icon(ic, 16., T2)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(title.to_string()))
+                .child(div().text_size(px(11.5)).text_color(rgb(T3)).truncate().child(sub.to_string())),
+        )
+        .children(right)
+}
+
+/// A group: the mono label, then its rows in one rounded card with hairlines between them.
+fn group(label: &str, rows: Vec<gpui::AnyElement>) -> Div {
+    let mut card = div().rounded(px(20.)).bg(rgb(S2)).overflow_hidden();
+    for (i, r) in rows.into_iter().enumerate() {
+        card = card.child(div().when(i > 0, |d| d.border_t_1().border_color(rgba_a(0xffffff, 0.04))).child(r));
+    }
+    div()
+        .mt(px(16.))
+        .child(div().ml(px(6.)).mb(px(6.)).font_family(MONO).text_size(px(10.)).font_weight(FontWeight::MEDIUM).text_color(rgb(T3)).child(label.to_string()))
+        .child(card)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn quality_reads_like_the_artifact() {
+        assert_eq!(super::quality_label(Some(1080)), "Best, up to 1080p");
+        assert_eq!(super::quality_label(None), "Best available");
+    }
+}

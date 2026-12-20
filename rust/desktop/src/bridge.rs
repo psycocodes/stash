@@ -33,7 +33,7 @@ pub fn data_dir() -> PathBuf {
     return env_path("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local").join("share")).join("stash");
 }
 
-/// Default output folder, created on first use (no first-run folder step).
+/// Default output folder (Downloads/Stash), created on first use. Onboarding offers it first.
 // shortcut: ignores a localised XDG_DOWNLOAD_DIR / Windows known folder; read user-dirs.dirs or SHGetKnownFolderPath if users ask.
 pub fn default_out_dir() -> PathBuf {
     home().join("Downloads").join("Stash")
@@ -45,7 +45,7 @@ pub fn lock_data_dir(data: &Path) -> Result<std::fs::File, String> {
     let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(data.join("stash.lock")).map_err(|e| format!("cannot open the lock file: {e}"))?;
     match file.try_lock() {
         Ok(()) => Ok(file),
-        Err(std::fs::TryLockError::WouldBlock) => Err("Stash is already open. Use the window that is running.".into()),
+        Err(std::fs::TryLockError::WouldBlock) => Err("stash is already open. Use the window that is running.".into()),
         Err(std::fs::TryLockError::Error(e)) => Err(format!("cannot lock {}: {e}", data.display())),
     }
 }
@@ -57,15 +57,20 @@ pub fn lock_data_dir(data: &Path) -> Result<std::fs::File, String> {
 pub struct Settings {
     pub out_dir: PathBuf,
     pub workers: usize,
-    /// Skip the card's halftone wipe and number tick. GPUI does not read the system setting yet.
+    /// "Less motion": every animation off. GPUI does not read the system setting yet.
     pub reduce_motion: bool,
+    /// Onboarding has been finished (or skipped through); it shows once.
+    pub onboarded: bool,
+    /// Notify when a download finishes, and when one fails.
+    pub notify_done: bool,
+    pub notify_fail: bool,
 }
 
 pub const MAX_WORKERS: usize = 6;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false }
+        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false, onboarded: false, notify_done: true, notify_fail: true }
     }
 }
 
@@ -205,7 +210,7 @@ mod tests {
     fn settings_round_trip_and_bad_file_falls_back() {
         let d = temp("settings");
         assert_eq!(Settings::load(&d), (Settings::default(), None));
-        let s = Settings { out_dir: d.join("out"), workers: 5, reduce_motion: true };
+        let s = Settings { out_dir: d.join("out"), workers: 5, reduce_motion: true, onboarded: true, ..Settings::default() };
         s.save(&d).unwrap();
         assert_eq!(Settings::load(&d).0, s);
         std::fs::write(d.join("desktop.json"), br#"{"workers": 99}"#).unwrap();
