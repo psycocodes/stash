@@ -69,17 +69,12 @@ impl Jobs {
         done
     }
 
-    /// Items of a playlist, as (finished, total).
-    pub fn children(&self, parent: u64) -> (usize, usize) {
-        let kids = self.jobs.values().filter(|j| j.parent == Some(parent));
-        kids.fold((0, 0), |(d, t), j| (d + (j.state == State::Done) as usize, t + 1))
+    /// The Queue tab's red badge: downloads still in the queue (not finished, not playlists).
+    pub fn badge(&self) -> usize {
+        self.jobs.values().filter(|j| j.kind != Kind::Playlist && !matches!(j.state, State::Done | State::Canceled)).count()
     }
 
-    /// Jobs that need the user: shown as the Queue badge.
-    pub fn needs_you(&self) -> usize {
-        self.jobs.values().filter(|j| group(j) == Some(Group::NeedsYou)).count()
-    }
-
+    #[cfg(test)]
     /// The spotlight card. Open decision (see docs/DESKTOP-SCREENS.md): the newest running job,
     /// else the newest one being finalised.
     pub fn spotlight(&self) -> Option<&Job> {
@@ -106,7 +101,6 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 4] = [Group::Now, Group::NeedsYou, Group::UpNext, Group::Done];
     pub fn label(self) -> &'static str {
         match self {
             Group::Now => "Now",
@@ -195,18 +189,6 @@ pub enum Act {
 }
 
 impl Act {
-    pub fn label(self) -> &'static str {
-        match self {
-            Act::Pause => "Pause",
-            Act::Resume => "Resume",
-            Act::Retry => "Retry",
-            Act::Cancel => "Cancel",
-            Act::Remove => "Remove",
-            Act::Open => "Open",
-            Act::Reveal => "Show",
-        }
-    }
-
     /// The engine `control` word, for actions that go to the engine.
     pub fn control(self) -> Option<&'static str> {
         match self {
@@ -220,7 +202,9 @@ impl Act {
     }
 }
 
-/// Buttons a row offers; each is a move `Engine::control` accepts in that state.
+/// Buttons a row offers; each is a move `Engine::control` accepts in that state. The tests pin
+/// these words against the engine; the pages pick their buttons from the same states.
+#[cfg(test)]
 pub fn actions(j: &Job) -> &'static [Act] {
     match j.state {
         State::Running | State::Queued => &[Act::Pause, Act::Cancel],

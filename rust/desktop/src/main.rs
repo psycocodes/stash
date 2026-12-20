@@ -1,4 +1,4 @@
-//! Stash for the desktop: a GPUI window over the shared Rust engine, in the same process.
+//! stash for the desktop: a GPUI window over the shared Rust engine, in the same process.
 //!
 //!   stash          open the window (data in the platform's app-data folder, or $STASH_DATA)
 //!
@@ -9,10 +9,18 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod bridge;
-mod card;
+mod field;
+mod gfx;
+mod home;
+mod icons;
+mod jobpage;
+mod onboarding;
 mod queue;
+mod queue_ui;
+mod settings_ui;
+mod theme;
 mod ui;
-mod vault;
+mod vault_ui;
 
 use download_engine::{Caps, Engine, finalize};
 use gpui::{App, AppContext, AssetSource, Bounds, SharedString, TitlebarOptions, WindowBounds, WindowOptions, px, size};
@@ -21,6 +29,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const APP_ID: &str = "dev.download.stash";
+/// The app's name, lowercase everywhere (docs/DESIGN.md).
+pub const APP_NAME: &str = "stash";
 
 /// Geist and Geist Mono (SIL OFL 1.1, see assets/fonts/OFL.txt), bundled so every platform gets them.
 const FONTS: [&[u8]; 5] = [
@@ -31,22 +41,14 @@ const FONTS: [&[u8]; 5] = [
     include_bytes!("../assets/fonts/GeistMono-Medium.ttf"),
 ];
 
-const ICONS: [(&str, &[u8]); 5] = [
-    ("icons/stash.svg", include_bytes!("../assets/icons/stash.svg")),
-    ("icons/queue.svg", include_bytes!("../assets/icons/queue.svg")),
-    ("icons/vault.svg", include_bytes!("../assets/icons/vault.svg")),
-    ("icons/settings.svg", include_bytes!("../assets/icons/settings.svg")),
-    ("icons/paste.svg", include_bytes!("../assets/icons/paste.svg")),
-];
-
 struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
-        Ok(ICONS.iter().find(|(p, _)| *p == path).map(|(_, b)| Cow::Borrowed(*b)))
+        Ok(icons::load(path))
     }
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        Ok(ICONS.iter().filter(|(p, _)| p.starts_with(path)).map(|(p, _)| SharedString::from(*p)).collect())
+        Ok(icons::names().filter(|p| p.starts_with(path)).map(SharedString::from).collect())
     }
 }
 
@@ -76,7 +78,7 @@ fn main() {
         if let Err(e) = cx.text_system().add_fonts(FONTS.iter().map(|f| Cow::Borrowed(*f)).collect()) {
             eprintln!("stash: cannot load the bundled fonts: {e:#}");
         }
-        cx.set_app_identity(APP_ID, "Stash");
+        cx.set_app_identity(APP_ID, APP_NAME);
         ui::bind_keys(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -92,12 +94,12 @@ fn main() {
             })
             .detach();
         }
-        let bounds = Bounds::centered(None, size(px(1120.), px(760.)), cx);
+        let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions { title: Some("Stash".into()), ..Default::default() }),
+            titlebar: Some(TitlebarOptions { title: Some(APP_NAME.into()), ..Default::default() }),
             app_id: Some(APP_ID.into()),
-            window_min_size: Some(size(px(720.), px(520.))),
+            window_min_size: Some(size(px(760.), px(600.))),
             ..Default::default()
         };
         let core = core.clone();
