@@ -256,3 +256,251 @@ fn never_listens_on_every_interface() {
         assert!(String::from_utf8_lossy(&o.stderr).contains("every interface"));
     }
 }
+
+fn req(
+    s: &Server,
+    method: &str,
+    path: &str,
+    extra_headers: &str,
+    body: &str,
+) -> (u16, serde_json::Value) {
+    let t = s.token.as_deref().unwrap();
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {t}\r\n{extra_headers}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        s.addr,
+        body.len()
+    );
+    raw(&s.addr, head.as_bytes())
+}
+
+#[test]
+fn web_app_extension_and_api() {
+    let dir = scratch("webapi");
+    let web = dir.0.join("web");
+    std::fs::create_dir_all(&web).unwrap();
+    std::fs::write(
+        web.join("index.html"),
+        "<!doctype html><title>stash</title>",
+    )
+    .unwrap();
+    std::fs::write(web.join("app.js"), "1").unwrap();
+    std::fs::create_dir_all(dir.0.join("out/YouTube")).unwrap();
+    std::fs::write(dir.0.join("out/YouTube/clip.mp4"), b"0123456789").unwrap();
+    let web_arg = web.to_string_lossy().into_owned();
+    let s = start(&dir, &["--web", &web_arg]);
+    let host = s.addr.clone();
+
+    // Static files need no token and are served to any caller; unknown app routes get index.html.
+    let get = |path: &str, headers: &str| {
+        let mut c = TcpStream::connect(&s.addr).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        write!(c, "GET {path} HTTP/1.1\r\nHost: {host}\r\n{headers}\r\n").unwrap();
+        let mut r = Vec::new();
+        let _ = c.read_to_end(&mut r);
+        String::from_utf8_lossy(&r).into_owned()
+    };
+    let page = get("/", "Sec-Fetch-Site: none\r\nSec-Fetch-Mode: navigate\r\n");
+    assert!(
+        page.starts_with("HTTP/1.1 200")
+            && page.contains("<title>stash</title>")
+            && page.contains("Content-Security-Policy"),
+        "{page}"
+    );
+    assert!(get("/vault", "").contains("<title>stash</title>"));
+    assert!(get("/app.js", "").contains("text/javascript"));
+    assert!(get("/../serve-token", "").starts_with("HTTP/1.1 404"));
+
+    // The same origin, an extension and native callers get in with the token; other pages do not.
+    let same = format!("Origin: http://{host}\r\n");
+    assert_eq!(req(&s, "GET", "/v1/info", &same, "").0, 200);
+    assert_eq!(
+        req(
+            &s,
+            "GET",
+            "/v1/info",
+            "Origin: chrome-extension://abcdefghijklmnop\r\n",
+            ""
+        )
+        .0,
+        200
+    );
+    assert_eq!(
+        req(
+            &s,
+            "GET",
+            "/v1/info",
+            "Origin: moz-extension://1234-5678\r\n",
+            ""
+        )
+        .0,
+        200
+    );
+    assert_eq!(
+        req(&s, "GET", "/v1/info", "Sec-Fetch-Site: same-origin\r\n", "").0,
+        200
+    );
+    assert_eq!(
+        req(
+            &s,
+            "GET",
+            "/v1/info",
+            "Origin: https://evil.example\r\n",
+            ""
+        )
+        .0,
+        403
+    );
+    assert_eq!(
+        req(&s, "GET", "/v1/info", "Sec-Fetch-Site: cross-site\r\n", "").0,
+        403
+    );
+    // A rebound name pointing here is not the same origin.
+    let rebound = format!(
+        "GET /v1/info HTTP/1.1\r\nHost: evil.example:{}\r\nOrigin: http://evil.example:{}\r\nAuthorization: Bearer {}\r\n\r\n",
+        s.addr.rsplit(':').next().unwrap(),
+        s.addr.rsplit(':').next().unwrap(),
+        s.token.as_deref().unwrap()
+    );
+    assert_eq!(raw(&s.addr, rebound.as_bytes()).0, 403);
+    assert_eq!(
+        raw(
+            &s.addr,
+            format!("GET /v1/info HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\n\r\n")
+                .as_bytes()
+        )
+        .0,
+        401
+    );
+
+    // Folders and routing.
+    let (code, v) = req(
+        &s,
+        "POST",
+        "/v1/folders",
+        "",
+        r#"{"name":"YouTube","colour":"poster-2"}"#,
+    );
+    assert_eq!(code, 201, "{v}");
+    let yt = v["id"].as_u64().unwrap();
+    assert_eq!(v["tree"]["folders"][0]["rule"]["host"], "youtube.com");
+    assert_eq!(
+        req(
+            &s,
+            "POST",
+            "/v1/folders",
+            "",
+            r#"{"name":"YT","rule":{"kind":"set","site":"youtu.be"}}"#
+        )
+        .0,
+        400
+    );
+    let (code, v) = req(
+        &s,
+        "POST",
+        &format!("/v1/folders/{yt}"),
+        "",
+        r#"{"rule":{"kind":"set","type":"audio"}}"#,
+    );
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(
+        req(
+            &s,
+            "POST",
+            "/v1/folders",
+            "",
+            r#"{"name":"x","colour":"red;drop"}"#
+        )
+        .0,
+        400
+    );
+
+    // Vault listing: folder rules shown, paths stay inside --out.
+    let (code, v) = req(&s, "GET", "/v1/vault", "", "");
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["folders"][0]["name"], "YouTube");
+    assert_eq!(v["folders"][0]["rule"]["type"], "audio");
+    let (_, v) = req(&s, "GET", "/v1/vault?path=YouTube", "", "");
+    assert_eq!(v["files"][0]["type"], "video");
+    assert_eq!(v["files"][0]["path"], "YouTube/clip.mp4");
+    assert_eq!(req(&s, "GET", "/v1/vault?path=..%2F..", "", "").0, 400);
+    assert_eq!(
+        req(
+            &s,
+            "GET",
+            "/v1/vault/file?path=..%2Fdata%2Fserve-token",
+            "",
+            ""
+        )
+        .0,
+        404
+    );
+    let file = {
+        let mut c = TcpStream::connect(&s.addr).unwrap();
+        write!(c, "GET /v1/vault/file?path=YouTube%2Fclip.mp4 HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {}\r\n\r\n", s.token.as_deref().unwrap()).unwrap();
+        let mut r = Vec::new();
+        let _ = c.read_to_end(&mut r);
+        String::from_utf8_lossy(&r).into_owned()
+    };
+    assert!(
+        file.contains("attachment; filename=\"clip.mp4\"") && file.ends_with("0123456789"),
+        "{file}"
+    );
+
+    // Queue controls and the change feed (the link is never fetched: the job is paused first).
+    let (code, v) = req(
+        &s,
+        "POST",
+        "/v1/downloads",
+        "",
+        r#"{"url":"http://127.0.0.1:9/never","mode":"audio"}"#,
+    );
+    assert_eq!(code, 201, "{v}");
+    let id = v["job"]["id"].as_u64().unwrap();
+    let (_, c0) = req(&s, "GET", "/v1/changes?since=0", "", "");
+    assert!(c0["full"].as_bool().unwrap());
+    let rev = c0["rev"].as_u64().unwrap();
+    let (code, v) = req(&s, "POST", &format!("/v1/downloads/{id}/cancel"), "", "");
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["job"]["state"], "canceled");
+    let t0 = Instant::now();
+    let (_, c1) = req(
+        &s,
+        "GET",
+        &format!("/v1/changes?since={rev}&wait=3000"),
+        "",
+        "",
+    );
+    assert!(
+        c1["rev"].as_u64().unwrap() > rev && t0.elapsed() < Duration::from_secs(3),
+        "{c1}"
+    );
+    assert_eq!(
+        req(&s, "POST", &format!("/v1/downloads/{id}/jump"), "", "").0,
+        404
+    );
+    assert_eq!(
+        req(&s, "POST", &format!("/v1/downloads/{id}/remove"), "", "").1["removed"],
+        id
+    );
+    assert_eq!(req(&s, "POST", "/v1/downloads/999/now", "", "").0, 404);
+    let (code, v) = req(
+        &s,
+        "POST",
+        "/v1/prefs",
+        "",
+        r#"{"mode":"audio","max_height":720}"#,
+    );
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(req(&s, "GET", "/v1/prefs", "", "").1["mode"], "audio");
+    assert_eq!(
+        req(&s, "DELETE", &format!("/v1/folders/{yt}"), "", "").0,
+        200
+    );
+    assert_eq!(
+        req(&s, "GET", "/v1/folders", "", "").1["folders"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+}

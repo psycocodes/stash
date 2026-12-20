@@ -20,7 +20,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-pub const VERBS: [&str; 5] = ["pause", "resume", "retry", "cancel", "remove"];
+pub const VERBS: [&str; 6] = ["pause", "resume", "retry", "cancel", "remove", "now"];
 /// Job numbers in one request.
 pub const MAX_IDS: usize = 1000;
 const MAX_FILE: u64 = 64 * 1024;

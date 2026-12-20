@@ -68,7 +68,7 @@ download | save media from links, from the command line (Stash)
   --no-ffmpeg | do not use ffmpeg; pick formats that come as one ready file
   -h, --help | this page; download <command> --help for one command
 
-> More: download help <command>, for example download help serve. Topics: get, paste, run, queue, history, pause, resume, retry, cancel, remove, prefs, serve, sites, probe, words, json, exit.";
+> More: download help <command>, for example download help serve. Topics: get, paste, run, queue, history, pause, resume, retry, cancel, remove, now, prefs, serve, sites, probe, words, json, exit.";
 
 const GET: &str = "\
 download <link…> [words] | save media from links (also: download get …)
@@ -148,7 +148,7 @@ download history [--limit N] | saved, failed and canceled downloads
   download history clear | forget finished entries; saved files are not touched";
 
 const CONTROL: &str = "\
-download pause|resume|retry|cancel|remove <#…|all> | change downloads in the queue
+download pause|resume|retry|cancel|remove|now <#…|all> | change downloads in the queue
 
 # Actions
   pause | stop for now; what is downloaded so far is kept
@@ -156,6 +156,7 @@ download pause|resume|retry|cancel|remove <#…|all> | change downloads in the q
   retry | try a failed or canceled download again
   cancel | stop and drop the partial download (saved files are not touched)
   remove | take it off the list; pause or cancel a running one first
+  now | do it now: it starts first and other running downloads wait (a live recording keeps going)
 
 # Examples
   download pause 3 | one download (#3 works too)
@@ -276,7 +277,7 @@ pub fn page(topic: Option<&str>) -> Option<&'static str> {
         Some("run") => RUN,
         Some("queue") => QUEUE,
         Some("history") => HISTORY,
-        Some("pause" | "resume" | "retry" | "cancel" | "remove" | "control" | "controls") => CONTROL,
+        Some("pause" | "resume" | "retry" | "cancel" | "remove" | "now" | "control" | "controls") => CONTROL,
         Some("prefs" | "preferences") => PREFS,
         Some("words" | "options") => WORDS,
         Some("serve" | "phone" | "iphone" | "shortcut") => SERVE,

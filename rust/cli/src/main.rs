@@ -68,9 +68,8 @@ fn catch_interrupt() {
     }
 }
 
-pub(crate) const SUBCOMMANDS: [&str; 15] =
-    ["get", "paste", "run", "queue", "history", "pause", "resume", "retry", "cancel", "remove", "prefs", "serve", "sites", "probe", "help"];
-
+pub(crate) const SUBCOMMANDS: [&str; 16] =
+    ["get", "paste", "run", "queue", "history", "pause", "resume", "retry", "cancel", "remove", "now", "prefs", "serve", "sites", "probe", "help"];
 
 pub struct Ctx {
     pub out: PathBuf,
@@ -100,6 +99,7 @@ fn main() {
     let jobs: usize = take("--jobs").map_or(3, |n| n.parse().unwrap_or_else(|_| die(2, "--jobs needs a number")));
     let limit: usize = take("--limit").map_or(20, |n| n.parse().unwrap_or_else(|_| die(2, "--limit needs a number")));
     let listen = take("--listen");
+    let web = take("--web").map(PathBuf::from);
     let batch = take("--batch-file").or_else(|| take("-a")).map(|f| {
         let r = if f == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(&f) };
         r.unwrap_or_else(|e| die(2, format!("cannot read {f}: {e}")))
@@ -148,9 +148,9 @@ fn main() {
             [c] if c == "clear" => clear_history(&ctx),
             _ => die(2, "history takes `clear` or nothing"),
         },
-        Some(action @ ("pause" | "resume" | "retry" | "cancel" | "remove")) => control(&ctx, action, &args),
+        Some(action @ ("pause" | "resume" | "retry" | "cancel" | "remove" | "now")) => control(&ctx, action, &args),
         Some("prefs") => prefs(&ctx, &args),
-        Some("serve") => serve::run(&ctx, listen.as_deref(), pair, plain_http),
+        Some("serve") => serve::run(&ctx, listen.as_deref(), pair, plain_http, web.as_deref()),
         Some("paste") => {
             let text = clipboard().unwrap_or_else(|e| die(2, e));
             let links = download_engine::links::extract_links(&text);
@@ -592,7 +592,7 @@ fn control(ctx: &Ctx, action: &str, args: &[String]) {
         && !ctx.ui.json
     {
         let who = if owner == "serve" { "`download serve`" } else { "the download already running" };
-        let then = if matches!(action, "resume" | "retry") { " and runs it there" } else { "" };
+        let then = if matches!(action, "resume" | "retry" | "now") { " and runs it there" } else { "" };
         ctx.ui.note(Level::Info, &format!("done by {who}{then}"));
     }
     if failed {
@@ -600,7 +600,7 @@ fn control(ctx: &Ctx, action: &str, args: &[String]) {
     }
     // A resumed or retried job runs now, as `download run` would.
     if let Some((_guard, engine)) = engine
-        && matches!(action, "resume" | "retry")
+        && matches!(action, "resume" | "retry" | "now")
         && changed > 0
     {
         run(ctx, &engine);

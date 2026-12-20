@@ -10,6 +10,16 @@
 //!                             "compat": bool, "playlist": bool}   -> 201 {"job": {...}}
 //!   GET  /v1/downloads        -> 200 {"jobs": [...]} newest 20
 //!   GET  /v1/downloads/<id>   -> 200 {"job": {...}}
+//!   POST /v1/downloads/<id>/<pause|resume|retry|cancel|remove|now|stop>  -> 200 {"job": {...}} or {"removed": id}
+//!   GET  /v1/changes?since=<rev>&wait=<ms>  -> 200 {"rev", "full", "jobs", "removed"}: waits up to 25 s for a change
+//!   GET  /v1/vault?path=<folder>   -> 200 the folders and files there (paths below --out only)
+//!   GET  /v1/vault/file?path=<file> -> the file's bytes
+//!   GET  /v1/folders  POST /v1/folders  POST|DELETE /v1/folders/<id>   the Vault folder rules
+//!   GET  /v1/prefs  POST /v1/prefs   GET /v1/info
+//!
+//! With `--web DIR` it also serves the stash web app from DIR at `/`. Browsers are let in only from that
+//! same origin (on a loopback or literal-IP host, so a rebound domain name is not) and from browser
+//! extensions; any other web page is refused. Every /v1 request still needs the token.
 //!
 //! Errors are `{"error": "..."}` with 400, 401, 403, 404, 405, 408, 411, 413, 415, 429 or 431.
 
@@ -32,6 +42,10 @@ const MAX_URL: usize = 2048;
 const DEADLINE: Duration = Duration::from_secs(5);
 /// Jobs waiting or running before new links are refused.
 const MAX_ACTIVE: usize = 200;
+/// Connections handled at once; more are answered 429 straight away.
+const MAX_CONNECTIONS: usize = 32;
+/// The longest a /v1/changes request waits for something to change.
+const MAX_WAIT: Duration = Duration::from_secs(25);
 
 pub fn parse_listen(s: Option<&str>) -> Result<SocketAddr, String> {
     let addr = match s {
@@ -185,6 +199,67 @@ struct Head {
     length: Option<usize>,
     chunked: bool,
     origin: bool,
+    origin_value: Option<String>,
+    fetch_site: Option<String>,
+    host: Option<String>,
+}
+
+/// Who is calling, from the browser headers.
+#[derive(Debug, PartialEq)]
+enum Caller {
+    /// No browser headers: the Shortcut, curl, the desktop app.
+    Native,
+    /// The web app served by this process (`--web`), from its own loopback or IP-literal origin.
+    SameOrigin,
+    /// A browser extension (chrome-extension://, moz-extension://).
+    Extension,
+    /// Any other web page: refused.
+    Page,
+}
+
+/// The host part of a Host header, without the port; IPv6 keeps its brackets off.
+fn host_name(host: &str) -> &str {
+    if let Some(rest) = host.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or("");
+    }
+    host.rsplit_once(':')
+        .filter(|(_, p)| p.bytes().all(|b| b.is_ascii_digit()))
+        .map_or(host, |(h, _)| h)
+}
+
+/// A host a remote web page cannot point at this machine by DNS: an IP literal or `localhost`.
+fn literal_host(host: &str) -> bool {
+    let h = host_name(host);
+    h.eq_ignore_ascii_case("localhost") || h.parse::<IpAddr>().is_ok()
+}
+
+fn caller(head: &Head, web: bool) -> Caller {
+    if !head.origin {
+        return Caller::Native;
+    }
+    if let Some(o) = &head.origin_value {
+        let o = o.to_ascii_lowercase();
+        if [
+            "chrome-extension://",
+            "moz-extension://",
+            "safari-web-extension://",
+        ]
+        .iter()
+        .any(|p| o.starts_with(p) && o.len() > p.len())
+        {
+            return Caller::Extension;
+        }
+    }
+    if web && let Some(host) = head.host.as_deref().filter(|h| literal_host(h)) {
+        let same = match &head.origin_value {
+            Some(o) => o.eq_ignore_ascii_case(&format!("http://{host}")),
+            None => head.fetch_site.as_deref() == Some("same-origin"),
+        };
+        if same {
+            return Caller::SameOrigin;
+        }
+    }
+    Caller::Page
 }
 
 fn wait(e: &std::io::Error) -> bool {
@@ -207,6 +282,9 @@ fn read_head(s: &mut TcpStream, buf: &mut Vec<u8>, deadline: Instant) -> Result<
                     length: None,
                     chunked: false,
                     origin: false,
+                    origin_value: None,
+                    fetch_site: None,
+                    host: None,
                 };
                 for h in req.headers.iter() {
                     let value = std::str::from_utf8(h.value).map_err(|_| (400, "header is not UTF-8".to_string()))?.trim();
@@ -222,7 +300,16 @@ fn read_head(s: &mut TcpStream, buf: &mut Vec<u8>, deadline: Instant) -> Result<
                         }
                         "transfer-encoding" => head.chunked = true,
                         // Browsers send Origin, and Sec-Fetch-* even where they leave Origin out.
-                        "origin" | "sec-fetch-site" | "sec-fetch-mode" => head.origin = true,
+                        "origin" => {
+                            head.origin = true;
+                            head.origin_value = Some(value.to_string()).filter(|v| v != "null");
+                        }
+                        "sec-fetch-site" => {
+                            head.origin = true;
+                            head.fetch_site = Some(value.to_ascii_lowercase());
+                        }
+                        "sec-fetch-mode" => head.origin = true,
+                        "host" => head.host = Some(value.to_string()),
                         _ => {}
                     }
                 }
@@ -270,35 +357,240 @@ fn authorized(head: &Head, digest: &[u8]) -> bool {
     aws_lc_rs::constant_time::verify_slices_are_equal(&sha256(token.trim().as_bytes()), digest).is_ok()
 }
 
-/// Handle one request; returns the status, the JSON body and a short note for the log.
-fn respond(s: &mut TcpStream, engine: &Engine, digest: &[u8]) -> (u16, Value, String) {
+/// What one request is answered with.
+enum Out {
+    Json(u16, Value),
+    /// A file from the Vault, sent as an attachment.
+    File(std::path::PathBuf),
+    /// A file of the web app.
+    Static(Vec<u8>, &'static str),
+}
+
+/// What `respond` needs besides the request.
+struct Srv<'a> {
+    engine: &'a Engine,
+    digest: &'a [u8],
+    /// The output (base) folder.
+    out: &'a Path,
+    /// The web app's folder (`--web`).
+    web: Option<&'a Path>,
+}
+
+fn query(path: &str, key: &str) -> Option<String> {
+    let q = path.split_once('?')?.1;
+    q.split('&').find_map(|kv| {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        (k == key).then(|| percent_decode(v))
+    })
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => match (
+                char::from(b[i + 1]).to_digit(16),
+                char::from(b[i + 2]).to_digit(16),
+            ) {
+                (Some(h), Some(l)) => {
+                    out.push((h * 16 + l) as u8);
+                    i += 2;
+                }
+                _ => out.push(b'%'),
+            },
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A job as the API shows it: `view` plus its folder, "Do it now" and its saved files below --out.
+fn api_view(j: &download_engine::Job, all: &[download_engine::Job], out: &Path) -> Value {
+    let mut v = view(j, all, false);
+    v["folder"] = json!(j.folder);
+    v["priority"] = json!(j.priority);
+    let rel: Vec<String> = j
+        .results
+        .iter()
+        .filter_map(|r| {
+            Path::new(r)
+                .strip_prefix(out)
+                .ok()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+        })
+        .collect();
+    v["paths"] = json!(rel);
+    v
+}
+
+fn static_type(name: &str) -> &'static str {
+    match name
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        "json" | "webmanifest" => "application/json",
+        "ico" => "image/x-icon",
+        "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+/// A file of the web app, by URL path; `/` and unknown app routes are `index.html`.
+fn web_file(dir: &Path, path: &str) -> Option<(Vec<u8>, &'static str)> {
+    let rel = download_engine::vault::clean_rel(&percent_decode(path.trim_start_matches('/')))?;
+    let file = if rel.is_empty() {
+        dir.join("index.html")
+    } else {
+        dir.join(&rel)
+    };
+    match std::fs::read(&file) {
+        Ok(b) => Some((b, static_type(&file.to_string_lossy()))),
+        Err(_) if !rel.contains('.') => std::fs::read(dir.join("index.html"))
+            .ok()
+            .map(|b| (b, static_type("index.html"))),
+        Err(_) => None,
+    }
+}
+
+/// A JSON body of at most MAX_BODY bytes.
+fn json_body(
+    s: &mut TcpStream,
+    head: &Head,
+    buf: &mut Vec<u8>,
+    start: usize,
+    deadline: Instant,
+) -> Result<Value, (u16, String)> {
+    if head
+        .content_type
+        .as_deref()
+        .is_some_and(|t| t.split(';').next().unwrap_or("").trim() != "application/json")
+    {
+        return Err((
+            415,
+            "send the body as JSON (Content-Type: application/json)".into(),
+        ));
+    }
+    let Some(len) = head.length else {
+        return Err((411, "Content-Length is required".into()));
+    };
+    if len > MAX_BODY {
+        return Err((413, format!("the body is larger than {MAX_BODY} bytes")));
+    }
+    let body = read_body(s, buf, start, len, deadline)?;
+    if body.is_empty() {
+        return Ok(json!({}));
+    }
+    serde_json::from_slice(&body).map_err(|e| (400, format!("bad request body: {e}")))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FolderEdit {
+    name: Option<String>,
+    /// Parent folder id; `null` or absent is the base folder (for a new folder).
+    parent: Option<u64>,
+    rule: Option<download_engine::rules::RuleChoice>,
+    colour: Option<String>,
+    /// Move under another folder (edit only); 0 is the base folder.
+    #[serde(rename = "move")]
+    move_to: Option<u64>,
+    /// "Take it from [folder]": install the rule here and clear it there.
+    #[serde(default)]
+    take: bool,
+}
+
+fn colour(c: Option<String>) -> Result<Option<String>, (u16, String)> {
+    match c {
+        Some(c) if c.is_empty() => Ok(None),
+        Some(c)
+            if c.len() <= 32
+                && c.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'#') =>
+        {
+            Ok(Some(c))
+        }
+        Some(_) => Err((400, "colour must be a palette name such as poster-3".into())),
+        None => Ok(None),
+    }
+}
+
+/// Handle one request; returns the answer and a short note for the log.
+fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
     let deadline = Instant::now() + DEADLINE;
     let mut buf = Vec::with_capacity(1024);
-    let fail = |(code, msg): (u16, String)| (code, json!({ "error": msg }), msg);
+    let fail = |(code, msg): (u16, String)| (Out::Json(code, json!({ "error": msg })), msg);
     let (head, start) = match read_head(s, &mut buf, deadline) {
         Ok(h) => h,
         Err(e) => return fail(e),
     };
-    let route = format!("{} {}", head.method, crate::ui::fit(head.path.split('?').next().unwrap_or(""), 48));
-    let fail = |(code, msg): (u16, String)| (code, json!({ "error": msg }), format!("{route}  {msg}"));
-    // Browsers send Origin; the Shortcut does not need to. A web page never gets to use the token.
-    if head.origin {
+    let path = head.path.split('?').next().unwrap_or("").to_string();
+    let route = format!("{} {}", head.method, crate::ui::fit(&path, 48));
+    let fail = |(code, msg): (u16, String)| {
+        (
+            Out::Json(code, json!({ "error": msg })),
+            format!("{route}  {msg}"),
+        )
+    };
+    // The web app's own files are not secret: no token, any caller.
+    if let Some(dir) = srv.web
+        && head.method == "GET"
+        && !path.starts_with("/v1/")
+        && path != "/v1"
+    {
+        return match web_file(dir, &path) {
+            Some((b, t)) => (Out::Static(b, t), route),
+            None => fail((404, "not found".into())),
+        };
+    }
+    // Browsers send Origin; the Shortcut does not need to. Only the web app served here and browser
+    // extensions may call the API from a browser, and they too need the token.
+    if caller(&head, srv.web.is_some()) == Caller::Page {
         return fail((403, "requests from web pages are not accepted".into()));
     }
-    if !authorized(&head, digest) {
-        return fail((401, "missing or wrong token (Authorization: Bearer <token>)".into()));
+    if !authorized(&head, srv.digest) {
+        return fail((
+            401,
+            "missing or wrong token (Authorization: Bearer <token>)".into(),
+        ));
     }
     if head.chunked {
         return fail((400, "send the body with Content-Length, not chunked".into()));
     }
-    let path = head.path.split('?').next().unwrap_or("");
+    let engine = srv.engine;
+    let ok = |v: Value| (Out::Json(200, v), route.clone());
     let segments: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     match (head.method.as_str(), segments.as_slice()) {
         ("POST", ["", "v1", "downloads"]) => {
-            if head.content_type.as_deref().is_some_and(|t| t.split(';').next().unwrap_or("").trim() != "application/json") {
-                return fail((415, "send the body as JSON (Content-Type: application/json)".into()));
+            if head
+                .content_type
+                .as_deref()
+                .is_some_and(|t| t.split(';').next().unwrap_or("").trim() != "application/json")
+            {
+                return fail((
+                    415,
+                    "send the body as JSON (Content-Type: application/json)".into(),
+                ));
             }
-            let Some(len) = head.length else { return fail((411, "Content-Length is required".into())) };
+            let Some(len) = head.length else {
+                return fail((411, "Content-Length is required".into()));
+            };
             if len > MAX_BODY {
                 return fail((413, format!("the body is larger than {MAX_BODY} bytes")));
             }
@@ -308,28 +600,263 @@ fn respond(s: &mut TcpStream, engine: &Engine, digest: &[u8]) -> (u16, Value, St
             };
             match submit(engine, &body) {
                 Ok(job) => {
-                    let note = format!("{route}  queued #{} {}", job["id"], job["url"].as_str().unwrap_or(""));
-                    (201, json!({ "job": job }), note)
+                    let note = format!(
+                        "{route}  queued #{} {}",
+                        job["id"],
+                        job["url"].as_str().unwrap_or("")
+                    );
+                    (Out::Json(201, json!({ "job": job })), note)
                 }
                 Err(e) => fail(e),
             }
         }
         ("GET", ["", "v1", "downloads"]) => {
             let all = engine.jobs();
-            let mut top: Vec<_> = all.iter().filter(|j| j.parent.is_none() && j.kind != Kind::Import).collect();
+            let mut top: Vec<_> = all
+                .iter()
+                .filter(|j| j.parent.is_none() && j.kind != Kind::Import)
+                .collect();
             top.sort_by_key(|j| std::cmp::Reverse(j.id));
-            let v: Vec<Value> = top.iter().take(20).map(|j| view(j, &all, false)).collect();
-            (200, json!({ "jobs": v }), route)
+            let v: Vec<Value> = top
+                .iter()
+                .take(20)
+                .map(|j| api_view(j, &all, srv.out))
+                .collect();
+            ok(json!({ "jobs": v }))
         }
         ("GET", ["", "v1", "downloads", id]) => {
             let all = engine.jobs();
-            match id.parse::<u64>().ok().and_then(|id| all.iter().find(|j| j.id == id)) {
-                Some(j) => (200, json!({ "job": view(j, &all, false) }), route),
+            match id
+                .parse::<u64>()
+                .ok()
+                .and_then(|id| all.iter().find(|j| j.id == id))
+            {
+                Some(j) => ok(json!({ "job": api_view(j, &all, srv.out) })),
                 None => fail((404, "no such download".into())),
             }
         }
-        (_, ["", "v1", "downloads"] | ["", "v1", "downloads", _]) => fail((405, "method not allowed".into())),
+        ("POST", ["", "v1", "downloads", id, action]) => {
+            let Some(id) = id.parse::<u64>().ok() else {
+                return fail((404, "no such download".into()));
+            };
+            if ![
+                "pause", "resume", "retry", "cancel", "remove", "now", "stop",
+            ]
+            .contains(action)
+            {
+                return fail((404, "not found".into()));
+            }
+            match engine.control(id, action) {
+                Ok(()) => {
+                    let all = engine.jobs();
+                    match all.iter().find(|j| j.id == id) {
+                        Some(j) => ok(json!({ "job": api_view(j, &all, srv.out) })),
+                        None => ok(json!({ "removed": id })),
+                    }
+                }
+                Err(e) if e == "No such job" => fail((404, "no such download".into())),
+                Err(e) => fail((409, e)),
+            }
+        }
+        ("GET", ["", "v1", "changes"]) => {
+            let since = query(&head.path, "since")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let wait = query(&head.path, "wait")
+                .and_then(|v| v.parse::<u64>().ok())
+                .map_or(Duration::ZERO, Duration::from_millis)
+                .min(MAX_WAIT);
+            let c = engine.wait_changes(since, wait);
+            let all = engine.jobs();
+            let jobs: Vec<Value> = c
+                .jobs
+                .iter()
+                .filter(|j| j.kind != Kind::Import)
+                .map(|j| api_view(j, &all, srv.out))
+                .collect();
+            ok(json!({ "rev": c.rev, "full": c.full, "jobs": jobs, "removed": c.removed }))
+        }
+        ("GET", ["", "v1", "vault"]) => {
+            let rel = query(&head.path, "path").unwrap_or_default();
+            match download_engine::vault::list(srv.out, &rel, &engine.folders()) {
+                Ok(l) => ok(json!(l)),
+                Err(e) => fail((400, e)),
+            }
+        }
+        ("GET", ["", "v1", "vault", "file"]) => {
+            let rel = query(&head.path, "path").unwrap_or_default();
+            match download_engine::vault::clean_rel(&rel)
+                .filter(|r| !r.is_empty())
+                .map(|r| srv.out.join(r))
+            {
+                Some(f) if f.is_file() => (Out::File(f), route),
+                _ => fail((404, "no such file".into())),
+            }
+        }
+        ("GET", ["", "v1", "folders"]) => ok(json!(engine.folders())),
+        ("POST", ["", "v1", "folders"]) => {
+            let edit: FolderEdit =
+                match json_body(s, &head, &mut buf, start, deadline).and_then(|v| {
+                    serde_json::from_value(v).map_err(|e| (400, format!("bad request body: {e}")))
+                }) {
+                    Ok(e) => e,
+                    Err(e) => return fail(e),
+                };
+            let colour = match colour(edit.colour) {
+                Ok(c) => c,
+                Err(e) => return fail(e),
+            };
+            let choice = edit
+                .rule
+                .unwrap_or(download_engine::rules::RuleChoice::Auto);
+            match engine.edit_folders(|t| {
+                t.create(
+                    edit.parent,
+                    edit.name.as_deref().unwrap_or(""),
+                    &choice,
+                    colour,
+                )
+            }) {
+                Ok(id) => (
+                    Out::Json(201, json!({ "id": id, "tree": engine.folders() })),
+                    route,
+                ),
+                Err(e) => fail((400, e)),
+            }
+        }
+        ("POST", ["", "v1", "folders", id]) => {
+            let Some(id) = id.parse::<u64>().ok() else {
+                return fail((404, "no such folder".into()));
+            };
+            let edit: FolderEdit =
+                match json_body(s, &head, &mut buf, start, deadline).and_then(|v| {
+                    serde_json::from_value(v).map_err(|e| (400, format!("bad request body: {e}")))
+                }) {
+                    Ok(e) => e,
+                    Err(e) => return fail(e),
+                };
+            let colour_set = edit.colour.is_some();
+            let colour = match colour(edit.colour) {
+                Ok(c) => c,
+                Err(e) => return fail(e),
+            };
+            let r = engine.edit_folders(|t| {
+                if let Some(n) = &edit.name {
+                    t.rename(id, n)?;
+                }
+                if let Some(r) = &edit.rule {
+                    if edit.take {
+                        t.take_rule(id, r)?
+                    } else {
+                        t.set_rule(id, r)?
+                    }
+                }
+                if colour_set {
+                    t.set_colour(id, colour)?;
+                }
+                if let Some(m) = edit.move_to {
+                    t.move_folder(id, (m != 0).then_some(m))?;
+                }
+                Ok(())
+            });
+            match r {
+                Ok(()) => ok(json!(engine.folders())),
+                Err(e) => fail((400, e)),
+            }
+        }
+        ("DELETE", ["", "v1", "folders", id]) => {
+            let Some(id) = id.parse::<u64>().ok() else {
+                return fail((404, "no such folder".into()));
+            };
+            let keep = query(&head.path, "keep").is_none_or(|v| v != "0");
+            match engine.edit_folders(|t| t.remove(id, keep)) {
+                Ok(removed) => ok(json!({ "removed": removed, "tree": engine.folders() })),
+                Err(e) => fail((400, e)),
+            }
+        }
+        ("GET", ["", "v1", "prefs"]) => ok(json!(engine.prefs())),
+        ("POST", ["", "v1", "prefs"]) => {
+            let o: Options = match json_body(s, &head, &mut buf, start, deadline).and_then(|v| {
+                serde_json::from_value(v).map_err(|e| (400, format!("bad request body: {e}")))
+            }) {
+                Ok(o) => o,
+                Err(e) => return fail(e),
+            };
+            match engine.set_prefs(o) {
+                Ok(()) => ok(json!(engine.prefs())),
+                Err(e) => fail((400, e)),
+            }
+        }
+        ("GET", ["", "v1", "info"]) => ok(json!({
+            "app": "stash",
+            "version": download_engine::VERSION,
+            "folder": srv.out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        })),
+        (
+            _,
+            [
+                "",
+                "v1",
+                "downloads" | "changes" | "vault" | "folders" | "prefs" | "info",
+                ..,
+            ],
+        ) if segments.len() <= 5 => fail((405, "method not allowed".into())),
         _ => fail((404, "not found".into())),
+    }
+}
+
+fn reply_out(s: &mut TcpStream, out: Out) -> u16 {
+    match out {
+        Out::Json(code, body) => {
+            reply(s, code, &body);
+            code
+        }
+        Out::Static(bytes, ctype) => {
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            );
+            let _ = s.write_all(&bytes);
+            let _ = s.shutdown(Shutdown::Write);
+            200
+        }
+        Out::File(path) => match std::fs::File::open(&path) {
+            Ok(mut f) => {
+                let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+                let name: String = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect();
+                let ctype = static_type(&name);
+                let ctype = if ctype.starts_with("text/html") || ctype.starts_with("image/svg") {
+                    "application/octet-stream"
+                } else {
+                    ctype
+                };
+                let _ = s.set_write_timeout(None);
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {len}\r\nContent-Disposition: attachment; filename=\"{name}\"\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                );
+                let _ = std::io::copy(&mut f, s);
+                let _ = s.shutdown(Shutdown::Write);
+                200
+            }
+            Err(_) => {
+                reply(s, 404, &json!({ "error": "no such file" }));
+                404
+            }
+        },
     }
 }
 
@@ -342,6 +869,7 @@ fn reply(s: &mut TcpStream, code: u16, body: &Value) {
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        409 => "Conflict",
         408 => "Request Timeout",
         411 => "Length Required",
         413 => "Content Too Large",
@@ -370,7 +898,15 @@ fn reply(s: &mut TcpStream, code: u16, body: &Value) {
     }
 }
 
-pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool) -> ! {
+pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool, web: Option<&Path>) -> ! {
+    let web = web.map(|w| {
+        std::fs::canonicalize(w).unwrap_or_else(|e| die(2, format!("--web {}: {e}", w.display())))
+    });
+    if let Some(w) = &web
+        && !w.join("index.html").is_file()
+    {
+        die(2, format!("--web {} has no index.html", w.display()));
+    }
     let addr = parse_listen(listen).unwrap_or_else(|e| die(2, e));
     if network(addr.ip()) == Net::Local && !plain_http {
         die(
@@ -409,6 +945,11 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool) -> ! {
         Net::Tailscale => eprintln!("{}", ui.dim(&format!("  {} looks like a Tailscale address: Tailscale encrypts traffic to it", local.ip()))),
         _ => {}
     }
+    if web.is_some() && !ui.json {
+        eprintln!("{}", ui.dim(&format!("  stash web app: http://{local}/ (paste the token there once)")));
+    }
+    let srv = Srv { engine: &engine, digest: &digest, out: &out, web: web.as_deref() };
+    let active = std::sync::atomic::AtomicUsize::new(0);
     let runner = Runner { engine: &engine, ctx, failed: AtomicBool::new(false) };
     engine.ready().iter().for_each(|j| runner.finish(j.id));
     catch_interrupt();
@@ -436,10 +977,21 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool) -> ! {
                     let _ = stream.set_nonblocking(false);
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
                     let _ = stream.set_write_timeout(Some(DEADLINE));
-                    let (code, body, note) = respond(&mut stream, &engine, &digest);
-                    reply(&mut stream, code, &body);
-                    let line = format!("{}  {code}  {note}", peer.ip());
-                    ui.note(if code >= 400 { Level::Refused } else { Level::Info }, &line);
+                    if active.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
+                        reply(&mut stream, 429, &json!({ "error": "too many connections; try again" }));
+                        continue;
+                    }
+                    active.fetch_add(1, Ordering::Relaxed);
+                    let (srv, active) = (&srv, &active);
+                    s.spawn(move || {
+                        let (out, note) = respond(&mut stream, srv);
+                        let quiet = matches!(out, Out::Static(..)) || note.starts_with("GET /v1/changes");
+                        let code = reply_out(&mut stream, out);
+                        if code >= 400 || !quiet {
+                            ui.note(if code >= 400 { Level::Refused } else { Level::Info }, &format!("{}  {code}  {note}", peer.ip()));
+                        }
+                        active.fetch_sub(1, Ordering::Relaxed);
+                    });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
                 Err(e) => ui.note(Level::Refused, &format!("accept failed: {e}")),
