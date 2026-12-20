@@ -10,7 +10,6 @@ import android.util.AtomicFile
 import android.webkit.MimeTypeMap
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
@@ -67,12 +66,12 @@ object ShareProbe {
     fun ready(context: Context, intent: Intent): ShareSnapshot? {
         if (intent.action != READY) return null
         val id = intent.getStringExtra(REQUEST_ID)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
-            ?: throw CoreError("This Stash preview is unavailable")
-        val state = read(context, id) ?: throw CoreError("This Stash preview has expired")
-        if (state.optBoolean("stash")) throw CoreError("This Stash preview is unavailable")
+            ?: throw CoreError("This stash preview is unavailable")
+        val state = read(context, id) ?: throw CoreError("This stash preview has expired")
+        if (state.optBoolean("stash")) throw CoreError("This stash preview is unavailable")
         state.str("error")?.let { throw CoreError(it) }
         return state.optJSONObject("snapshot")?.let(::ShareSnapshot)
-            ?: throw CoreError("This Stash preview is still getting ready")
+            ?: throw CoreError("This stash preview is still getting ready")
     }
 
     fun start(context: Context, request: ShareRequest, callback: (Result<ShareSnapshot>) -> Unit) {
@@ -103,12 +102,12 @@ object ShareProbe {
         deferred[request.id] = request
         val work = OneTimeWorkRequest.Builder(StashWorker::class.java)
             .setInputData(workDataOf(REQUEST_ID to request.id.toString()))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(DownloadWorker.network(ctx)).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("stash:${request.id}", ExistingWorkPolicy.KEEP, work)
     }
 
-    fun queueIntent(context: Context, jobId: Long? = null): Intent = Intent(context, MainActivity::class.java)
+    fun queueIntent(context: Context, jobId: Long? = null): Intent = Intent(context, HostActivity::class.java)
         .setAction(QUEUE).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP).apply {
             if (jobId != null) putExtra("jobId", jobId)
         }

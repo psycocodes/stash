@@ -8,6 +8,7 @@ use jni::sys::{jint, jlong, jstring};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
+mod folders;
 mod gifenc;
 mod share;
 
@@ -82,6 +83,44 @@ pub extern "system" fn Java_dev_download_app_Core_safeName(mut env: JNIEnv, _: J
 pub extern "system" fn Java_dev_download_app_Core_submit(mut env: JNIEnv, _: JClass, text: JString, opts: JString) -> jstring {
     let (text, opts) = (arg(&mut env, &text), arg(&mut env, &opts));
     respond(&mut env, move || Ok(json!({ "jobs": engine()?.submit(&text, &options(&opts)?)? })))
+}
+
+/// Queue every link in `text` into `folder` below the base folder; an empty folder lets the Vault
+/// rules choose, as `submit` does.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_submitTo(mut env: JNIEnv, _: JClass, text: JString, opts: JString, folder: JString) -> jstring {
+    let (text, opts, folder) = (arg(&mut env, &text), arg(&mut env, &opts), arg(&mut env, &folder));
+    respond(&mut env, move || Ok(json!({ "jobs": engine()?.submit_to(&text, &options(&opts)?, Some(folder.as_str()))? })))
+}
+
+/// The Vault folder tree: `{next_id, folders}`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_folders(mut env: JNIEnv, _: JClass) -> jstring {
+    respond(&mut env, || serde_json::to_value(engine()?.folders()).map_err(|e| e.to_string()))
+}
+
+/// One folder operation (see `folders.rs`); answers the operation's result plus the new `tree`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_editFolders(mut env: JNIEnv, _: JClass, op: JString) -> jstring {
+    let op = arg(&mut env, &op);
+    respond(&mut env, move || {
+        let op: Value = serde_json::from_str(&op).map_err(|e| format!("bad folder operation: {e}"))?;
+        let e = engine()?;
+        let mut r = e.edit_folders(|t| folders::apply(t, &op))?;
+        r["tree"] = serde_json::to_value(e.folders()).map_err(|e| e.to_string())?;
+        Ok(r)
+    })
+}
+
+/// Where a download of `url` with media type `kind` (video, audio, photo, gif, playlist, captions)
+/// is saved: `{folder}`, a path below the base folder, or null for the base folder itself.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_route(mut env: JNIEnv, _: JClass, url: JString, kind: JString) -> jstring {
+    let (url, kind) = (arg(&mut env, &url), arg(&mut env, &kind));
+    respond(&mut env, move || {
+        let media = download_engine::rules::MediaType::parse(&kind).ok_or_else(|| format!("unknown type “{kind}”"))?;
+        Ok(json!({ "folder": engine()?.route(&url, media) }))
+    })
 }
 
 #[unsafe(no_mangle)]

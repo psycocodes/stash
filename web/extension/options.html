@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>stash options</title><link rel="stylesheet" href="popup.css"><link rel="stylesheet" href="options.css"><script type="module" src="options.js"></script></head>
+<body class="opt"><main>
+<img src="icons/icon-128.png" alt="" width="56" height="56">
+<h1>stash</h1>
+<p>The extension sends links to stash on this computer, through <code>download serve</code>. Nothing goes anywhere else.</p>
+<form id="f" autocomplete="off">
+<label for="host">HOST</label><input id="host" placeholder="http://127.0.0.1:8765" spellcheck="false">
+<label for="token">TOKEN</label><input id="token" type="password" placeholder="Paste the token from download serve --pair" spellcheck="false">
+<p class="hint">Run <code>download serve --pair</code> on this computer and paste the token it prints.</p>
+<button class="dl" type="submit">Save and test</button>
+<p id="msg" role="status"></p>
+</form>
+</main></body>
+</html>

@@ -16,6 +16,14 @@ object Core {
     @JvmStatic external fun probeShare(url: String, opts: String): String
     @JvmStatic external fun safeName(name: String): String
     @JvmStatic external fun submit(text: String, opts: String): String
+    /** Like [submit] into `folder` below the base folder; "" lets the Vault rules choose. */
+    @JvmStatic external fun submitTo(text: String, opts: String, folder: String): String
+    /** The Vault folder tree `{next_id, folders}`. */
+    @JvmStatic external fun folders(): String
+    /** One folder operation (create, edit, remove; see rust/android/src/folders.rs); answers with `tree`. */
+    @JvmStatic external fun editFolders(op: String): String
+    /** `{folder}` a download of `url` with media type `type` is routed to (null: the base folder). */
+    @JvmStatic external fun route(url: String, type: String): String
     @JvmStatic external fun jobs(): String
     @JvmStatic external fun changes(since: Long): String
     @JvmStatic external fun setPrefs(opts: String): String

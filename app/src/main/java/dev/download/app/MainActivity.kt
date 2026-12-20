@@ -135,7 +135,7 @@ class MainActivity : Activity() {
         }
 
         queueTitle = Ui.text(ctx, "heading", "Queue and history").apply { isAccessibilityHeading = true }
-        queueBack = Ui.backButton(ctx, "Back to Stash") {
+        queueBack = Ui.backButton(ctx, "Back to stash") {
             setQueueOnly(false)
             list.setSelection(0)
         }.apply { visibility = View.GONE }
@@ -244,7 +244,7 @@ class MainActivity : Activity() {
             slot.addView(queueHeader, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         queueBack.visibility = if (onlyQueue) View.VISIBLE else View.GONE
-        queueTitle.text = if (onlyQueue) "Stash queue" else "Queue and history"
+        queueTitle.text = if (onlyQueue) "stash queue" else "Queue and history"
         queueTitle.textSize = if (onlyQueue) 24f else 18f
     }
 

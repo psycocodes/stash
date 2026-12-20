@@ -29,6 +29,32 @@ The UI only ever calls `window.stashHost`. Every method returns a Promise. Error
 | `permission(kind)` / `requestPermission(kind)` | `"granted"`, `"denied"` or `"ask"`; kind is `notifications` or `storage` |
 | `chooseFolder()` | `{label}` of the newly chosen base folder, or `null` (web: always `null`) |
 | `settings()` / `setSettings(obj)` | client settings: `{atOnce, wifiOnly, background, tabBar:"island"|"flush", onboarded}` |
+| `thumb(path)` | a URL the UI can put in an `<img>` for a photo or GIF in the Vault (web: a `blob:` URL), or `null` |
+
+The web host has three more, used only by its pairing screen: `paired()`, `pair(token)` and
+`unpair()`. The token is kept in `localStorage` (`stash.token`); a 401 from the host fires a
+`stash:unpaired` event on `window` and the UI shows the pairing screen again.
+
+## The Android bridge
+
+The page picks the Android host when `window.StashNative` exists. Each call is
+
+```js
+window.StashNative.call(callId, method, argsJson)
+```
+
+`callId` is a number, unique per call; `method` is a name from the table above; `argsJson` is a
+JSON array of the method's arguments in order (`"[]"` for none, `"[42,\"pause\"]"` for
+`control(42, "pause")`). The native side answers later, on the UI thread, with
+
+```js
+window.__stashResolve(callId, ok, payload)
+```
+
+where `ok` is a boolean and `payload` is the result as JSON text (or, when `ok` is false, the user-facing
+error text). The page defines `window.__stashBack()`; the native side calls it on the system Back
+gesture and it returns `true` if the page handled it (closed a sheet, left a folder or the Download
+page) and `false` when the app should go to the background.
 
 A rule is `{host?, type?, origin:"inferred"|"explicit"}`. A rule choice sent to the host is
 `{kind:"auto"}`, `{kind:"none"}` or `{kind:"set", site?, type?}`.

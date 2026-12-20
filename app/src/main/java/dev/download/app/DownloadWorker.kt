@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -27,12 +28,18 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         private const val NOTIFY_ID = StashNotifications.DOWNLOAD_NOTIFY_ID
         internal val drain = ReentrantLock(true)
 
+        /** The network downloads wait for: any connection, or Wi-Fi (unmetered) only when Settings says so. */
+        fun network(ctx: Context): NetworkType =
+            if (AppSettings.read(ctx).wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+
         fun kick(ctx: Context) {
+            val settings = AppSettings.read(ctx)
             val builder = OneTimeWorkRequest.Builder(DownloadWorker::class.java)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(network(ctx)).build())
             // If a worker already owns the queue, schedule a regular follow-up without the
             // compatibility foreground notification that expedited work can show before it runs.
-            if (!drain.isLocked) builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            // With background downloads off, the queue runs as ordinary work, without a foreground service.
+            if (!drain.isLocked && settings.background) builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             val req = builder.build()
             WorkManager.getInstance(ctx).enqueueUniqueWork("queue", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
@@ -86,6 +93,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
             return Result.success()
         }
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        val settings = AppSettings.read(ctx)
         val feed = CoreJobFeed()
         val initialActiveIds = activeLeafJobs().map { it.getLong("id") }.toMutableSet()
         val liveStartMs = mutableMapOf<Long, Long>()
@@ -123,7 +131,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
                 val notif = StashNotifications.buildOngoing(
                     ctx, now.first, now.second.first, now.second.second, NOTIFY_ID,
                 )
-                if (!foregroundStarted) {
+                if (!foregroundStarted && settings.background) {
                     foregroundStarted = runCatching {
                         setForegroundAsync(ForegroundInfo(NOTIFY_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)).get()
                     }.isSuccess
@@ -142,7 +150,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         if (initial != null) {
             publishStatus(force = true)
         } else {
-            foregroundStarted = runCatching { setForegroundAsync(getForegroundInfo()).get() }.isSuccess
+            if (settings.background) foregroundStarted = runCatching { setForegroundAsync(getForegroundInfo()).get() }.isSuccess
         }
         val ticker = Thread {
             try {
@@ -154,13 +162,31 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
             }
         }.apply { isDaemon = true; start() }
 
+        // Settings > Downloads at once: that many workers claim queued jobs (the engine gives each a
+        // different one). An idle worker waits while others run, since a playlist may still queue items.
+        val workers = (0 until settings.atOnce).map { n ->
+            Thread {
+                while (!isStopped) {
+                    Finalizer.runAll(ctx)
+                    publishStatus(force = false)
+                    val ran = runCatching { Core.ok(Core.runNext()).let { if (it.isNull("ran")) null else it.getLong("ran") } }
+                        .onFailure { Log.w("DownloadWorker", "worker $n", it) }.getOrNull()
+                    if (ran != null) continue
+                    // Wait only while another worker still runs a job; queued jobs nobody can claim end the loop.
+                    val busy = runCatching {
+                        Core.ok(Core.jobs()).getJSONArray("jobs").objects().any { it.optString("state") == "running" }
+                    }.getOrDefault(false)
+                    if (!busy) break
+                    try {
+                        Thread.sleep(300)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
+            }.apply { name = "stash-download-$n"; start() }
+        }
         try {
-            while (!isStopped) {
-                Finalizer.runAll(ctx)
-                publishStatus(force = false)
-                val ran = Core.ok(Core.runNext()).let { if (it.isNull("ran")) null else it.getLong("ran") }
-                if (ran == null) break
-            }
+            workers.forEach { it.join() }
             Finalizer.runAll(ctx)
         } finally {
             ticker.interrupt()

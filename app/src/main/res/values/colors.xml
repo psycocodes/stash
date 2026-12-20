@@ -13,4 +13,5 @@
     <color name="error">#F2766B</color>
     <color name="recording">#D6453A</color>
     <color name="icon_bg">#111111</color>
+    <color name="host_bg">#0B0B0B</color>
 </resources>

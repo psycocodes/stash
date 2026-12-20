@@ -178,9 +178,21 @@ class ShareActivity : Activity() {
     private val settings: ShareSettings get() = flow.settings ?: ShareSettings()
     private val selected: Set<Int> get() = flow.selected.orEmpty()
 
+    /** Before setup, the share goes to [WelcomeShareActivity] and this activity shows nothing. */
+    private var forwarded = false
+
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && lastNonConfigurationInstance == null && intent.action != ShareProbe.READY &&
+            !AppSettings.onboarded(this)) {
+            forwarded = true
+            // The copy keeps the shared text and any attachments, and passes on the read grant.
+            startActivity(Intent(intent).setClass(this, WelcomeShareActivity::class.java)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            finish()
+            return
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setWindowAnimations(0)
         if (Build.VERSION.SDK_INT >= 34) {
@@ -2159,19 +2171,10 @@ class ShareActivity : Activity() {
 
     private fun viewQueue() {
         val job = flow.receipt?.jobId
-        val queue = ShareProbe.queueIntent(this, job)
-        if (job == null || reduceMotion) {
-            startActivity(queue)
-            finish()
-        } else {
-            handoff = true
-            card.transitionName = "stash-card-$job"
-            // A new activity instance is needed for the enter transition when Main is already below this sheet.
-            queue.removeFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            queue.putExtra(MainActivity.EXTRA_CARD_TRANSITION, true)
-            val options = ActivityOptions.makeSceneTransitionAnimation(this, card, card.transitionName)
-            startActivity(queue, options.toBundle())
-        }
+        // The Queue is a screen of the web app (HostActivity), which opens on the job; there is no
+        // shared card element to carry across, so the sheet simply hands over.
+        startActivity(ShareProbe.queueIntent(this, job).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        finish()
     }
 
     private fun back() {
@@ -2217,6 +2220,7 @@ class ShareActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        if (forwarded) return
         if (::sheetShell.isInitialized) sheetShell.settleInterruptedDrag()
     }
 
@@ -2227,14 +2231,16 @@ class ShareActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        if (forwarded) return
         if (handoff && !isFinishing) finish()
     }
 
     @Deprecated("Preserve an in-flight share across configuration changes")
-    override fun onRetainNonConfigurationInstance(): Any = flow
+    override fun onRetainNonConfigurationInstance(): Any? = if (::flow.isInitialized) flow else null
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (!::flow.isInitialized) return
         outState.putString("screen", flow.page.name)
         outState.putString("chooserReturnPage", flow.chooserReturnPage.name)
         outState.putString("oneItemReturnPage", flow.oneItemReturnPage.name)
@@ -2324,6 +2330,10 @@ class ShareActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (!::flow.isInitialized) {
+            super.onDestroy()
+            return
+        }
         ShareProbe.markFlowInactive(flow.request.id)
         openAnimator?.cancel()
         if (isFinishing && !isChangingConfigurations && flow.receipt == null && !flow.deferred) {
@@ -2615,8 +2625,9 @@ class ShareActivity : Activity() {
         clearPendingExpandLayout()
         expandAnimator?.cancel()
         dismissAnimator?.cancel()
-        // NEW_TASK keeps MainActivity out of this sheet's task, which has no affinity.
-        val main = Intent(this, MainActivity::class.java)
+        // NEW_TASK keeps the app out of this sheet's task, which has no affinity. Home opens with the link.
+        val main = Intent(this, HostActivity::class.java)
+            .setAction(Intent.ACTION_SEND)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtra(Intent.EXTRA_TEXT, flow.request.text)
         val noAnimation = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
