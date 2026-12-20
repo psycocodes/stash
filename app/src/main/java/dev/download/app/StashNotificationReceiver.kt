@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
@@ -104,7 +103,7 @@ class StashNotificationReceiver : BroadcastReceiver() {
                 ShareProbe.write(ctx, requestId, state)
                 val work = OneTimeWorkRequest.Builder(StashWorker::class.java)
                     .setInputData(workDataOf(ShareProbe.REQUEST_ID to idStr))
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(DownloadWorker.network(ctx)).build())
                     .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     .build()
                 WorkManager.getInstance(ctx).enqueueUniqueWork("stash:$idStr", ExistingWorkPolicy.REPLACE, work)
