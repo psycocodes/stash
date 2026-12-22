@@ -224,7 +224,7 @@ impl StashApp {
         );
     }
 
-    fn onboarding_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn onboarding_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if matches!(e.keystroke.key.as_str(), "enter" | "space")
             && let Some(o) = &mut self.onboarding
         {
@@ -393,7 +393,7 @@ impl StashApp {
                     cx.notify();
                 }))
         });
-        div().id("onboarding").size_full().relative().on_key_down(cx.listener(Self::onboarding_key)).child(field).child(column).children(coin)
+        div().id("onboarding").size_full().relative().child(field).child(column).children(coin)
     }
 }
 

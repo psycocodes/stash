@@ -554,7 +554,10 @@ impl Render for StashApp {
             .on_action(cx.listener(|this, _: &PasteLink, w, cx| this.paste(w, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" {
+                // Focus is on the root, so the first run's keys are taken here.
+                if this.onboarding.is_some() {
+                    this.onboarding_key(e, window, cx);
+                } else if e.keystroke.key == "escape" {
                     this.escape(window, cx);
                 }
             }));
