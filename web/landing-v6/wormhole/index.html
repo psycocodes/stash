@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash: stash away the internet</title>
+<meta name="description" content="Paste or share a link and stash saves the file to your own device. Videos, songs, photos, GIFs and playlists from more than a hundred sites. No server, no account.">
+<meta property="og:title" content="stash: stash away the internet"><meta property="og:description" content="Paste or share a link. stash saves the file to your own device. No server, no account.">
+<meta property="og:image" content="og.jpg"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0b0b0b">
+<meta name="claude:search" content="stash landing page, wormhole version. A wireframe wormhole of warp lines with the stash icon at its centre; file cards tilt toward it and are pulled in. Scrolling flies you into it, then the page covers what stash does, the ways links get in, how the Vault files things, why it exists, downloads and questions.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Crect width='22' height='26' fill='%230b0b0b'/%3E%3Cg fill='%239FF0E4'%3E%3Ccircle cx='11' cy='3' r='2'/%3E%3Ccircle cx='11' cy='7' r='2'/%3E%3Ccircle cx='11' cy='11' r='2'/%3E%3Ccircle cx='3' cy='15' r='2'/%3E%3Ccircle cx='11' cy='15' r='2'/%3E%3Ccircle cx='19' cy='15' r='2'/%3E%3Ccircle cx='7' cy='19' r='2'/%3E%3Ccircle cx='11' cy='19' r='2'/%3E%3Ccircle cx='15' cy='19' r='2'/%3E%3Ccircle cx='11' cy='23' r='2'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="common/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="common/base.css">
+<style>
+:root{--bg:#0b0b0b;--s1:#121212;--s2:#181818;--line:#ffffff17;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;--ac:#9FF0E4;--mono:GeistMono,ui-monospace,monospace;--in:cubic-bezier(.2,.8,.2,1);--pad:clamp(20px,4vw,56px);
+ --video:#ff6b5e;--audio:#5fd39a;--photo:#7fa8ff;--gif:#ffc466;--list:#b08cff}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--tx);font-family:Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;text-size-adjust:100%}
+body{overflow-x:hidden}
+a{color:inherit}
+button{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 22px;border-radius:24px;border:0;cursor:pointer;font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:transform .2s var(--in),background .2s}
+.btn.pri{background:var(--tx);color:#0b0b0b}.btn.pri:hover{background:#fff}
+.btn.sec{background:#ffffff10;box-shadow:inset 0 0 0 1px var(--line)}.btn.sec:hover{background:#ffffff18}
+.btn small{font:500 12px var(--mono);opacity:.6}
+.btn:active{transform:scale(.98)}
+/* bar */
+.bar{position:fixed;inset:0 0 auto;z-index:20;display:flex;align-items:center;gap:20px;padding:calc(12px + env(safe-area-inset-top)) var(--pad) 12px;transition:background .3s,box-shadow .3s}
+.bar.solid{background:#0b0b0bd9;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 1px 0 var(--line)}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:18px;letter-spacing:-.02em;text-decoration:none}
+.brand svg{width:15px;height:18px}
+.bar nav{display:flex;gap:4px;margin-left:auto}
+.bar nav a{font-size:14px;color:var(--t2);text-decoration:none;padding:10px 12px;border-radius:10px}
+.bar nav a:hover{color:var(--tx)}
+.bar .btn{height:40px;padding:0 16px;font-size:14px}
+@media (max-width:760px){.bar nav{display:none}.bar .btn{margin-left:auto}}
+/* the wormhole */
+.warp{position:relative;height:300vh;height:300svh}
+.stick{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
+#wh{position:absolute;inset:0;width:100%;height:100%;display:block}
+.fade{position:absolute;inset:0;pointer-events:none;background:radial-gradient(closest-side,#0b0b0b00 60%,#0b0b0b 100%)}
+.copy{position:absolute;left:var(--pad);bottom:calc(64px + env(safe-area-inset-bottom));width:min(780px,calc(100% - 2*var(--pad)));height:0}
+.step{position:absolute;left:0;bottom:0;width:100%;opacity:0;transform:translateY(14px);transition:opacity .45s,transform .6s var(--in);pointer-events:none}
+.step.on{opacity:1;transform:none;pointer-events:auto}
+.step h1,.step h2{font-size:clamp(44px,7.2vw,104px);line-height:.92;letter-spacing:-.055em;font-weight:600}
+.step h1 span,.step h2 span{color:var(--ac)}
+.step p{margin-top:16px;color:var(--t2);font-size:clamp(16px,1.5vw,19px);line-height:1.45;max-width:34ch}
+.step .ctas{display:flex;gap:10px;margin-top:24px;flex-wrap:wrap}
+.cue{position:absolute;right:var(--pad);bottom:calc(64px + env(safe-area-inset-bottom));font:500 12px var(--mono);color:var(--t3);display:flex;align-items:center;gap:10px;writing-mode:vertical-rl;transform:rotate(180deg)}
+.cue::after{content:'';width:1px;height:56px;background:linear-gradient(var(--t3),#0000)}
+.meter{position:absolute;right:var(--pad);top:calc(50% - 60px);height:120px;width:1px;background:var(--line)}
+.meter i{position:absolute;left:-1px;top:0;width:3px;height:24px;background:var(--ac);border-radius:2px}
+@media (max-width:760px){.copy{bottom:calc(36px + env(safe-area-inset-bottom))}.cue,.meter{display:none}.step .ctas .sec{display:none}}
+/* sections */
+section.s{position:relative;padding:clamp(88px,12vw,160px) var(--pad);border-top:1px solid var(--line)}
+.kick{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ac);display:flex;align-items:center;gap:10px}
+.kick::before{content:'';width:6px;height:6px;background:var(--ac)}
+h2.big{font-size:clamp(36px,5.6vw,76px);line-height:.96;letter-spacing:-.05em;font-weight:600;margin-top:18px;max-width:15ch}
+.lede{margin-top:18px;color:var(--t2);font-size:clamp(16px,1.4vw,19px);line-height:1.5;max-width:44ch}
+[data-reveal]{opacity:0;transform:translateY(22px);transition:opacity .7s,transform .9s var(--in)}
+[data-reveal].in{opacity:1;transform:none}
+/* what */
+.what{display:grid;grid-template-columns:1.05fr 1fr;gap:clamp(32px,6vw,96px);align-items:center}
+.stack{position:relative;height:420px}
+.tk{position:absolute;left:50%;width:min(100%,400px);display:flex;gap:14px;align-items:center;padding:12px 16px 12px 12px;border-radius:20px;background:linear-gradient(#1d1d1d,#161616);box-shadow:inset 0 0 0 1px #ffffff10,inset 0 1px 0 #ffffff14,0 30px 60px -30px #000;
+ -webkit-mask:radial-gradient(circle 8px at 0 50%,#0000 98%,#000),radial-gradient(circle 8px at 100% 50%,#0000 98%,#000);-webkit-mask-composite:source-in;mask:radial-gradient(circle 8px at 0 50%,#0000 98%,#000),radial-gradient(circle 8px at 100% 50%,#0000 98%,#000);mask-composite:intersect}
+.tk::before{content:'';position:absolute;left:18px;right:18px;top:0;height:2px;background:var(--c)}
+.tk .th{flex:none;width:88px;aspect-ratio:4/3;border-radius:11px;background:#222 center/cover}
+.tk b{display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk small{display:block;font:500 12px var(--mono);color:var(--t3);margin-top:3px;white-space:nowrap}
+.tk .pill{display:inline-flex;margin-top:8px;font:500 11px/1 var(--mono);background:#ffffff14;border-radius:99px;padding:5px 8px}
+.tk:nth-child(1){top:10px;transform:translateX(-50%) rotate(3deg)}
+.tk:nth-child(2){top:150px;transform:translateX(-44%) rotate(-1.5deg)}
+.tk:nth-child(3){top:290px;transform:translateX(-56%) rotate(2deg)}
+.kinds{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
+.kinds span{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 13px;border-radius:17px;box-shadow:inset 0 0 0 1px var(--line);font-size:14px;color:var(--t2)}
+.kinds i{width:7px;height:7px;border-radius:50%;background:var(--c)}
+.sites{margin-top:26px;color:var(--t3);font-size:14px;line-height:1.7;max-width:52ch}
+.sites b{color:var(--t2);font-weight:500}
+@media (max-width:860px){.what{grid-template-columns:1fr}.stack{height:390px}}
+/* ways in */
+.ways{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(32px,5vw,80px);align-items:start;margin-top:48px}
+.tabs{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.tab{all:unset;cursor:pointer;display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 16px;padding:20px 4px;border-bottom:1px solid var(--line);transition:color .2s}
+.tab b{font-size:clamp(22px,2.4vw,30px);font-weight:600;letter-spacing:-.03em;color:var(--t3);transition:color .2s}
+.tab small{font:500 12px var(--mono);color:var(--t3)}
+.tab span{grid-column:1/-1;color:var(--t2);font-size:15px;line-height:1.45;max-height:0;overflow:hidden;transition:max-height .4s var(--in)}
+.tab[aria-selected=true] b{color:var(--tx)}
+.tab[aria-selected=true] span{max-height:80px}
+.tab:focus-visible{outline:2px solid var(--ac);outline-offset:-2px;border-radius:6px}
+.view{position:sticky;top:96px;aspect-ratio:4/3.3;border-radius:22px;background:radial-gradient(80% 70% at 50% 30%,#152523,#0f0f0f);box-shadow:inset 0 0 0 1px var(--line);overflow:hidden;display:grid;place-items:center;padding:24px}
+.pane{display:none;width:100%;max-width:440px}
+.view .sheet,.view .field,.view .term,.view .menu{transform:scale(1.08);transform-origin:50% 50%}
+.pane.on{display:block;animation:pin .5s var(--in)}
+@keyframes pin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.sheet{background:#1a1a1a;border-radius:22px;padding:14px;box-shadow:inset 0 0 0 1px #ffffff12,0 30px 60px -30px #000}
+.sheet .grab{width:36px;height:4px;border-radius:2px;background:#ffffff30;margin:0 auto 12px}
+.apps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;text-align:center;font-size:12px;color:var(--t2)}
+.apps i{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 6px;border-radius:16px;background:#262626}
+.apps .me i{background:#0b0b0b;box-shadow:inset 0 0 0 1.5px var(--ac)}
+.apps .me i svg{width:16px;height:19px}
+.apps .me{color:var(--tx);font-weight:600}
+.field{display:flex;align-items:center;gap:10px;height:56px;border-radius:28px;background:#161616;box-shadow:inset 0 0 0 1px #ffffff1c;padding:0 8px 0 20px;font:500 14px var(--mono);color:var(--t2)}
+.field span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.field i{flex:none;width:40px;height:40px;border-radius:50%;background:var(--tx);display:grid;place-items:center;color:#0b0b0b;font-style:normal;font-weight:700}
+.term{background:#0a0a0a;border-radius:14px;box-shadow:inset 0 0 0 1px #ffffff14;padding:16px 18px;font:500 13px/1.7 var(--mono);color:#cfcfca;overflow-x:auto;white-space:pre}
+.term .p{color:var(--ac)}.term .d{color:var(--t3)}
+.menu{background:#202020;border-radius:12px;box-shadow:0 20px 40px -20px #000,inset 0 0 0 1px #ffffff12;padding:6px;font-size:14px}
+.menu div{padding:9px 12px;border-radius:8px;color:var(--t2)}
+.menu .hi{background:#ffffff12;color:var(--tx);display:flex;align-items:center;gap:10px}
+.menu .hi svg{width:11px;height:13px}
+.note{margin-top:14px;font-size:13px;color:var(--t3);line-height:1.5}
+@media (max-width:860px){.ways{grid-template-columns:1fr}.view{position:relative;top:0;aspect-ratio:auto;min-height:300px}}
+/* vault */
+.vault{display:grid;grid-template-columns:1fr 1fr;gap:clamp(32px,6vw,96px);align-items:center;margin-top:48px}
+.folder{position:relative;width:min(100%,380px);aspect-ratio:1/.86;margin:0 auto;perspective:900px}
+.folder .back{position:absolute;inset:0;border-radius:26px;background:linear-gradient(160deg,#5b3cf0,#ff6b5e 70%,#ffc466);clip-path:path('M0 26Q0 0 26 0H120Q136 0 144 12L152 24Q158 32 174 32H354Q380 32 380 58V300Q380 326 354 326H26Q0 326 0 300Z')}
+.folder .front{position:absolute;left:0;right:0;bottom:0;top:28%;border-radius:20px;background:#1c1c1c;box-shadow:inset 0 1px 0 #ffffff14;transform-origin:50% 100%;transition:transform .5s var(--in);padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between}
+.folder:hover .front,.folder.open .front{transform:rotateX(-16deg)}
+.folder .front b{font-size:18px;font-weight:600}.folder .front small{display:block;font:500 12px var(--mono);color:var(--t3);margin-top:4px}
+.folder .auto{position:absolute;right:16px;top:16px;font:500 11px/1 var(--mono);background:#ffffff14;border-radius:99px;padding:6px 9px;display:flex;gap:5px;align-items:center}
+.folder .peek{position:absolute;left:12%;right:12%;top:16%;height:40%;border-radius:12px;background:#262626 center/cover;transform:rotate(-3deg);box-shadow:0 10px 20px -10px #000}
+.folder .peek+.peek{left:20%;right:6%;top:13%;transform:rotate(4deg)}
+.routes{list-style:none;padding:0;border-top:1px solid var(--line)}
+.routes li{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line)}
+.routes code{font:500 13px var(--mono);color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.routes .arr{width:56px;height:1px;background:linear-gradient(90deg,var(--line),var(--ac));position:relative}
+.routes .arr::after{content:'';position:absolute;right:0;top:-3px;width:7px;height:7px;background:var(--ac)}
+.routes b{font-size:15px;font-weight:600}
+.routes em{grid-column:1/-1;font-style:normal;color:var(--t3);font-size:13px}
+@media (max-width:860px){.vault{grid-template-columns:1fr}}
+/* why */
+.story{display:grid;grid-template-columns:1fr 1.1fr;gap:clamp(28px,5vw,80px);margin-top:44px;align-items:start}
+.wants{list-style:none;padding:0}
+.wants li{font-size:clamp(22px,2.6vw,34px);letter-spacing:-.035em;font-weight:500;line-height:1.2;padding:14px 0;border-bottom:1px solid var(--line);color:var(--t2);position:relative;padding-left:28px}
+.wants li::before{content:'';position:absolute;left:0;top:calc(50% - 4px);width:8px;height:8px;border:1px solid var(--t3)}
+.story p{font-size:clamp(17px,1.5vw,20px);line-height:1.55;color:var(--t2);max-width:46ch}
+.story p+p{margin-top:16px}
+.story .turn{color:var(--tx);font-weight:500}
+.story .light{font-size:15px;color:var(--t3)}
+@media (max-width:860px){.story{grid-template-columns:1fr}}
+.why .facts{display:flex;flex-wrap:wrap;gap:12px 28px;margin-top:40px;font:500 13px var(--mono);color:var(--t3)}
+.why .facts b{color:var(--tx);font-weight:500}
+/* get */
+.get{display:grid;grid-template-columns:1fr 1.1fr;gap:clamp(32px,6vw,96px);align-items:start}
+.mine{position:sticky;top:96px}
+.mine .btn{height:58px;font-size:17px;padding:0 28px;margin-top:28px}
+.mine p.n{margin-top:14px;font-size:14px;color:var(--t3);max-width:40ch;line-height:1.5}
+.all{list-style:none;padding:0;border-top:1px solid var(--line)}
+.all li{display:grid;grid-template-columns:1fr auto;gap:4px 16px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line)}
+.all b{font-weight:600;font-size:16px}.all small{color:var(--t3);font-size:14px;line-height:1.4}
+.all .sz{font:500 12px var(--mono);color:var(--t3);text-align:right}
+.all a{grid-row:span 2;align-self:center}
+.all a.btn{height:40px;font-size:14px;padding:0 16px}
+.all li.me b::after{content:'This device';margin-left:10px;font:500 11px/1 var(--mono);color:#0b0b0b;background:var(--ac);padding:3px 7px;border-radius:5px;vertical-align:2px}
+@media (max-width:860px){.get{grid-template-columns:1fr}.mine{position:relative;top:0}}
+/* questions */
+.qs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(32px,5vw,72px);margin-top:48px}
+.qs div{padding:22px 0;border-top:1px solid var(--line)}
+.qs dt{font-weight:600;font-size:17px}
+.qs dd{margin-top:8px;color:var(--t2);line-height:1.55;font-size:15px}
+@media (max-width:760px){.qs{grid-template-columns:1fr}}
+footer{padding:48px var(--pad) calc(40px + env(safe-area-inset-bottom));border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;color:var(--t3);font-size:14px}
+footer nav{display:flex;gap:18px;margin-left:auto}
+footer a{text-decoration:none}footer a:hover{color:var(--tx)}
+noscript .step{opacity:1}
+</style>
+<script src="common/base.js"></script>
+</head>
+<body>
+<a class="skip" href="#what">Skip to content</a>
+<header class="bar" id="bar">
+  <a class="brand" href="#top" aria-label="stash, back to top"><span id="m1"></span>stash</a>
+  <nav aria-label="Sections"><a href="#what">What it does</a><a href="#ways">Ways in</a><a href="#vault">Vault</a><a href="#why">Why</a></nav>
+  <a class="btn pri" href="#get" data-cta>Get stash</a>
+</header>
+<main>
+<section class="warp" id="top" aria-label="Introduction">
+  <div class="stick">
+    <canvas id="wh" aria-hidden="true"></canvas>
+    <div class="fade"></div>
+    <div class="copy">
+      <div class="step on" data-step="0"><h1>Stash away<br><span>the internet.</span></h1><p>Paste or share a link and stash saves the file to your own device. No server, no account.</p>
+        <div class="ctas"><a class="btn pri" href="#get" data-main-cta>Get stash</a><a class="btn sec" href="#what">How it works</a></div></div>
+      <div class="step" data-step="1" aria-hidden="true"><h2>From more than<br><span>a hundred sites.</span></h2><p>Videos, songs, photos, GIFs and whole playlists, pulled in as real files.</p></div>
+      <div class="step" data-step="2" aria-hidden="true"><h2>Filed before<br><span>you look.</span></h2><p>Name a folder YouTube or Music, and it fills itself.</p></div>
+    </div>
+    <div class="meter" aria-hidden="true"><i id="mi"></i></div>
+    <div class="cue" aria-hidden="true">Scroll in</div>
+  </div>
+</section>
+
+<section class="s" id="what" aria-labelledby="what-h">
+  <div class="what">
+    <div data-reveal>
+      <p class="kick">What it does</p>
+      <h2 class="big" id="what-h">Paste a link. Get the file.</h2>
+      <p class="lede">stash reads the page, fetches the best version, joins video and sound, and saves it where you can find it. One engine does the work on Android, Linux and Windows.</p>
+      <div class="kinds" aria-label="Kinds of file"><span style="--c:var(--video)"><i></i>Video</span><span style="--c:var(--audio)"><i></i>Audio</span><span style="--c:var(--photo)"><i></i>Photos</span><span style="--c:var(--gif)"><i></i>GIFs</span><span style="--c:var(--list)"><i></i>Playlists</span></div>
+      <p class="sites" id="sites"></p>
+    </div>
+    <div class="stack" data-reveal aria-label="Three saved files">
+      <div class="tk" style="--c:var(--video)"><div class="th" style="background-image:url(common/img/ink.webp)"></div><div style="min-width:0"><b>ink-in-water.mp4</b><small>1080p · 61 MB</small><span class="pill">Vault › Videos</span></div></div>
+      <div class="tk" style="--c:var(--audio)"><div class="th" style="background-image:url(common/img/ocean.webp)"></div><div style="min-width:0"><b>sunset-drive.m4a</b><small>3:41 · 9.2 MB</small><span class="pill">Vault › Music</span></div></div>
+      <div class="tk" style="--c:var(--photo)"><div class="th" style="background-image:url(common/img/lagoon.webp)"></div><div style="min-width:0"><b>lagoon-from-above.jpg</b><small>5472 × 3648 · 9.1 MB</small><span class="pill">Vault › Photos</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="ways" aria-labelledby="ways-h">
+  <div data-reveal><p class="kick">Ways in</p><h2 class="big" id="ways-h">However the link reaches you.</h2></div>
+  <div class="ways">
+    <div class="tabs" role="tablist" aria-label="Ways to send a link" id="tabs"></div>
+    <div class="view" id="view">
+      <div class="pane" role="tabpanel" id="p-share" aria-labelledby="t-share"><div class="sheet"><div class="grab"></div><div class="apps"><div><i></i>Messages</div><div><i></i>Notes</div><div class="me"><i id="m2"></i>stash</div><div><i></i>Copy</div></div></div><p class="note">On Android, stash sits in the share sheet of every app.</p></div>
+      <div class="pane" role="tabpanel" id="p-paste" aria-labelledby="t-paste"><div class="field"><span>https://…/watch?v=x7Lr2kQf9aE</span><i aria-hidden="true">↓</i></div><p class="note">The paste field opens with the app. Press the arrow and it starts.</p></div>
+      <div class="pane" role="tabpanel" id="p-term" aria-labelledby="t-term"><div class="term"><span class="p">$</span> download "https://…/watch?v=x7Lr2kQf9aE" as music
+<span class="d">saved  sunset-drive.m4a  9.2 MB  → Music</span>
+<span class="p">$</span> download serve --pair
+<span class="d">ready for your phone and browser</span></div><p class="note">Words like 720p, as music or no subtitles set the options.</p></div>
+      <div class="pane" role="tabpanel" id="p-ext" aria-labelledby="t-ext"><div class="menu"><div>Open link in new tab</div><div>Copy link address</div><div class="hi"><span id="m3"></span>Send to stash</div><div>Inspect</div></div><p class="note">The extension for Chromium and Firefox hands links to your computer running download serve.</p></div>
+      <div class="pane" role="tabpanel" id="p-ios" aria-labelledby="t-ios"><div class="sheet"><div class="grab"></div><div class="apps"><div><i></i>AirDrop</div><div><i></i>Mail</div><div class="me"><i id="m4"></i>stash</div><div><i></i>Notes</div></div></div><p class="note">There is no iPhone app. The Shortcut sends the link to your computer, which saves it. It is still being tested.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="s" id="vault" aria-labelledby="vault-h">
+  <div data-reveal><p class="kick">The Vault</p><h2 class="big" id="vault-h">Folders that know what goes in them.</h2><p class="lede">Give a folder a site or a kind of file and stash routes every match there. Name it YouTube and it takes youtube.com. Name it Music and it takes audio from anywhere.</p></div>
+  <div class="vault">
+    <div class="folder" id="folder" data-reveal><div class="back"></div><div class="peek" style="background-image:url(common/img/ink.webp)"></div><div class="peek" style="background-image:url(common/img/aurora.webp)"></div>
+      <div class="front"><div><b>YouTube</b><small>Videos and playlists</small></div><small>Downloads/Stash/YouTube</small></div><span class="auto">↻ youtube.com</span></div>
+    <ul class="routes" id="routes" data-reveal></ul>
+  </div>
+</section>
+
+<section class="s why" id="why" aria-labelledby="why-h">
+  <p class="kick">Why it exists</p>
+  <h2 class="big" id="why-h"></h2>
+  <div class="story"><ul class="wants" id="wants"></ul><div><p class="pain" id="pain"></p><p class="turn" id="turn"></p><p class="light" id="light"></p></div></div>
+  <div class="facts"><span><b>No</b> stash server</span><span><b>No</b> account</span><span><b>One</b> engine, written in Rust</span><span><b>100+</b> sites today</span></div>
+</section>
+
+<section class="s" id="get" aria-labelledby="get-h">
+  <div class="get">
+    <div class="mine"><p class="kick">Get stash</p><h2 class="big" id="get-h">Ready for your <span id="dev">device</span>.</h2>
+      <a class="btn pri" href="#" data-get id="mainget">Get stash</a><p class="n" id="devnote">Private test builds, version 0.2.0.</p></div>
+    <ul class="all" id="all" aria-label="All builds"></ul>
+  </div>
+</section>
+
+<section class="s" id="faq" aria-labelledby="faq-h">
+  <p class="kick">Questions</p><h2 class="big" id="faq-h">Short answers.</h2>
+  <dl class="qs" id="qs"></dl>
+</section>
+</main>
+<footer><a class="brand" href="#top"><span id="m5"></span>stash</a><span>Private test builds · 0.2.0</span><nav aria-label="Footer"><a href="#ways">Ways in</a><a href="#vault">Vault</a><a href="#get">Get stash</a></nav></footer>
+<noscript><style>.step{opacity:1;transform:none}.step+.step{display:none}[data-reveal]{opacity:1;transform:none}</style></noscript>
+<script>
+const S=STASH,$=s=>document.querySelector(s);
+['#m1','#m5'].forEach(s=>$(s).innerHTML=S.markSVG());['#m2','#m4'].forEach(s=>$(s).innerHTML=S.markSVG('#9FF0E4',2));$('#m3').innerHTML=S.markSVG();
+// content from the shared facts
+$('#sites').innerHTML='Works with <b>'+S.SITES.slice(0,12).join(', ')+'</b> and many more.';
+$('#tabs').innerHTML=S.WAYS.map((w,i)=>`<button class="tab" role="tab" id="t-${w.id}" aria-controls="p-${w.id}" aria-selected="${i===0}" tabindex="${i===0?0:-1}"><b>${w.name}</b><small>${w.where}</small><span>${w.code?'<code>'+w.line+'</code>':w.line}</span></button>`).join('');
+const tabs=[...document.querySelectorAll('.tab')];
+function sel(i,focus){tabs.forEach((t,j)=>{t.setAttribute('aria-selected',j===i);t.tabIndex=j===i?0:-1;document.getElementById(t.getAttribute('aria-controls')).classList.toggle('on',j===i)});if(focus)tabs[i].focus()}
+tabs.forEach((t,i)=>{t.onclick=()=>sel(i);t.onkeydown=e=>{const k={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key];if(k){e.preventDefault();sel((i+k+tabs.length)%tabs.length,true)}}});sel(0);
+$('#routes').innerHTML=S.RULES.map(r=>`<li><code>${r.src} · ${r.type}</code><span class="arr" aria-hidden="true"></span><b>${r.folder}</b><em>${r.why[0].toUpperCase()+r.why.slice(1)}.</em></li>`).join('');
+$('#why-h').textContent=S.WHY.title;$('#wants').innerHTML=S.WHY.wants.map(w=>`<li>${w}</li>`).join('');$('#pain').textContent=S.WHY.pain;$('#turn').textContent=S.WHY.turn;$('#light').textContent=S.WHY.light;
+const d=S.device();$('#dev').textContent=d.label;
+const mineB=S.BUILDS.find(b=>b.id===d.build);
+$('#mainget').innerHTML=mineB?`${S.ctaLabel()} <small>${mineB.file}${mineB.size?' · '+mineB.size:''}</small>`:'See all builds';
+if(!mineB)$('#mainget').setAttribute('href','#all');
+$('#devnote').textContent=(d.note?d.note+' ':'')+'Private test builds, version 0.2.0. '+S.notLive;
+$('#all').innerHTML=S.BUILDS.map(b=>`<li class="${b.id===d.build?'me':''}"><b>${b.name}</b><a class="btn sec" href="#" data-get aria-label="Get ${b.name}">Get</a><small>${b.what}${b.size?' · <span class="sz">'+b.file+' · '+b.size+'</span>':''}</small></li>`).join('');
+$('#qs').innerHTML=S.FAQ.map(([q,a])=>`<div><dt>${q}</dt><dd>${a}</dd></div>`).join('');
+document.querySelectorAll('[data-cta],[data-main-cta]').forEach(a=>a.textContent=S.ctaLabel());
+S.wireGets();S.reveal();
+const fol=$('#folder');fol.addEventListener('click',()=>fol.classList.toggle('open'));
+// solid bar once past the wormhole
+const bar=$('#bar');
+// ---------- the wormhole ----------
+const cv=$('#wh'),x=cv.getContext('2d'),warp=$('#top');let W,H,DPR,cx,cy,F,small;
+const imgs={};['ink','lagoon','aurora','bokeh','ocean','forest'].forEach(n=>{const i=new Image();i.src=`common/img/${n}.webp`;imgs[n]=i});
+const KINDS=[['ink','ink-in-water.mp4','#ff6b5e'],['lagoon','lagoon.jpg','#7fa8ff'],['aurora','lights.jpg','#7fa8ff'],['bokeh','city-night.gif','#ffc466'],['ocean','sunset-drive.m4a','#5fd39a'],['forest','pines.mp4','#ff6b5e']];
+const sprites=[];
+function makeSprites(){sprites.length=0;KINDS.forEach(([k,name,c])=>{const s=document.createElement('canvas');s.width=220;s.height=270;const g=s.getContext('2d');
+  g.save();g.beginPath();g.roundRect(0,0,220,270,22);g.clip();g.fillStyle='#161616';g.fillRect(0,0,220,270);
+  const im=imgs[k];if(im.complete&&im.naturalWidth)g.drawImage(im,0,im.naturalHeight*.08,im.naturalWidth,im.naturalWidth*.8,0,0,220,176);
+  g.fillStyle=c;g.fillRect(16,0,188,3);g.fillStyle='#F2F2F0';g.font='600 17px Geist';g.fillText(name,16,212);g.fillStyle='#8f8f8a';g.font='500 13px GeistMono';g.fillText(c==='#5fd39a'?'audio':c==='#ffc466'?'gif':c==='#7fa8ff'?'photo':'video',16,240);
+  g.restore();g.strokeStyle='#ffffff22';g.lineWidth=2;g.beginPath();g.roundRect(1,1,218,268,21);g.stroke();sprites.push(s)})}
+const cards=[];
+function seedCards(){cards.length=0;const n=small?9:14;for(let i=0;i<n;i++)cards.push({th:Math.random()*Math.PI*2,z:.6+i*(5.4/n),s:i%KINDS.length,sp:.18+Math.random()*.1})}
+function size(){W=cv.clientWidth;H=cv.clientHeight;DPR=Math.min(2,devicePixelRatio||1);cv.width=W*DPR;cv.height=H*DPR;x.setTransform(DPR,0,0,DPR,0,0);
+  small=W<760;cx=small?W*.5:W*.62;cy=small?H*.36:H*.47;F=Math.min(W,H)*(small?.55:.62);if(!cards.length)seedCards()}
+let t=0,p=0,travel=0,last=0,run=false,raf=0,flash=0;
+const Z0=.35,Z1=7;
+function ringR(z,time){return 1+.06*Math.sin(z*1.3-time*.6)}
+function proj(a,z,r,time){const tw=a+z*.32+time*.05;const s=F/z;return[cx+Math.cos(tw)*r*s,cy+Math.sin(tw)*r*s*.92]}
+function draw(dt){t+=dt;travel+=dt*(.22+p*.9);
+  x.clearRect(0,0,W,H);
+  const zoom=1+p*p*2.2;F=Math.min(W,H)*(small?.55:.62)*zoom;
+  // core glow
+  const gr=x.createRadialGradient(cx,cy,0,cx,cy,Math.min(W,H)*(.32+p*.6));gr.addColorStop(0,`rgba(159,240,228,${.22+flash*.3})`);gr.addColorStop(.35,'rgba(60,140,132,.10)');gr.addColorStop(1,'rgba(11,11,11,0)');x.fillStyle=gr;x.fillRect(0,0,W,H);
+  // rings, flowing toward you
+  const sp=.55,off=(travel%sp);
+  for(let z=Z1-off;z>Z0;z-=sp){const k=(z-Z0)/(Z1-Z0);const a=Math.min(1,(1-k)*1.6)*Math.min(1,k*6);x.strokeStyle=`rgba(${190-120*k|0},${240},${232},${.07+.32*a})`;x.lineWidth=.6+1.1*(1-k);
+    x.beginPath();for(let i=0;i<=72;i++){const an=i/72*Math.PI*2;const [px,py]=proj(an,z,ringR(z,t),t);i?x.lineTo(px,py):x.moveTo(px,py)}x.stroke()}
+  // warp lines, twisting into the centre
+  const NL=small?20:28;
+  for(let l=0;l<NL;l++){const an=l/NL*Math.PI*2;x.beginPath();for(let s=0;s<=40;s++){const z=Z0+Math.pow(s/40,1.6)*(Z1-Z0);const [px,py]=proj(an,z,ringR(z,t),t);s?x.lineTo(px,py):x.moveTo(px,py)}
+    const lg=x.createLinearGradient(cx,cy,cx+Math.cos(an)*W,cy+Math.sin(an)*W);lg.addColorStop(0,'rgba(159,240,228,.42)');lg.addColorStop(1,'rgba(242,242,240,.05)');x.strokeStyle=lg;x.lineWidth=.7;x.stroke()}
+  // file cards, pulled in and tilted toward the centre
+  cards.sort((a,b)=>b.z-a.z);
+  for(const c of cards){c.z+=dt*c.sp*(1+p*2.4);c.th+=dt*.22/c.z;if(c.z>Z1-1.2){c.z=.55+Math.random()*.4;c.th=Math.random()*Math.PI*2;flash=1}
+    const r=.78,[px,py]=proj(c.th,c.z,r,t),s=F/c.z;const sc=s*(small?.0021:.0016);
+    const k=(c.z-Z0)/(Z1-Z0);const al=Math.min(1,(c.z-.75)*2.2)*Math.max(0,1-Math.pow(k,1.4)*1.15);if(al<=.01)continue;
+    const dx=px-cx,dy=py-cy,ang=Math.atan2(dy,dx);const fs=.42+.25*(1-k);
+    const ux=Math.sin(ang),uy=-Math.cos(ang),vx=Math.cos(ang),vy=Math.sin(ang);const sw=sprites[c.s];if(!sw)continue;
+    x.globalAlpha=al;x.setTransform(DPR*ux*sc,DPR*uy*sc,DPR*vx*sc*fs,DPR*vy*sc*fs,DPR*px,DPR*py);x.drawImage(sw,-110,-135);x.setTransform(DPR,0,0,DPR,0,0);x.globalAlpha=1}
+  flash*=.92;
+  // the stash mark at the centre
+  const ms=(small?3.6:4.2)*(1+p*1.2);x.fillStyle='#9FF0E4';x.shadowColor='rgba(159,240,228,.8)';x.shadowBlur=16+flash*20;
+  S.ARW.forEach(([c,r])=>{x.beginPath();x.arc(cx+(c-2)*ms*2.2,cy+(r-2.5)*ms*2.2,ms*.95,0,7);x.fill()});x.shadowBlur=0;
+  if(p>.8){x.fillStyle=`rgba(11,11,11,${Math.min(1,(p-.8)*5)})`;x.fillRect(0,0,W,H)}
+}
+function loop(ts){const dt=Math.min(.05,(ts-(last||ts))/1000);last=ts;draw(S.RM?0:dt);raf=run?requestAnimationFrame(loop):0}
+function start(){if(run)return;run=true;last=0;raf=requestAnimationFrame(loop)}
+function stop(){run=false;cancelAnimationFrame(raf)}
+const steps=[...document.querySelectorAll('.step')];let cur=0;
+function onScroll(){const r=warp.getBoundingClientRect();const total=warp.offsetHeight-innerHeight;p=Math.min(1,Math.max(0,-r.top/total));
+  const s=p<.3?0:p<.62?1:2;if(s!==cur){steps.forEach((e,i)=>{e.classList.toggle('on',i===s);e.setAttribute('aria-hidden',i!==s)});cur=s}
+  $('#mi').style.transform=`translateY(${p*96}px)`;bar.classList.toggle('solid',r.bottom<innerHeight*.6);
+  if(S.RM)draw(0)}
+addEventListener('scroll',onScroll,{passive:true});
+addEventListener('resize',()=>{size();onScroll();if(!run)draw(0)});
+Promise.all([document.fonts.ready,...Object.values(imgs).map(i=>i.decode().catch(()=>{}))]).then(()=>{makeSprites();size();onScroll();draw(0);if(!S.RM)S.whenVisible($('.stick'),start,stop)});
+size();
+</script>
+</body></html>

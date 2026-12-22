@@ -1,0 +1,11 @@
+@font-face{font-family:Geist;src:url(Geist.woff2) format('woff2');font-weight:100 900;font-display:swap}
+@font-face{font-family:GeistMono;src:url(GeistMono.woff2) format('woff2');font-weight:100 900;font-display:swap}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:fixed;left:12px;top:-60px;z-index:100;background:#F2F2F0;color:#0b0b0b;padding:10px 14px;border-radius:10px;font-weight:600;text-decoration:none}
+.skip:focus{top:12px}
+:focus-visible{outline:2px solid #9FF0E4;outline-offset:3px}
+#stash-toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));z-index:99;transform:translate(-50%,16px);opacity:0;background:#1b1b1b;color:#F2F2F0;border-radius:14px;padding:12px 16px;font:500 14px Geist,system-ui,sans-serif;box-shadow:inset 0 0 0 1px #ffffff1a,0 10px 30px -10px #000;transition:.3s cubic-bezier(.2,.8,.2,1);pointer-events:none;white-space:nowrap}
+#stash-toast.on{opacity:1;transform:translate(-50%,0)}
+.draft{position:relative;outline:1px dashed #ffc46699;outline-offset:8px}
+.draft::before{content:'Draft';position:absolute;top:-30px;left:0;font:600 11px/1 GeistMono,monospace;letter-spacing:.08em;text-transform:uppercase;color:#0b0b0b;background:#ffc466;padding:4px 7px;border-radius:5px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
