@@ -661,3 +661,6 @@
 .s-q.split .dpane{display:block;position:absolute;top:0;bottom:0;left:340px;right:0;background:#121212;border-top-left-radius:22px;overflow:hidden}
 @media (min-width:980px){.s-q.split .qw{width:400px}.s-q.split .dpane{left:400px}}
 .s-q .dempty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--t3)}
+/* the lanes are only 290 wide beside the list: a smaller marble leaves the title room */
+#app.cols .s-q .ol.tone .ball{width:32px;height:32px}
+#app.cols .s-q .ol.tone{gap:8px;padding-right:8px}

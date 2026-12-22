@@ -42,9 +42,11 @@ export { esc, size, fmtT };
 const pics = new Map();
 export function pictureOf(j, host, then) {
   if (!j.thumbnail) return '';
-  const u = pics.get(j.id);
-  if (u === undefined) { pics.set(j.id, ''); Promise.resolve(host.thumb?.({ job: j.id })).then(v => { if (v) { pics.set(j.id, v); then?.() } }).catch(() => { }) }
-  return u || '';
+  let u = pics.get(j.id);
+  if (u === undefined) { u = Promise.resolve(host.thumb?.({ job: j.id })).then(v => { pics.set(j.id, v || ''); return v }).catch(() => { pics.set(j.id, '') }); pics.set(j.id, u) }
+  if (typeof u === 'string') return u;
+  u.then(v => v && then?.()); // everyone who asked while it was loading is told, not only the first
+  return '';
 }
 /** JSON quoting is also CSS string quoting, so an odd address cannot break out of url(). */
 export const paintPic = (el, url, fallback) => { const v = url ? `url(${JSON.stringify(url)}) center/cover` : fallback; if (el._bg !== v) { el._bg = v; el.style.background = v } };

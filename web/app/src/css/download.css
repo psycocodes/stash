@@ -128,13 +128,22 @@
 #app[data-layout=medium] .s-dp .pg,#app[data-layout=wide] .s-dp .pg{--side:max(20px,calc(50% - 205px))}
 #app[data-layout=medium] .s-dp .pg.done,#app[data-layout=wide] .s-dp .pg.done{--side:20px}
 #app[data-layout=wide] .s-dp .pg{--g:.85}
+/* beside the Queue: no header of its own, and the pane's colour shows through */
+.s-dp.dpane .pg{background:none;padding-top:calc(var(--sat) + 32px)}
+.s-dp.dpane .pg.done{padding-top:calc(var(--sat) + 9px)}
 
 /* short (a phone on its side): the ring beside everything else */
 #app[data-layout=short] .s-dp .pg{--g:.55;--rw:clamp(150px,calc(100vh - 140px),250px)}
 #app[data-layout=short] .s-dp .pg:not(.done){display:grid;grid-template-columns:var(--rw) minmax(0,460px);grid-auto-rows:max-content;justify-content:center;align-content:start;column-gap:36px}
-#app[data-layout=short] .s-dp .pg>.top{grid-column:1/-1;justify-self:stretch;min-height:48px}
+#app[data-layout=short] .s-dp .pg>.top{grid-column:1;grid-row:1;justify-self:start;min-height:43px}
 #app[data-layout=short] .s-dp .pg>:not(.top,.rw){grid-column:2}
 #app[data-layout=short] .s-dp .pg>.rw{grid-column:1;grid-row:2/span 8;align-self:center;margin:0}
+#app[data-layout=short] .s-dp .big .pc{font-size:32px}
+#app[data-layout=short] .s-dp .strip div{padding:7px 8px}
+#app[data-layout=short] .s-dp .kv div{min-height:28px}
+#app[data-layout=short] .s-dp .kv dd button{min-height:28px}
+#app[data-layout=short] .s-dp .btns{padding-top:10px;margin-bottom:-8px}
+#app[data-layout=short] .s-dp .btns button{min-height:44px}
 #app[data-layout=short] .s-dp .pg.fail>.rw{--rw:clamp(130px,calc(100vh - 160px),200px);justify-self:center}
 #app[data-layout=short] .s-dp .kids{height:150px}
 #app[data-layout=short] .s-dp .btns{width:100%}
