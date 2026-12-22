@@ -131,10 +131,3 @@ There is no iPhone app. A Shortcut in the share sheet sends the link to your com
 ## From source
 
 See [Build](../README.md#build).
-
-## Making a release
-
-1. Raise `version` in `rust/Cargo.toml`, and `versionCode` and `versionName` in `app/build.gradle.kts`. Push.
-2. `gh workflow run release.yml -f tag=v0.3.0` builds Linux, macOS and Windows, tries both install scripts, and makes the release.
-3. Build the APK on the computer that holds the signing key, then `gh release upload v0.3.0 stash-android.apk`.
-   Android refuses an update signed with any other key.
