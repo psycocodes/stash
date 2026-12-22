@@ -10,7 +10,7 @@ use crate::jobpage::{rate, type_colour};
 use crate::queue::{self, Act, Entry, Group, Jobs, Tone};
 use crate::theme::*;
 use crate::ui::{StashApp, icon, sec_label, short};
-use download_engine::State;
+use stash_engine::State;
 use gpui::{
     Bounds, ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point, ScrollHandle, Stateful, Window, canvas, div,
     fill, img, point, prelude::*, px, size,
@@ -1076,7 +1076,7 @@ pub fn rim_points(w: f32, h: f32, r: f32, o: f32, step: f32) -> Vec<(f32, f32)> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use download_engine::Job;
+    use stash_engine::Job;
 
     #[test]
     fn rim_points_go_round_the_card() {

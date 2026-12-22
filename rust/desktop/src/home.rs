@@ -8,9 +8,9 @@ use crate::grow::Grow;
 use crate::queue::trouble;
 use crate::theme::*;
 use crate::ui::{StashApp, Tab, icon, picture};
-use download_engine::{ErrorCode, Mode, Options};
-use download_engine::links::{extract_links, other_links, without_links};
-use download_engine::rules::MediaType;
+use stash_engine::{ErrorCode, Mode, Options};
+use stash_engine::links::{extract_links, other_links, without_links};
+use stash_engine::rules::MediaType;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ObjectFit, Task, Window, canvas, div, fill, img, point,
     prelude::*, px, size,
@@ -49,7 +49,7 @@ const CHOICE_H: f32 = 34.;
 pub enum Probe {
     Idle,
     Loading(String),
-    Ready(String, Box<download_engine::Probe>),
+    Ready(String, Box<stash_engine::Probe>),
     Failed(String, String),
 }
 

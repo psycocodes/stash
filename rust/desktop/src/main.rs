@@ -28,13 +28,13 @@ mod ui;
 mod vault_sheets;
 mod vault_ui;
 
-use download_engine::{Caps, Engine, finalize};
+use stash_engine::{Caps, Engine, finalize};
 use gpui::{App, AppContext, AssetSource, Bounds, SharedString, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const APP_ID: &str = "dev.download.stash";
+const APP_ID: &str = "dev.stash.desktop";
 /// The app's name, lowercase everywhere (docs/DESIGN.md).
 pub const APP_NAME: &str = "stash";
 

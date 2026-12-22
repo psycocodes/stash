@@ -1,7 +1,7 @@
 //! `Job::live` marks a recording from a live edge, so front ends can show it apart from a download
 //! of unknown size.
 
-use download_engine::{Caps, Engine, Options, State};
+use stash_engine::{Caps, Engine, Options, State};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -36,7 +36,7 @@ fn serve(live: bool) -> String {
     format!("{base}/v.m3u8")
 }
 
-fn run(live: bool) -> download_engine::Job {
+fn run(live: bool) -> stash_engine::Job {
     let dir = std::env::temp_dir().join(format!("dl-live-flag-{}-{live}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let engine = Engine::open(&dir, Caps::default()).unwrap();

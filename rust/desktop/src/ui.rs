@@ -16,8 +16,8 @@ use crate::rail::Rail;
 use crate::settings_ui::{Pick, SettingsUi, ask_about_folder};
 use crate::theme::*;
 use crate::vault_ui::VaultUi;
-use download_engine::jobs::Kind;
-use download_engine::{Engine, ErrorCode, State};
+use stash_engine::jobs::Kind;
+use stash_engine::{Engine, ErrorCode, State};
 use gpui::{
     App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, Image, ImageFormat, KeyBinding, RenderImage, SharedString, Stateful,
     MouseButton, MouseMoveEvent, MouseUpEvent, Subscription, SystemNotification, Window, actions, div, prelude::*, px, svg,
@@ -253,7 +253,7 @@ impl StashApp {
         app
     }
 
-    fn feed(&mut self, changes: download_engine::jobs::Changes, cx: &mut Context<Self>) {
+    fn feed(&mut self, changes: stash_engine::jobs::Changes, cx: &mut Context<Self>) {
         let now = Instant::now();
         for j in &changes.jobs {
             self.speed.entry(j.id).or_default().sample(j.state, j.bytes, now);
@@ -436,7 +436,7 @@ impl StashApp {
         cx.notify();
     }
 
-    pub fn set_prefs(&mut self, f: impl FnOnce(&mut download_engine::Options), cx: &mut Context<Self>) {
+    pub fn set_prefs(&mut self, f: impl FnOnce(&mut stash_engine::Options), cx: &mut Context<Self>) {
         let Ok(core) = &self.core else { return };
         let mut o = core.engine.prefs();
         f(&mut o);
@@ -495,7 +495,7 @@ impl StashApp {
 
 /// Bytes from the engine's thumbnail cache as a picture GPUI can draw.
 pub fn picture(bytes: Vec<u8>) -> Option<Image> {
-    let format = ImageFormat::from_mime_type(download_engine::thumbs::image_type(&bytes)?)?;
+    let format = ImageFormat::from_mime_type(stash_engine::thumbs::image_type(&bytes)?)?;
     Some(Image::from_bytes(format, bytes))
 }
 

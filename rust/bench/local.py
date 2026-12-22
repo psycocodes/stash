@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """local.py OUT.jsonl RUNS NAME=BINARY [NAME=BINARY ...] [--cases a,b] [--latency-ms 20] [--mb-s 0]
 
-Compare builds of the `download` CLI against a server on this machine, so the network plays no part.
+Compare builds of the `stash` CLI against a server on this machine, so the network plays no part.
 Builds alternate within each round. Every run checks the saved bytes, and records wall time, CPU time,
 peak memory (VmHWM), requests, connections and the time from process start to the first media byte.
 `--mb-s` caps what the server sends in all, like a home line; 0 leaves the disk and CPU as the limit.

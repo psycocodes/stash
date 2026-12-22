@@ -1,26 +1,26 @@
 //! Command-line front end over the shared engine, for desktop use, scripting and host testing.
 //!
-//!   download [get] <text with links and words like "720p" or "as music">   queue the links and run the queue
-//!   download - [words]           the same, links from standard input, one per line
-//!   download                     in a terminal: paste links one after the other
-//!   download paste [words]       the links on the clipboard (or piped in)
-//!   download run                 run what is queued
-//!   download queue [--watch]     what is waiting and running
-//!   download history [--limit N] | history clear
-//!   download pause|resume|retry|cancel|remove <id…|all>
-//!   download prefs [words|reset] remembered options
-//!   download serve [--listen IP[:PORT]] [--pair] [--plain-http]   accept links from a phone (docs/IOS-SHORTCUT.md)
-//!   download sites | --sites     per-site status
-//!   download probe <url> | --probe <url>   extractor output as JSON
+//!   stash [get] <text with links and words like "720p" or "as music">   queue the links and run the queue
+//!   stash - [words]           the same, links from standard input, one per line
+//!   stash                        in a terminal: paste links one after the other
+//!   stash paste [words]       the links on the clipboard (or piped in)
+//!   stash run                 run what is queued
+//!   stash queue [--watch]     what is waiting and running
+//!   stash history [--limit N] | history clear
+//!   stash pause|resume|retry|cancel|remove <id…|all>
+//!   stash prefs [words|reset] remembered options
+//!   stash serve [--listen IP[:PORT]] [--pair] [--plain-http]   accept links from a phone (docs/IOS-SHORTCUT.md)
+//!   stash sites | --sites     per-site status
+//!   stash probe <url> | --probe <url>   extractor output as JSON
 //!
 //! Flags anywhere: --out DIR, --data DIR, --jobs N (downloads at once, default 3), --batch-file FILE / -a FILE
 //! (links one per line, "-" = stdin), --no-ffmpeg, --json (stdout becomes JSON lines or one JSON document).
 //! A subcommand is only recognised as the first word; any other first word is text, as before.
 //! stdout carries saved file paths (or JSON); everything else goes to stderr. Exit codes: 0 done, 1 a job
-//! failed or a link was skipped, 2 bad input, 75 the data folder is in use by another download process that did not answer,
+//! failed or a link was skipped, 2 bad input, 75 the data folder is in use by another stash process that did not answer,
 //! 130 interrupted, 141 stdout was closed early (a listing piped into `head`).
 //!
-//! pause|resume|retry|cancel|remove work while another process owns the data folder (`download serve`
+//! pause|resume|retry|cancel|remove work while another process owns the data folder (`stash serve`
 //! or a running download): the request goes to that process, which answers (see `inbox`).
 //!
 //! Live streams record until they end; Ctrl-C stops the recording and keeps it (a second Ctrl-C quits at once).
@@ -31,8 +31,8 @@ mod serve;
 mod style;
 mod ui;
 
-use download_engine::jobs::Store;
-use download_engine::{Caps, Engine, Job, Kind, Options, State, extract, finalize, http::Http};
+use stash_engine::jobs::Store;
+use stash_engine::{Caps, Engine, Job, Kind, Options, State, extract, finalize, http::Http};
 use serde_json::{Value, json};
 use std::fs::{File, TryLockError};
 use std::io::IsTerminal;
@@ -44,7 +44,7 @@ use ui::{Level, Ui};
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
-/// `println!` that ends the program quietly when stdout's reader has gone (`download history | head`),
+/// `println!` that ends the program quietly when stdout's reader has gone (`stash history | head`),
 /// exiting 141 as a process killed by SIGPIPE would.
 macro_rules! say {
     ($($t:tt)*) => {{
@@ -112,6 +112,28 @@ fn die(code: i32, msg: impl std::fmt::Display) -> ! {
     std::process::exit(code)
 }
 
+fn data_dir_from(data_flag: Option<String>, xdg: Option<String>, home: Option<String>) -> (PathBuf, Option<PathBuf>) {
+    if let Some(d) = data_flag {
+        return (PathBuf::from(d), None);
+    }
+    let base = xdg
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(home.unwrap_or_default()).join(".local").join("share"));
+    (base.join("stash-cli"), Some(base.join("download")))
+}
+
+fn migrate_data_dir(new_dir: &Path, old_dir: &Path) {
+    if !new_dir.exists() && old_dir.exists() {
+        if let Some(parent) = new_dir.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::rename(old_dir, new_dir) {
+            eprintln!("warning: could not move {} to {}: {e}", old_dir.display(), new_dir.display());
+        }
+    }
+}
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut take = |flag: &str| -> Option<String> {
@@ -120,9 +142,7 @@ fn main() {
         (i < args.len()).then(|| args.remove(i))
     };
     let out_flag = take("--out");
-    let data = PathBuf::from(take("--data").unwrap_or_else(|| {
-        std::env::var("XDG_DATA_HOME").map(|d| format!("{d}/download")).unwrap_or_else(|_| format!("{}/.local/share/download", std::env::var("HOME").unwrap_or_default()))
-    }));
+    let (data, old_data) = data_dir_from(take("--data"), std::env::var("XDG_DATA_HOME").ok(), std::env::var("HOME").ok());
     let probe = take("--probe");
     let jobs: usize = take("--jobs").map_or(3, |n| n.parse().unwrap_or_else(|_| die(2, "--jobs needs a number")));
     let limit: usize = take("--limit").map_or(20, |n| n.parse().unwrap_or_else(|_| die(2, "--limit needs a number")));
@@ -144,7 +164,7 @@ fn main() {
     let pair = flag("--pair");
     let plain_http = flag("--plain-http");
     if flag("--help") || flag("-h") {
-        // `download serve --help` is the serve page; `download --help` the overview.
+        // `stash serve --help` is the serve page; `stash --help` the overview.
         let topic = args.first().filter(|a| SUBCOMMANDS.contains(&a.as_str())).map(String::as_str);
         return help::print(topic.filter(|t| help::page(Some(t)).is_some()));
     }
@@ -152,11 +172,17 @@ fn main() {
         return sites(json);
     }
     if let Some(u) = probe {
+        if let Some(old) = &old_data {
+            migrate_data_dir(&data, old);
+        }
         return probe_url(&data, &u);
     }
     // An option left over here is one we do not know. Ignoring it would save to the wrong folder without a word.
     if let Some(a) = args.iter().find(|a| a.len() > 1 && a.starts_with('-')) {
-        die(2, format!("unknown option {a}; see `download --help`"));
+        die(2, format!("unknown option {a}; see `stash --help`"));
+    }
+    if let Some(old) = &old_data {
+        migrate_data_dir(&data, old);
     }
     let sub = args.first().filter(|a| SUBCOMMANDS.contains(&a.as_str())).cloned();
     if sub.is_some() {
@@ -165,7 +191,7 @@ fn main() {
     if timing != (None, None, None, None) && !matches!(sub.as_deref(), None | Some("get" | "paste")) {
         die(2, "--from, --to, --stop-after and --stop-at go with a link to save");
     }
-    // `download -`: links from standard input.
+    // `stash -`: links from standard input.
     if matches!(sub.as_deref(), None | Some("get")) && args.iter().any(|a| a == "-") {
         args.retain(|a| a != "-");
         let text = std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| die(2, format!("cannot read standard input: {e}")));
@@ -186,13 +212,13 @@ fn main() {
         Some("help") => match args.as_slice() {
             [] => help::print(None),
             [t] if help::page(Some(t)).is_some() => help::print(Some(t)),
-            [t] => die(2, format!("no help page for \"{t}\"; try `download help`")),
-            _ => die(2, "help takes one topic, like `download help serve`"),
+            [t] => die(2, format!("no help page for \"{t}\"; try `stash help`")),
+            _ => die(2, "help takes one topic, like `stash help serve`"),
         },
         Some("sites") => sites(json),
         Some("probe") => probe_url(&ctx.data, &one_arg(&args, "one link")),
         Some("queue") if args.is_empty() => queue(&ctx, watch),
-        Some("queue") => die(2, "queue takes no links; to save links, use `download get …`"),
+        Some("queue") => die(2, "queue takes no links; to save links, use `stash get …`"),
         Some("history") => match args.as_slice() {
             [] => history(&ctx, limit),
             [c] if c == "clear" => clear_history(&ctx),
@@ -203,14 +229,14 @@ fn main() {
         Some("serve") => serve::run(&ctx, listen.as_deref(), pair, plain_http, web.as_deref()),
         Some("paste") => {
             let text = clipboard().unwrap_or_else(|e| die(2, e));
-            let links = download_engine::links::extract_links(&text);
+            let links = stash_engine::links::extract_links(&text);
             if links.is_empty() {
                 die(2, "No link found on the clipboard");
             }
             // Only the links: words in copied text are not commands. Words on the command line still are.
             get(&ctx, links.into_iter().chain(args).collect::<Vec<_>>().join(" "))
         }
-        Some("run") if !args.is_empty() => die(2, "run takes no links; to save links, use `download get …`"),
+        Some("run") if !args.is_empty() => die(2, "run takes no links; to save links, use `stash get …`"),
         None if args.is_empty() && batch.is_none() => no_words(&ctx),
         _ => {
             // Batch-file lines are links; '#' starts a comment, as in yt-dlp's --batch-file.
@@ -243,7 +269,7 @@ fn sites(json: bool) {
 }
 
 fn probe_url(data: &Path, url: &str) {
-    download_engine::persist::init(data);
+    stash_engine::persist::init(data);
     match extract::extract(&Http::new(), url, &Options::default()) {
         Ok(x) => say!("{}", serde_json::to_string_pretty(&x).unwrap()),
         Err(e) => die(1, e),
@@ -265,7 +291,7 @@ fn try_lock(data: &Path) -> Result<Option<File>, String> {
 
 fn busy(data: &Path) -> ! {
     eprintln!(
-        "error: {} is in use by another download process (`download serve`, or a download still running). Stop it first, or use --data DIR.",
+        "error: {} is in use by another stash process (`stash serve`, or a download still running). Stop it first, or use --data DIR.",
         data.display()
     );
     std::process::exit(75)
@@ -360,7 +386,7 @@ pub fn view(j: &Job, paths: bool) -> Value {
     v
 }
 
-/// An error message with every absolute local path cut down to its file name, for `download serve`'s
+/// An error message with every absolute local path cut down to its file name, for `stash serve`'s
 /// responses: tool output (ffprobe, ffmpeg) quotes the work folder, which must not leave this machine.
 pub fn without_paths(e: &str) -> String {
     let mut out = String::with_capacity(e.len());
@@ -519,7 +545,7 @@ fn exit_after_run(ctx: &Ctx, engine: &Engine, skipped: bool) -> ! {
     std::process::exit(if code == 0 && skipped { 1 } else { code })
 }
 
-/// `download` on its own: the prompt in a terminal, else the queue if it has work, else the help.
+/// `stash` on its own: the prompt in a terminal, else the queue if it has work, else the help.
 fn no_words(ctx: &Ctx) {
     if !ctx.ui.json && ctx.ui.tty && std::io::stdin().is_terminal() {
         return prompt(ctx);
@@ -683,7 +709,7 @@ fn clear_history(ctx: &Ctx) {
 
 fn control(ctx: &Ctx, action: &str, args: &[String]) {
     if args.is_empty() {
-        die(2, format!("{action} takes job numbers (see `download queue`) or `all`"));
+        die(2, format!("{action} takes job numbers (see `stash queue`) or `all`"));
     }
     let all = args.iter().any(|a| a == "all");
     let ids: Vec<u64> = args
@@ -709,7 +735,7 @@ fn control(ctx: &Ctx, action: &str, args: &[String]) {
             match inbox::send(&ctx.data, &req, Duration::from_secs(5), || try_lock(&ctx.data).ok().flatten()) {
                 Ok(inbox::Sent::Answered(r)) => {
                     if let Some(e) = r.error {
-                        die(1, format!("the other download process refused: {e}"));
+                        die(1, format!("the other stash process refused: {e}"));
                     }
                     (r.results, None, Some(r.owner))
                 }
@@ -747,14 +773,14 @@ fn control(ctx: &Ctx, action: &str, args: &[String]) {
         && changed > 0
         && !ctx.ui.json
     {
-        let who = if owner == "serve" { "`download serve`" } else { "the download already running" };
+        let who = if owner == "serve" { "`stash serve`" } else { "the download already running" };
         let then = if matches!(action, "resume" | "retry" | "now") { " and runs it there" } else { "" };
         ctx.ui.note(Level::Info, &format!("done by {who}{then}"));
     }
     if failed {
         std::process::exit(1);
     }
-    // A resumed or retried job runs now, as `download run` would.
+    // A resumed or retried job runs now, as `stash run` would.
     if let Some((_guard, engine)) = engine
         && matches!(action, "resume" | "retry" | "now")
         && changed > 0
@@ -775,7 +801,7 @@ fn prefs(ctx: &Ctx, args: &[String]) {
             None => "follow the link",
         };
         let rows = [
-            ("mode", if o.mode == download_engine::Mode::Audio { "audio only".to_string() } else { "video".to_string() }),
+            ("mode", if o.mode == stash_engine::Mode::Audio { "audio only".to_string() } else { "video".to_string() }),
             ("height", o.max_height.map_or("best".into(), |h| format!("up to {h}p"))),
             ("format", if o.compat { "compatible (H.264 + AAC)".into() } else { "original".into() }),
             ("subtitles", if o.subtitles { "saved when the site has them".into() } else { "off".into() }),
@@ -829,7 +855,7 @@ fn clipboard() -> Result<String, String> {
             return Ok(String::from_utf8_lossy(&o.stdout).into_owned());
         }
     }
-    Err("no clipboard tool found (install wl-clipboard or xclip), or pipe the text in: … | download paste".into())
+    Err("no clipboard tool found (install wl-clipboard or xclip), or pipe the text in: … | stash paste".into())
 }
 
 #[cfg(test)]
@@ -856,5 +882,43 @@ mod paths_tests {
         assert_eq!(without_paths("open C:\\Users\\me\\x.mp4 failed"), "open x.mp4 failed");
         assert_eq!(without_paths("HTTP 404 for https://example.com/a/b.mp4"), "HTTP 404 for https://example.com/a/b.mp4");
         assert_eq!(without_paths("1/2 parts and / alone"), "1/2 parts and / alone");
+    }
+
+    #[test]
+    fn data_dir_uses_stash_cli_and_migrates_old_folder() {
+        use std::path::PathBuf;
+        // Default uses ~/.local/share/stash-cli (not stash, which belongs to desktop).
+        let (new_d, old_d) = super::data_dir_from(None, None, Some("/home/u".into()));
+        assert_eq!(new_d, PathBuf::from("/home/u/.local/share/stash-cli"));
+        assert_eq!(old_d, Some(PathBuf::from("/home/u/.local/share/download")));
+
+        // XDG_DATA_HOME overrides the base folder.
+        let (new_d, old_d) = super::data_dir_from(None, Some("/xdg".into()), Some("/home/u".into()));
+        assert_eq!(new_d, PathBuf::from("/xdg/stash-cli"));
+        assert_eq!(old_d, Some(PathBuf::from("/xdg/download")));
+
+        // --data wins and skips migration.
+        let (new_d, old_d) = super::data_dir_from(Some("/custom".into()), Some("/xdg".into()), Some("/home/u".into()));
+        assert_eq!(new_d, PathBuf::from("/custom"));
+        assert_eq!(old_d, None);
+
+        // Renames old -> new when new does not exist.
+        let root = std::env::temp_dir().join(format!("stash-cli-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let old = root.join("download");
+        let new = root.join("stash-cli");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("marker"), b"ok").unwrap();
+        super::migrate_data_dir(&new, &old);
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(new.join("marker")).unwrap(), b"ok");
+
+        // Does not touch existing new dir even if old exists again.
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("marker"), b"old").unwrap();
+        super::migrate_data_dir(&new, &old);
+        assert!(old.exists());
+        assert_eq!(std::fs::read(new.join("marker")).unwrap(), b"ok");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

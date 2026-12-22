@@ -1,4 +1,4 @@
-//! `download serve` is a trust boundary: these run the real binary on 127.0.0.1 with scratch folders
+//! `stash serve` is a trust boundary: these run the real binary on 127.0.0.1 with scratch folders
 //! and send it good and bad requests over a socket. No internet is used.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_download");
+const BIN: &str = env!("CARGO_BIN_EXE_stash");
 
 struct Server {
     child: Child,

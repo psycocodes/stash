@@ -1,4 +1,4 @@
-use download_engine::{Caps, Engine, Options, State};
+use stash_engine::{Caps, Engine, Options, State};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::{Duration, Instant};

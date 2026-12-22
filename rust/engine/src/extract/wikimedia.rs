@@ -18,7 +18,7 @@ pub const NAME: &str = "wikimedia";
 
 /// Wikimedia's Robot Policy blocks fake browser UAs with HTTP 403 on some paths and asks for an
 /// identifying application User-Agent.
-pub(crate) const USER_AGENT: &str = concat!("download-engine/", env!("CARGO_PKG_VERSION"), " (media downloader)");
+pub(crate) const USER_AGENT: &str = concat!("stash-engine/", env!("CARGO_PKG_VERSION"), " (media downloader)");
 
 pub fn matches(host: &str) -> bool {
     matches!(host, "commons.wikimedia.org" | "commons.m.wikimedia.org")

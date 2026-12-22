@@ -12,7 +12,7 @@ use crate::http::Http;
 use crate::model::{Extracted, Media, Options};
 
 pub const NAME: &str = "radiogarden";
-const UA: (&str, &str) = ("User-Agent", "download-engine/0.1");
+const UA: (&str, &str) = ("User-Agent", "stash-engine/0.1");
 
 pub fn matches(host: &str) -> bool {
     matches!(host, "radio.garden" | "www.radio.garden")

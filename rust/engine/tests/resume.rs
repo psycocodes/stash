@@ -1,4 +1,4 @@
-use download_engine::{download, http::Http, model::{Format, Protocol}};
+use stash_engine::{download, http::Http, model::{Format, Protocol}};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},

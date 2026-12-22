@@ -14,7 +14,7 @@ import json, os, resource, shutil, subprocess, sys, tempfile, time
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.abspath(__file__))
-OURS = os.environ.get("OURS", os.path.join(HERE, "..", "target", "release", "download"))
+OURS = os.environ.get("OURS", os.path.join(HERE, "..", "target", "release", "stash"))
 # yt-dlp is a development-only oracle here, never a runtime dependency of the app.
 YTDLP_DIR = os.environ.get("YTDLP_DIR", f"{HOME}/.cache/download-dev/yt-dlp")
 YTDLP = ["python3", "-I", "-c", f"import sys; sys.path.insert(0,{YTDLP_DIR!r}); from yt_dlp import main; main()", "--ignore-config"]

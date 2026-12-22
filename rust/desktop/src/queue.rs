@@ -2,8 +2,8 @@
 //! rules the Queue page draws from: groups, the spotlight pick, row text and row actions.
 
 use crate::news::Finished;
-use download_engine::jobs::Changes;
-use download_engine::{ErrorCode, Job, Kind, Options, State};
+use stash_engine::jobs::Changes;
+use stash_engine::{ErrorCode, Job, Kind, Options, State};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
@@ -187,7 +187,7 @@ pub fn trouble(code: Option<ErrorCode>) -> Trouble {
         E::DiskFull => ("Not enough space", "There is not enough space left. Free some up, then try again. What was downloaded is kept.", Act::Retry),
         E::FolderLost => ("Can't open the folder", "stash can no longer open the folder it saves to. Choose it again to carry on.", Act::ChooseFolder),
         E::Unsupported => ("Not supported", "stash does not support this link.", Act::Remove),
-        E::Empty => (download_engine::errors::EMPTY, download_engine::errors::EMPTY, Act::Remove),
+        E::Empty => (stash_engine::errors::EMPTY, stash_engine::errors::EMPTY, Act::Remove),
         E::Internal => ("Something went wrong", "Something went wrong in stash.", Act::Retry),
     };
     Trouble { row, page, fix }
@@ -381,7 +381,7 @@ pub fn actions(j: &Job) -> &'static [Act] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use download_engine::Engine;
+    use stash_engine::Engine;
 
     fn job(id: u64, state: State) -> Job {
         let mut j: Job = serde_json::from_value(serde_json::json!({
@@ -423,7 +423,7 @@ mod tests {
         let mut m = Jobs::default();
         // As the engine settles it: running while any item is.
         let mut p = job(1, State::Running);
-        p.items = Some(download_engine::Items { total: 3, saved: 1, failed: 0 });
+        p.items = Some(stash_engine::Items { total: 3, saved: 1, failed: 0 });
         p.kind = Kind::Playlist;
         p.title = Some("Road trip (3 items)".into());
         let mut kids = vec![job(2, State::Done), job(3, State::Running), job(4, State::Queued)];
@@ -442,7 +442,7 @@ mod tests {
         m.jobs.get_mut(&3).unwrap().state = State::Failed;
         m.jobs.get_mut(&4).unwrap().state = State::Done;
         let p = m.jobs.get_mut(&1).unwrap();
-        (p.state, p.items) = (State::Done, Some(download_engine::Items { total: 3, saved: 2, failed: 1 }));
+        (p.state, p.items) = (State::Done, Some(stash_engine::Items { total: 3, saved: 2, failed: 1 }));
         let e = m.entry(1).unwrap();
         assert_eq!(group(&e.job), Group::NeedsYou, "any failed item needs you");
         assert_eq!(e.job.error.as_deref(), Some("2 of 3 saved, 1 failed"));

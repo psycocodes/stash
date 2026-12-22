@@ -8,8 +8,8 @@
 use crate::queue_ui::RAIL;
 use crate::theme::*;
 use crate::ui::{StashApp, icon, picture, round, short};
-use download_engine::rules::{MediaType, Rule, Tree};
-use download_engine::vault::{FileEntry, FolderEntry, Listing};
+use stash_engine::rules::{MediaType, Rule, Tree};
+use stash_engine::vault::{FileEntry, FolderEntry, Listing};
 use gpui::{
     Bounds, ClickEvent, ContentMask, Context, Div, FontWeight, Image, MouseButton, MouseDownEvent, ObjectFit, PathBuilder, Pixels, Stateful,
     Window, canvas, div, fill, img, linear_color_stop, linear_gradient, point, prelude::*, px, size,
@@ -294,12 +294,12 @@ impl StashApp {
     pub fn refresh_vault(&mut self, cx: &mut Context<Self>) {
         let (Ok(core), Some(base)) = (self.core.clone(), self.out_dir()) else { return };
         let tree = core.engine.folders();
-        let listing = download_engine::vault::list(&base, &self.vault.rel, &tree);
+        let listing = stash_engine::vault::list(&base, &self.vault.rel, &tree);
         if listing.is_err() && !self.vault.rel.is_empty() {
             self.vault.rel.clear();
             return self.refresh_vault(cx);
         }
-        self.vault.root = download_engine::vault::list(&base, "", &tree).unwrap_or_default();
+        self.vault.root = stash_engine::vault::list(&base, "", &tree).unwrap_or_default();
         let (mut kinds, mut times, mut wanted) = (HashMap::new(), HashMap::new(), Vec::new());
         let lists = std::iter::once(&self.vault.root).chain(listing.iter());
         for l in lists {
@@ -836,7 +836,7 @@ mod tests {
 
     #[test]
     fn rule_sentences_read_like_the_dialog() {
-        use download_engine::rules::Origin;
+        use stash_engine::rules::Origin;
         let site = Rule { host: Some("youtube.com".into()), media: None, origin: Origin::Inferred };
         assert_eq!(rule_sentence(Some(&site), ""), "Links from youtube.com save here.");
         let ty = Rule { host: None, media: Some(MediaType::Audio), origin: Origin::Explicit };

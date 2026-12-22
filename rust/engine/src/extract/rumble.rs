@@ -18,7 +18,7 @@ use super::{file_format, hls_format};
 
 /// Rumble's Cloudflare refuses a browser User-Agent from a non-browser TLS client (403 four times in
 /// five on 2026-12-15) and accepts a plain tool name.
-const UA: (&str, &str) = ("User-Agent", "download-engine/0.1");
+const UA: (&str, &str) = ("User-Agent", "stash-engine/0.1");
 use crate::http::Http;
 use crate::model::{Extracted, Format, Media, Options};
 use regex::Regex;

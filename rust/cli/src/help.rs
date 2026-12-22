@@ -1,4 +1,4 @@
-//! `download help [topic]`: the overview and one page per command, in the CLI's quiet monochrome look.
+//! `stash help [topic]`: the overview and one page per command, in the CLI's quiet monochrome look.
 //!
 //! Pages are written in a tiny markup so they stay readable here and render the same everywhere:
 //!   `# Title`          a heading (bold in a terminal)
@@ -11,56 +11,56 @@ use crate::style::{Color, Style, cells, size_of, wrap};
 use std::io::IsTerminal;
 
 const OVERVIEW: &str = "\
-download | save media from links, from the command line (stash)
+stash | save media from links, from the command line (stash)
 
-  download <link> | save it here, best quality
-  download | paste links one after the other
-  download queue | what is waiting and running
-  download help <command> | one command in full
+  stash <link> | save it here, best quality
+  stash | paste links one after the other
+  stash queue | what is waiting and running
+  stash help <command> | one command in full
 
 # Usage
-  download <link…> [words] | save the links into this folder, best quality
-  download <command> [args] | one of the commands below
+  stash <link…> [words] | save the links into this folder, best quality
+  stash <command> [args] | one of the commands below
 
 # Quick start
   download https://youtu.be/dQw4w9WgXcQ | one video, best quality
   download https://youtu.be/dQw4w9WgXcQ 720p | at most 720p
-  download <playlist link> as music | every item, audio only
-  download paste | the link you just copied
-  download queue | what is downloading right now
+  stash <playlist link> as music | every item, audio only
+  stash paste | the link you just copied
+  stash queue | what is downloading right now
 
 # Save
-  download <link…> [words] | queue the links and download them (also: download get …)
-  download paste [words] | links from the clipboard, or from text piped in
-  download -a FILE | links from a file, one per line (- reads stdin)
-  download - [words] | links from standard input, one per line
-  download run | finish what is queued, after Ctrl-C or a crash
+  stash <link…> [words] | queue the links and download them (also: stash get …)
+  stash paste [words] | links from the clipboard, or from text piped in
+  stash -a FILE | links from a file, one per line (- reads stdin)
+  stash - [words] | links from standard input, one per line
+  stash run | finish what is queued, after Ctrl-C or a crash
 
 # Watch
-  download queue [--watch] | waiting, running, paused and failed downloads
-  download history [--limit N] | saved, failed and canceled, newest first
-  download history clear | forget finished entries (files stay)
+  stash queue [--watch] | waiting, running, paused and failed downloads
+  stash history [--limit N] | saved, failed and canceled, newest first
+  stash history clear | forget finished entries (files stay)
 
 # Control  (works while another download or serve is running)
-  download pause <#…|all> | stop for now, keep what is downloaded
-  download resume <#…|all> | carry on from where it stopped
-  download retry <#…|all> | try a failed download again
-  download cancel <#…|all> | stop and drop the partial download
-  download remove <#…|all> | take it off the list
+  stash pause <#…|all> | stop for now, keep what is downloaded
+  stash resume <#…|all> | carry on from where it stopped
+  stash retry <#…|all> | try a failed download again
+  stash cancel <#…|all> | stop and drop the partial download
+  stash remove <#…|all> | take it off the list
 
 # Settings
-  download prefs | show the options every download starts from
-  download prefs <words> | remember options, e.g. download prefs as music 1080p
-  download prefs reset | back to video, best quality
+  stash prefs | show the options every download starts from
+  stash prefs <words> | remember options, e.g. stash prefs as music 1080p
+  stash prefs reset | back to video, best quality
 
 # Phone
-  download serve | take links from a phone or a browser (download help serve)
+  stash serve | take links from a phone or a browser (stash help serve)
 
 # Info
-  download sites | what each site supports
-  download probe <link> | what the site offers for a link, as JSON
+  stash sites | what each site supports
+  stash probe <link> | what the site offers for a link, as JSON
 
-# Words  (anywhere after the link; download help words)
+# Words  (anywhere after the link; stash help words)
   as music, audio, mp3 | audio only
   720p, 1080p, 4k, hd, best | highest quality to fetch
   compatible | H.264 + AAC, plays everywhere (needs ffmpeg)
@@ -70,18 +70,18 @@ download | save media from links, from the command line (stash)
 # Flags  (anywhere on the line)
   --out DIR | where files are saved (default: this folder)
   --jobs N | downloads at once (default 3)
-  --json | machine-readable output on stdout (download help json)
-  --data DIR | queue and settings folder (default ~/.local/share/download)
+  --json | machine-readable output on stdout (stash help json)
+  --data DIR | queue and settings folder (default ~/.local/share/stash-cli)
   --from T, --to T | save only this part of one video or audio; T is 90, 1:30 or 1:02:03 (needs ffmpeg)
   --stop-after T | end a live recording once it holds this much; pauses do not count
   --stop-at UNIX | end a live recording at this Unix time, as `date -d 21:30 +%s` prints
   --no-ffmpeg | do not use ffmpeg; pick formats that come as one ready file
-  -h, --help | this page; download <command> --help for one command
+  -h, --help | this page; stash <command> --help for one command
 
-> More: download help <command>, for example download help serve. Topics: get, paste, run, queue, history, pause, resume, retry, cancel, remove, now, prefs, serve, sites, probe, words, json, exit.";
+> More: stash help <command>, for example stash help serve. Topics: get, paste, run, queue, history, pause, resume, retry, cancel, remove, now, prefs, serve, sites, probe, words, json, exit.";
 
 const GET: &str = "\
-download <link…> [words] | save media from links (also: download get …)
+stash <link…> [words] | save media from links (also: stash get …)
 
 # What it does
 > Finds every link in what you type, queues one download per link, and runs the queue until it is done. A link given twice is taken once; one that cannot be taken is named and skipped, and the exit code is then 1. Three run at once (--jobs N). Files are saved in the current folder unless you pass --out DIR, named after the title. The saved path of each file is printed on stdout, so scripts can use it.
@@ -90,47 +90,47 @@ download <link…> [words] | save media from links (also: download get …)
   download https://youtu.be/dQw4w9WgXcQ | best quality, video
   download https://youtu.be/dQw4w9WgXcQ 1080p no subtitles | at most 1080p, no captions
   download \"https://… https://… as music\" | two links, both audio only
-  download --out ~/Music <playlist link> as music | the whole playlist into ~/Music
-  download -a links.txt 720p | every link in a file
-  download - < links.txt | the same, from standard input
+  stash --out ~/Music <playlist link> as music | the whole playlist into ~/Music
+  stash -a links.txt 720p | every link in a file
+  stash - < links.txt | the same, from standard input
 
 # While it runs
 > One download shows its name, where it goes, a wide bar and what it is doing. Several get a row each: bar, percentage, name, size and speed. A live stream shows a red dot and the time recorded. A failure says what happened and what to type.
-  Ctrl-C | stop: live recordings are finished and kept, the rest continue next time (download run)
+  Ctrl-C | stop: live recordings are finished and kept, the rest continue next time (stash run)
   Ctrl-C twice | quit at once
-  another terminal | download pause 2, download queue … still work
+  another terminal | stash pause 2, stash queue … still work
 
 # Words
-> Words like 720p, as music or no subtitles change the options for this command only, on top of your preferences (download prefs). See download help words.";
+> Words like 720p, as music or no subtitles change the options for this command only, on top of your preferences (stash prefs). See stash help words.";
 
 const PASTE: &str = "\
-download paste [words] | save the links you copied
+stash paste [words] | save the links you copied
 
 # What it does
 > Reads the clipboard (wl-paste, xclip, xsel, pbpaste or PowerShell, whichever is installed) and saves every link in it. Only the links are taken from copied text: a caption that says \"music\" does not switch to audio. Words you type after paste still count.
 
 # Examples
-  download paste | the copied link, with your preferences
-  download paste as music | the copied link, audio only
-  echo \"https://…\" | download paste | text piped in instead of the clipboard
+  stash paste | the copied link, with your preferences
+  stash paste as music | the copied link, audio only
+  echo \"https://…\" | stash paste | text piped in instead of the clipboard
 
 # If it says no clipboard tool
 > Install wl-clipboard (Wayland) or xclip (X11), or pipe the text in.";
 
 const RUN: &str = "\
-download run | finish what is queued
+stash run | finish what is queued
 
 # What it does
 > Runs everything still waiting: downloads stopped with Ctrl-C, ones left by a crash, and ones resumed or retried. Partly downloaded files carry on from where they stopped. Downloads that finished but were not merged yet are merged first.
 
 # Example
-  download run --jobs 5 | five at once";
+  stash run --jobs 5 | five at once";
 
 const QUEUE: &str = "\
-download queue [--watch] | what is waiting and running
+stash queue [--watch] | what is waiting and running
 
 # What it shows
-> One row per download that is not finished: its number, its state or progress bar, the name and the site. Saved and canceled ones are in download history. The number (#3) is what pause, resume, retry, cancel and remove take.
+> One row per download that is not finished: its number, its state or progress bar, the name and the site. Saved and canceled ones are in stash history. The number (#3) is what pause, resume, retry, cancel and remove take.
 
 # Options
   --watch | keep redrawing until Ctrl-C
@@ -142,23 +142,23 @@ download queue [--watch] | what is waiting and running
   ● live 03:12 | recording a live stream (red)
   joining | joining video and audio with ffmpeg
   paused 42% | stopped by you, partial download kept
-  ✕ failed | see the reason in download history; download retry <#>
+  ✕ failed | see the reason in stash history; stash retry <#>
 
-> Safe to run while another download or download serve is running: it only reads.";
+> Safe to run while another download or stash serve is running: it only reads.";
 
 const HISTORY: &str = "\
-download history [--limit N] | saved, failed and canceled downloads
+stash history [--limit N] | saved, failed and canceled downloads
 
 # What it shows
 > Newest first, 20 unless --limit says otherwise. Saved ones show ✓ and where the file is. Failed ones show ✕ and the reason, in red.
 
 # Examples
-  download history --limit 50 | more entries
-  download history --json | {\"jobs\":[…]} for scripts
-  download history clear | forget finished entries; saved files are not touched";
+  stash history --limit 50 | more entries
+  stash history --json | {\"jobs\":[…]} for scripts
+  stash history clear | forget finished entries; saved files are not touched";
 
 const CONTROL: &str = "\
-download pause|resume|retry|cancel|remove|now <#…|all> | change downloads in the queue
+stash pause|resume|retry|cancel|remove|now <#…|all> | change downloads in the queue
 
 # Actions
   pause | stop for now; what is downloaded so far is kept
@@ -169,13 +169,13 @@ download pause|resume|retry|cancel|remove|now <#…|all> | change downloads in t
   now | do it now: it starts first and other running downloads wait (a live recording keeps going)
 
 # Examples
-  download pause 3 | one download (#3 works too)
-  download pause 3 4 7 | several
-  download cancel all | every download it applies to
-  download retry all --json | {\"event\":\"retry\",\"id\":…} per download
+  stash pause 3 | one download (#3 works too)
+  stash pause 3 4 7 | several
+  stash cancel all | every download it applies to
+  stash retry all --json | {\"event\":\"retry\",\"id\":…} per download
 
 # While something else is running
-> If download serve or another download is running, the request is handed to it and it answers: you see done by `download serve`, and that process shows pause #3 (asked by another process). resume and retry then run the download there; otherwise they run it here, like download run.
+> If stash serve or another download is running, the request is handed to it and it answers: you see done by `stash serve`, and that process shows pause #3 (asked by another process). resume and retry then run the download there; otherwise they run it here, like stash run.
 
 # Where it is saved
 > In the folder it was first meant for, wherever you type this. --out DIR moves it there instead.
@@ -187,16 +187,16 @@ download pause|resume|retry|cancel|remove|now <#…|all> | change downloads in t
   75 | the running process did not answer within 5 seconds";
 
 const PREFS: &str = "\
-download prefs [words|reset] | the options every download starts from
+stash prefs [words|reset] | the options every download starts from
 
 # Examples
-  download prefs | show them
-  download prefs as music 1080p | audio only, at most 1080p, from now on
-  download prefs compatible no subtitles | H.264 + AAC, no captions
-  download prefs reset | back to video, best quality, original format
+  stash prefs | show them
+  stash prefs as music 1080p | audio only, at most 1080p, from now on
+  stash prefs compatible no subtitles | H.264 + AAC, no captions
+  stash prefs reset | back to video, best quality, original format
 
 # How words combine
-> Preferences are the starting point. Words on a single command (download <link> 720p) change only that command. download prefs shows what it understood before saving. The words are listed in download help words.";
+> Preferences are the starting point. Words on a single command (stash <link> 720p) change only that command. stash prefs shows what it understood before saving. The words are listed in stash help words.";
 
 const WORDS: &str = "\
 words | options you can type in plain words, after a link or after prefs
@@ -225,13 +225,13 @@ words | options you can type in plain words, after a link or after prefs
 > Words inside a link never count: https://site/music/video stays a video. Unknown words are ignored.";
 
 const SERVE: &str = "\
-download serve [--listen IP[:PORT]] [--pair] [--plain-http] [--web DIR] | take links from a phone or a browser
+stash serve [--listen IP[:PORT]] [--pair] [--plain-http] [--web DIR] | take links from a phone or a browser
 
 # What it does
 > Runs a small private server. The iPhone Shortcut, the browser extension or the web app sends it links; this computer downloads them into --out. Files stay on this computer. iPhone setup, step by step: docs/IOS-SHORTCUT.md.
 
 # First time
-  download serve --pair --out ~/Videos | prints a token once; put it in the Shortcut, the extension or the web app
+  stash serve --pair --out ~/Videos | prints a token once; put it in the Shortcut, the extension or the web app
   tailscale serve --bg 127.0.0.1:8765 | reach it from the phone over HTTPS, on your tailnet only
 
 # Options
@@ -242,18 +242,18 @@ download serve [--listen IP[:PORT]] [--pair] [--plain-http] [--web DIR] | take l
   --json | {\"event\":\"listening\",…} and job events on stdout
 
 # What it accepts
-> One link or several per request, with typed options (mode, max_height, subtitles, compat, playlist, start, end, stop_after, stop_at), and only with the token. It never listens on every network or on a public address, refuses requests from other web pages, and never sends back where files are on disk. While it runs, download queue, history and pause … work from another terminal.
+> One link or several per request, with typed options (mode, max_height, subtitles, compat, playlist, start, end, stop_after, stop_at), and only with the token. It never listens on every network or on a public address, refuses requests from other web pages, and never sends back where files are on disk. While it runs, stash queue, history and pause … work from another terminal.
 
 # Stop
   Ctrl-C | stop; unfinished downloads continue next time";
 
 const SITES: &str = "\
-download sites | what each supported site can do
+stash sites | what each supported site can do
 
 > One line per site: what downloads, what needs sign-in, and known limits. Other links are tried as plain files or streams. --json gives [{\"site\",\"notes\"}].";
 
 const PROBE: &str = "\
-download probe <link> | what a site offers for a link, as JSON
+stash probe <link> | what a site offers for a link, as JSON
 
 > Prints the title, formats, streams and subtitles the extractor found, without downloading. Useful when a link does not download the way you expect, and for bug reports.";
 
@@ -262,13 +262,13 @@ const JSON: &str = "\
 
 > With --json, stdout carries only JSON; people-facing messages stay on stderr.
 
-  download <link> --json | one line per event: queued, done, failed, retry, state, each with the download
-  download pause 3 --json | {\"event\":\"pause\",\"id\":3}
-  download queue --json | {\"jobs\":[…]}
-  download history --json | {\"jobs\":[…]}
-  download prefs --json | the options
-  download sites --json | [{\"site\",\"notes\"}]
-  download serve --json | paired, listening, then download events
+  stash <link> --json | one line per event: queued, done, failed, retry, state, each with the download
+  stash pause 3 --json | {\"event\":\"pause\",\"id\":3}
+  stash queue --json | {\"jobs\":[…]}
+  stash history --json | {\"jobs\":[…]}
+  stash prefs --json | the options
+  stash sites --json | [{\"site\",\"notes\"}]
+  stash serve --json | paired, listening, then download events
 
 > A download has id, kind, state, url, title, site, progress (0 to 1), bytes, live, error, files, options, created and updated; a playlist also has items.";
 
@@ -280,7 +280,7 @@ exit codes | what the number after a command means
   2 | the command was not understood (a bad number, a missing link, an unknown option value)
   75 | the queue folder is in use by another download that did not answer; stop it or use --data DIR
   130 | stopped with Ctrl-C
-  141 | the reader of stdout went away, as in download history | head -1";
+  141 | the reader of stdout went away, as in stash history | head -1";
 
 /// The page for `topic`, or None when there is no such page.
 pub fn page(topic: Option<&str>) -> Option<&'static str> {
@@ -317,7 +317,7 @@ pub fn print(topic: Option<&str>) {
     let mut o = std::io::stdout().lock();
     for line in lines {
         if let Err(e) = writeln!(o, "{}", st.plain(&line)) {
-            // `download help | head`: end quietly, as a process killed by SIGPIPE would.
+            // `stash help | head`: end quietly, as a process killed by SIGPIPE would.
             std::process::exit(if e.kind() == std::io::ErrorKind::BrokenPipe { 141 } else { 1 });
         }
     }

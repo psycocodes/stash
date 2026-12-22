@@ -1,10 +1,10 @@
 //! Read-only metadata for the Android share sheet. Signed stream URLs and request headers stay in Rust.
 
 use crate::ANDROID_CAPS;
-use download_engine::extract;
-use download_engine::http::Http;
-use download_engine::model::{Extracted, Media, Mode, Options, Protocol};
-use download_engine::select;
+use stash_engine::extract;
+use stash_engine::http::Http;
+use stash_engine::model::{Extracted, Media, Mode, Options, Protocol};
+use stash_engine::select;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -79,7 +79,7 @@ fn choice(m: &Media, options: &Options, live: bool) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use download_engine::model::Format;
+    use stash_engine::model::Format;
 
     #[test]
     fn animated_gif_choices_are_labelled_gif() {

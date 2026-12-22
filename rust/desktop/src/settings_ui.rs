@@ -13,8 +13,8 @@ use crate::theme::*;
 use crate::queue::Act;
 use crate::ui::{StashApp, Tab, icon};
 use crate::vault_sheets::dialog;
-use download_engine::jobs::Kind;
-use download_engine::{ErrorCode, Mode, State, extract};
+use stash_engine::jobs::Kind;
+use stash_engine::{ErrorCode, Mode, State, extract};
 use gpui::{ClickEvent, Context, Div, FontWeight, Stateful, Task, Window, div, prelude::*, px};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -227,7 +227,7 @@ impl StashApp {
         ];
         let about = vec![
             row("ab-version", "info", "Version", &format!("stash {} · desktop", env!("CARGO_PKG_VERSION")), None).into_any(),
-            row("ab-engine", "engine", "Engine", &format!("{} · {} sites · runs on this computer", download_engine::VERSION, extract::SITES.len()), None).into_any(),
+            row("ab-engine", "engine", "Engine", &format!("{} · {} sites · runs on this computer", stash_engine::VERSION, extract::SITES.len()), None).into_any(),
             row("ab-licenses", "doc", "Licenses", "Geist, Geist Mono and Bricolage Grotesque (SIL OFL 1.1), GPUI (Apache-2.0)", None).into_any(),
         ];
         let downloads_group = group("DOWNLOADS", downloads);
@@ -296,7 +296,7 @@ impl StashApp {
                 .child(div().mt(px(4.)).text_size(px(12.5)).text_color(rgb(T3)).child(note.to_string()))
         };
         // One choice among a few: picking it saves it and closes the dialog.
-        let option = |i: usize, title: &str, sub: &str, on: bool, set: Box<dyn Fn(&mut download_engine::Options)>, cx: &mut Context<Self>| {
+        let option = |i: usize, title: &str, sub: &str, on: bool, set: Box<dyn Fn(&mut stash_engine::Options)>, cx: &mut Context<Self>| {
             choice(("pick", i), None, title, sub, on, if on { "✓" } else { "" }).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.set_prefs(|o| set(o), cx);
                 this.close_ask(cx);

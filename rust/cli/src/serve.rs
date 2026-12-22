@@ -1,4 +1,4 @@
-//! `download serve`: take links from a phone (an iOS Shortcut) over HTTP and download them here.
+//! `stash serve`: take links from a phone (an iOS Shortcut) over HTTP and download them here.
 //!
 //! This is a trust boundary. It listens on 127.0.0.1 unless told one specific address, never on every
 //! interface. Every request needs the pairing token, which is shown once and stored only as a SHA-256
@@ -35,9 +35,9 @@
 use crate::ui::{Level, bare, home};
 use crate::style::{size_of, wrap};
 use crate::{Ctx, INTERRUPTED, Runner, answer_requests, catch_interrupt, die, open, view};
-use download_engine::rules::MediaType;
-use download_engine::thumbs::{data_url, image_type};
-use download_engine::{Engine, ErrorCode, Kind, Mode, Options, State};
+use stash_engine::rules::MediaType;
+use stash_engine::thumbs::{data_url, image_type};
+use stash_engine::{Engine, ErrorCode, Kind, Mode, Options, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Read, Write};
@@ -444,7 +444,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// A job as the API shows it: `view` plus its folder, "Do it now" and its saved files below --out.
-fn api_view(j: &download_engine::Job, out: &Path) -> Value {
+fn api_view(j: &stash_engine::Job, out: &Path) -> Value {
     let mut v = view(j, false);
     v["folder"] = json!(j.folder);
     v["priority"] = json!(j.priority);
@@ -489,7 +489,7 @@ fn static_type(name: &str) -> &'static str {
 
 /// A file of the web app, by URL path; `/` and unknown app routes are `index.html`.
 fn web_file(dir: &Path, path: &str) -> Option<(Vec<u8>, &'static str)> {
-    let rel = download_engine::vault::clean_rel(&percent_decode(path.trim_start_matches('/')))?;
+    let rel = stash_engine::vault::clean_rel(&percent_decode(path.trim_start_matches('/')))?;
     let file = if rel.is_empty() {
         dir.join("index.html")
     } else {
@@ -545,7 +545,7 @@ struct FolderEdit {
     name: Option<String>,
     /// Parent folder id; `null` or absent is the base folder (for a new folder).
     parent: Option<u64>,
-    rule: Option<download_engine::rules::RuleChoice>,
+    rule: Option<stash_engine::rules::RuleChoice>,
     colour: Option<String>,
     /// Move under another folder (edit only); 0 is the base folder.
     #[serde(rename = "move")]
@@ -683,7 +683,7 @@ fn respond(s: &mut TcpStream, srv: &Srv, who: &mut &'static str) -> (Out, String
             }
         }
         ("GET", ["", "v1", "thumb"]) => {
-            let file = |rel: String| Some(srv.out.join(download_engine::vault::clean_rel(&rel).filter(|r| !r.is_empty())?));
+            let file = |rel: String| Some(srv.out.join(stash_engine::vault::clean_rel(&rel).filter(|r| !r.is_empty())?));
             let picture = match query(&head.path, "job").and_then(|j| j.parse().ok()) {
                 Some(id) => engine.thumb_job(id, srv.ffmpeg),
                 None => query(&head.path, "path").and_then(file).and_then(|f| engine.thumb_file(&f, srv.ffmpeg)),
@@ -772,14 +772,14 @@ fn respond(s: &mut TcpStream, srv: &Srv, who: &mut &'static str) -> (Out, String
         }
         ("GET", ["", "v1", "vault"]) => {
             let rel = query(&head.path, "path").unwrap_or_default();
-            match download_engine::vault::list(srv.out, &rel, &engine.folders()) {
+            match stash_engine::vault::list(srv.out, &rel, &engine.folders()) {
                 Ok(l) => ok(json!(l)),
                 Err(e) => fail((400, e)),
             }
         }
         ("GET", ["", "v1", "vault", "file"]) => {
             let rel = query(&head.path, "path").unwrap_or_default();
-            match download_engine::vault::clean_rel(&rel)
+            match stash_engine::vault::clean_rel(&rel)
                 .filter(|r| !r.is_empty())
                 .map(|r| srv.out.join(r))
             {
@@ -802,7 +802,7 @@ fn respond(s: &mut TcpStream, srv: &Srv, who: &mut &'static str) -> (Out, String
             };
             let choice = edit
                 .rule
-                .unwrap_or(download_engine::rules::RuleChoice::Auto);
+                .unwrap_or(stash_engine::rules::RuleChoice::Auto);
             match engine.edit_folders(|t| {
                 t.create(
                     edit.parent,
@@ -883,7 +883,7 @@ fn respond(s: &mut TcpStream, srv: &Srv, who: &mut &'static str) -> (Out, String
         }
         ("GET", ["", "v1", "info"]) => ok(json!({
             "app": "stash",
-            "version": download_engine::VERSION,
+            "version": stash_engine::VERSION,
             "folder": srv.out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         })),
         (
@@ -1054,9 +1054,9 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool, web: O
         Some(t) => {
             ui.out(&format!("token {t}"));
             ui.say(&wrapped("shown once: put it in the Shortcut as the header  Authorization: Bearer <token>"));
-            ui.say(&wrapped("`download serve --pair` makes a new one and the old one stops working"));
+            ui.say(&wrapped("`stash serve --pair` makes a new one and the old one stops working"));
         }
-        None if !ui.json => ui.say(&wrapped("paired earlier; `download serve --pair` makes a new token").iter().map(|l| ui.err.dim(l)).collect::<Vec<_>>()),
+        None if !ui.json => ui.say(&wrapped("paired earlier; `stash serve --pair` makes a new token").iter().map(|l| ui.err.dim(l)).collect::<Vec<_>>()),
         None => {}
     }
     if ui.json {
@@ -1138,7 +1138,7 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool, web: O
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
                 Err(e) => ui.note(Level::Refused, &format!("accept failed: {e}")),
             }
-            // Queue controls from other processes (`download pause 3` while this runs).
+            // Queue controls from other processes (`stash pause 3` while this runs).
             if asked.elapsed() >= Duration::from_millis(200) {
                 answer_requests(ctx, &engine, "serve");
                 asked = Instant::now();

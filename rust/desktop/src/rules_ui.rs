@@ -6,7 +6,7 @@ use crate::queue_ui::RAIL;
 use crate::theme::*;
 use crate::ui::{StashApp, icon, round};
 use crate::vault_ui::{SharedId, media_look};
-use download_engine::rules::{MediaType, RuleChoice, RuleRow};
+use stash_engine::rules::{MediaType, RuleChoice, RuleRow};
 use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, KeyDownEvent, Stateful, Window, div, prelude::*, px};
 use std::time::Instant;
 
@@ -511,7 +511,7 @@ fn fill(cx: &mut Context<StashApp>, set: impl Fn(&mut Draft) + 'static) -> impl 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use download_engine::rules::Origin;
+    use stash_engine::rules::Origin;
 
     #[test]
     fn a_rule_reads_as_a_sentence() {

@@ -6,8 +6,8 @@ use crate::field::{Field, Key};
 use crate::theme::*;
 use crate::ui::{StashApp, Tab, icon, round, short};
 use crate::vault_ui::{SETS, SET_NAMES, SIDE, SORTS, SharedId, TINTS, TOP, colours, media_look, name_hash, rule_sentence, type_word};
-use download_engine::rules::{Inferred, MediaType, Origin, Rule, RuleChoice, Tree, infer};
-use download_engine::vault::FolderEntry;
+use stash_engine::rules::{Inferred, MediaType, Origin, Rule, RuleChoice, Tree, infer};
+use stash_engine::vault::FolderEntry;
 use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, KeyDownEvent, MouseButton, Pixels, Point, Stateful, Window, div, linear_color_stop,
     linear_gradient, prelude::*, px,
@@ -117,7 +117,7 @@ fn walk(base: &Path, tree: &Tree) -> Vec<Found> {
     let mut out = Vec::new();
     let mut todo = vec![(String::new(), "Vault".to_string(), 0)];
     while let Some((rel, chain, depth)) = todo.pop() {
-        let Ok(l) = download_engine::vault::list(base, &rel, tree) else { continue };
+        let Ok(l) = stash_engine::vault::list(base, &rel, tree) else { continue };
         for f in l.folders {
             if depth < 3 && out.len() < 400 {
                 todo.push((f.path.clone(), format!("{chain} / {}", f.name), depth + 1));
@@ -850,7 +850,7 @@ impl StashApp {
 
     fn rule_body(&mut self, name: String, kind: u8, site: String, media: Option<MediaType>, field: Option<Stateful<Div>>, cx: &mut Context<Self>) -> Div {
         let preview = match kind {
-            0 if !site.trim().is_empty() => download_engine::rules::canonical_host(site.trim()).map(|h| Rule { host: Some(h), media: None, origin: Origin::Explicit }),
+            0 if !site.trim().is_empty() => stash_engine::rules::canonical_host(site.trim()).map(|h| Rule { host: Some(h), media: None, origin: Origin::Explicit }),
             1 => media.map(|m| Rule { host: None, media: Some(m), origin: Origin::Explicit }),
             _ => None,
         };

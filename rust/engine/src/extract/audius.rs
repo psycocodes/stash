@@ -19,7 +19,7 @@ pub const NAME: &str = "audius";
 
 const API: &str = "https://api.audius.co/v1";
 /// Every API call names the app, as the API asks. A fixed value, not a user's.
-const APP_NAME: &str = "download-engine";
+const APP_NAME: &str = "stash-engine";
 /// Track listings are fetched this many at a time; an artist page stops at `MAX_ENTRIES`.
 const PAGE: usize = 100;
 const MAX_ENTRIES: usize = 2000;

@@ -303,7 +303,7 @@ impl Store {
         st.floor = st.rev; // removals before this start are not remembered
         if replayed {
             st.compact(dir).unwrap_or_else(|e| {
-                eprintln!("download-engine: {e}");
+                eprintln!("stash-engine: {e}");
                 st.log_broken = true;
             });
         }
@@ -882,7 +882,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Run: `DL_BENCH_DIR=<folder> cargo test --release -p download-engine store_save_time -- --ignored --nocapture`
+    /// Run: `DL_BENCH_DIR=<folder> cargo test --release -p stash-engine store_save_time -- --ignored --nocapture`
     #[test]
     #[ignore = "timing measurement, not a check"]
     fn store_save_time() {
@@ -902,7 +902,7 @@ mod tests {
                     stem: format!("A typical video title number {i} with some words [abcdefghijk]"),
                     ext: "mp4".into(),
                     folder: None,
-                    parts: ["video", "audio"].iter().map(|r| Part { role: Role::Media, path: format!("/data/user/0/dev.download.app/files/engine/work/{i}/{r}.mp4"), ext: "mp4".into(), lang: None, starts: None }).collect(),
+                    parts: ["video", "audio"].iter().map(|r| Part { role: Role::Media, path: format!("/data/user/0/dev.stash.app/files/engine/work/{i}/{r}.mp4"), ext: "mp4".into(), lang: None, starts: None }).collect(),
                     expected_media: None,
                     convert: None,
                 cut: None,

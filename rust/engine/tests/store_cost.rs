@@ -1,7 +1,7 @@
 //! What the job list costs with a long history. Run:
-//! `DL_BENCH_DIR=<folder on a disk> cargo test --release -p download-engine --test store_cost -- --ignored --nocapture`
+//! `DL_BENCH_DIR=<folder on a disk> cargo test --release -p stash-engine --test store_cost -- --ignored --nocapture`
 
-use download_engine::{Caps, Engine, Options};
+use stash_engine::{Caps, Engine, Options};
 use std::time::Instant;
 
 #[test]
@@ -40,7 +40,7 @@ fn with_2000_jobs() {
     let t = Instant::now();
     e.submit(&links.join("\n"), &Options::default()).unwrap();
     println!("submit 500 links at once: {:.1} ms", t.elapsed().as_secs_f64() * 1e3);
-    let mut store = download_engine::jobs::Store::load(&dir).unwrap();
+    let mut store = stash_engine::jobs::Store::load(&dir).unwrap();
     let mut us: Vec<f64> = (0..201)
         .map(|i| {
             store.jobs[1000].progress = Some(i as f32 / 201.0);

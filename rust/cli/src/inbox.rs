@@ -1,6 +1,6 @@
 //! Queue controls across processes.
 //!
-//! One process owns a data folder at a time (`download serve`, or a `download get`/`run` still
+//! One process owns a data folder at a time (`stash serve`, or a `stash get`/`run` still
 //! running): the job store and the running downloads' cancel flags live in it. A second process that
 //! is asked to pause, resume, retry, cancel or remove jobs cannot open the store, so it leaves a
 //! request in `<data>/control/` and waits for the owner's answer.
@@ -167,7 +167,7 @@ pub fn send(data: &Path, req: &Request, wait: Duration, try_lock: impl Fn() -> O
                         let _ = std::fs::remove_file(&reply_file);
                         serde_json::from_slice(&b).map(Sent::Answered).map_err(|e| format!("unreadable answer from the other process: {e}"))
                     }
-                    None => Err("the other process stopped while handling the request; check `download queue`".into()),
+                    None => Err("the other process stopped while handling the request; check `stash queue`".into()),
                 },
             };
         }
@@ -179,7 +179,7 @@ pub fn send(data: &Path, req: &Request, wait: Duration, try_lock: impl Fn() -> O
             if deadline - start < wait * 2 {
                 deadline += wait;
             } else {
-                return Err("the other process took the request but did not answer; check `download queue`".into());
+                return Err("the other process took the request but did not answer; check `stash queue`".into());
             }
         }
         std::thread::sleep(Duration::from_millis(40));

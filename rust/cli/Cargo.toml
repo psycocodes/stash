@@ -1,21 +1,21 @@
 [package]
-name = "download-cli"
+name = "stash-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "download"
+name = "stash"
 path = "src/main.rs"
 
 [dependencies]
-download-engine = { path = "../engine" }
+stash-engine = { path = "../engine" }
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true
 # Already in Cargo.lock; terminal cells of wide, combining and emoji characters.
 unicode-width = "0.2"
-# Both already in the dependency tree (through ureq and rustls); used by `download serve` to parse
+# Both already in the dependency tree (through ureq and rustls); used by `stash serve` to parse
 # requests and for its token: randomness, SHA-256 and a constant-time comparison.
 httparse = "1"
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }

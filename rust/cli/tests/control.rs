@@ -1,5 +1,5 @@
-//! Queue controls from a second process while another owns the data folder: `download serve`, or a
-//! `download get` still running. Real binaries, scratch folders, a local server that sends a file
+//! Queue controls from a second process while another owns the data folder: `stash serve`, or a
+//! `stash get` still running. Real binaries, scratch folders, a local server that sends a file
 //! slowly so the download is still running when the controls arrive. No internet is used.
 
 use std::io::{BufRead, BufReader, Write};
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_download");
+const BIN: &str = env!("CARGO_BIN_EXE_stash");
 
 struct Scratch(PathBuf);
 
@@ -36,7 +36,7 @@ impl Drop for Kill {
     }
 }
 
-/// Serves `/slow.bin`: 4 MiB sent 2 KiB at a time, so a download runs for about a minute.
+/// Serves `/slow.bin`: 4 MiB sent 2 KiB at a time, so a stash runs for about a minute.
 fn slow_server() -> String {
     server(Arc::new(AtomicBool::new(true)))
 }
@@ -80,7 +80,7 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// The state of job `id` as `download queue --json` / `history --json` see it (read without the lock).
+/// The state of job `id` as `stash queue --json` / `history --json` see it (read without the lock).
 fn state(data: &Path, id: u64) -> String {
     for view in ["queue", "history"] {
         let o = cli(data, &[view, "--json"]);
@@ -148,7 +148,7 @@ fn controls_reach_download_serve() {
     // pause from another process: serve does it and says so.
     let o = cli(&data, &["pause", &a.to_string()]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-    assert!(text(&o.stderr).contains("done by `download serve`"), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("done by `stash serve`"), "{}", text(&o.stderr));
     wait_for("paused", || state(&data, a) == "paused");
     assert_eq!(state(&data, b), "running", "only the one asked for");
 
@@ -208,13 +208,13 @@ fn controls_reach_a_running_download() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert!(text(&o.stderr).contains("done by the download already running"), "{}", text(&o.stderr));
 
-    // With nothing left to run, `download get` ends normally and lets go of the folder.
+    // With nothing left to run, `stash get` ends normally and lets go of the folder.
     let deadline = Instant::now() + Duration::from_secs(20);
     let status = loop {
         if let Some(s) = get.0.try_wait().unwrap() {
             break s;
         }
-        assert!(Instant::now() < deadline, "download get did not finish after its only job was paused");
+        assert!(Instant::now() < deadline, "stash get did not finish after its only job was paused");
         std::thread::sleep(Duration::from_millis(100));
     };
     assert_eq!(status.code(), Some(0));

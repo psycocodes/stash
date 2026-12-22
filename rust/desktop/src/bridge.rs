@@ -2,8 +2,8 @@
 //! lock, desktop-only settings the engine does not own, the worker thread and file imports.
 //! No GPUI here, so all of it is unit-testable without a display.
 
-use download_engine::finalize::unique_path;
-use download_engine::{Engine, State};
+use stash_engine::finalize::unique_path;
+use stash_engine::{Engine, State};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

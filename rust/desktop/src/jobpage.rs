@@ -10,7 +10,7 @@ use crate::queue::{self, Act, Entry, trouble};
 use crate::theme::*;
 use crate::ui::{StashApp, icon, round};
 use crate::vault_ui;
-use download_engine::{ErrorCode, Job, Mode, Stage, State};
+use stash_engine::{ErrorCode, Job, Mode, Stage, State};
 use gpui::{Bounds, ClickEvent, Context, Corners, Div, FontWeight, RenderImage, Stateful, Window, canvas, div, fill, img, linear_color_stop, linear_gradient, point, prelude::*, px, size};
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::path::PathBuf;

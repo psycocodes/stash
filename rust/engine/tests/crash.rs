@@ -1,8 +1,8 @@
 //! Killed at any moment, or out of disk space: no job is lost or doubled, and what was saved is not fetched again.
 #![cfg(target_os = "linux")]
 
-use download_engine::jobs::{Job, Kind};
-use download_engine::{Caps, Engine, ErrorCode, Options, State};
+use stash_engine::jobs::{Job, Kind};
+use stash_engine::{Caps, Engine, ErrorCode, Options, State};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};

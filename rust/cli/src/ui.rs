@@ -3,7 +3,7 @@
 //! have always seen and nothing is redrawn. Nothing here wraps: lines are cut to the terminal.
 
 use crate::style::{Style, cells, pad, size_of, visible, wrap};
-use download_engine::{ErrorCode, Items, Job, Kind, Mode, Options, Stage, State};
+use stash_engine::{ErrorCode, Items, Job, Kind, Mode, Options, Stage, State};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{IsTerminal, Write};
 use std::sync::Mutex;
@@ -16,7 +16,7 @@ pub enum Level {
     Warn,
     /// Something went wrong that is not a job's own failure.
     Fail,
-    /// A request was turned away (`download serve`).
+    /// A request was turned away (`stash serve`).
     Refused,
 }
 
@@ -25,7 +25,7 @@ pub struct Ui {
     pub tty: bool,
     pub err: Style,
     pub json: bool,
-    /// `download serve` in a terminal: saved files are log lines, not paths on stdout.
+    /// `stash serve` in a terminal: saved files are log lines, not paths on stdout.
     pub serve_log: AtomicBool,
     /// Where files go, as shown to a person.
     folder: String,
@@ -91,7 +91,7 @@ pub fn explain(code: Option<ErrorCode>, error: &str) -> (String, &'static str) {
 fn hint(action: &str, id: u64) -> String {
     match action {
         "out" => "Use --out to pick another folder.".into(),
-        a => format!("download {a} {id}"),
+        a => format!("stash {a} {id}"),
     }
 }
 
@@ -171,7 +171,7 @@ pub fn ago(seconds: u64) -> String {
 
 /// Local time of day, for the server's log.
 fn time_of_day() -> String {
-    let now = download_engine::jobs::now();
+    let now = stash_engine::jobs::now();
     #[cfg(unix)]
     unsafe {
         let t = now as libc::time_t;
@@ -339,7 +339,7 @@ impl Ui {
         }
         let s = &self.err;
         let width = size_of(2).0;
-        let took = live.seen.get(&j.id).map_or_else(|| download_engine::jobs::now().saturating_sub(j.created), |t| t.first.elapsed().as_secs());
+        let took = live.seen.get(&j.id).map_or_else(|| stash_engine::jobs::now().saturating_sub(j.created), |t| t.first.elapsed().as_secs());
         let gif = files.iter().any(|f| f.to_ascii_lowercase().ends_with(".gif"));
         let tail = if let Some(kept) = kept {
             kept.to_string()
@@ -614,7 +614,7 @@ impl Ui {
         }
     }
 
-    /// `download queue`: one row per unfinished download, playlists as one row. `width` 0 is a pipe:
+    /// `stash queue`: one row per unfinished download, playlists as one row. `width` 0 is a pipe:
     /// words only, nothing cut.
     pub fn queue(&self, s: &Style, width: usize, jobs: &[Job]) -> Vec<String> {
         let open = |j: &Job| !matches!(j.state, State::Done | State::Canceled);
@@ -703,7 +703,7 @@ impl Ui {
         }
     }
 
-    /// `download history`: finished entries, newest first, a playlist as one. `width` 0 is a pipe.
+    /// `stash history`: finished entries, newest first, a playlist as one. `width` 0 is a pipe.
     pub fn history(&self, s: &Style, width: usize, jobs: &[Job], limit: usize) -> Vec<String> {
         let mut entries: Vec<(u64, &Job, Vec<&Job>)> = jobs
             .iter()
@@ -749,7 +749,7 @@ impl Ui {
             (tick, "saved", files.first().map_or_else(|| title(j), |f| format!("{}{more}", file_name(f))))
         };
         let bytes = bytes_on_disk(&files);
-        let age = ago(download_engine::jobs::now().saturating_sub(when));
+        let age = ago(stash_engine::jobs::now().saturating_sub(when));
         let mut meta = vec![format!("#{}", j.id)];
         if bytes > 0 {
             meta.push(size(bytes));
@@ -916,7 +916,7 @@ mod tests {
     fn listings_and_words() {
         let u = ui();
         let s = u.err;
-        assert_eq!(u.queue(&s, 0, &[job(9, "failed", "Keep Singing")]), ["#9  failed  Keep Singing  download retry 9"]);
+        assert_eq!(u.queue(&s, 0, &[job(9, "failed", "Keep Singing")]), ["#9  failed  Keep Singing  stash retry 9"]);
         let mut p = job(7, "done", "Road trip");
         (p.kind, p.items) = (Kind::Playlist, Some(Items { total: 40, saved: 38, failed: 2 }));
         assert_eq!(u.queue(&s, 0, &[p.clone()]), ["#7  38/40  Road trip  playlist, 2 failed"]);
@@ -927,7 +927,7 @@ mod tests {
         assert_eq!((ago(5), ago(720), ago(7200), ago(90000)), ("just now".into(), "12 min ago".into(), "2 h ago".into(), "yesterday".into()));
         assert_eq!(explain(Some(ErrorCode::Removed), "x").1, "remove");
         assert_eq!(explain(Some(ErrorCode::Internal), "x").0, "Something went wrong in stash.");
-        assert_eq!(hint(explain(None, "x").1, 3), "download retry 3");
+        assert_eq!(hint(explain(None, "x").1, 3), "stash retry 3");
         assert_eq!(bare("https://www.youtube.com/watch?v=1"), "youtube.com/watch?v=1");
     }
 }

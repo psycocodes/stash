@@ -204,7 +204,7 @@ impl Engine {
         {
             let mut st = self.store.lock().unwrap();
             if let Err(e) = st.save(&self.dir) {
-                eprintln!("download-engine: {e}");
+                eprintln!("stash-engine: {e}");
             }
         }
         *self.generation.lock().unwrap() += 1;

@@ -9,7 +9,7 @@
 //! A rule choice is `{"kind":"auto"}`, `{"kind":"none"}` or `{"kind":"set","site":..?,"type":..?}`.
 //! `move` 0 (or null) is the base folder. A colour is a palette name such as `poster-3`; "" clears it.
 
-use download_engine::rules::{RuleChoice, Tree};
+use stash_engine::rules::{RuleChoice, Tree};
 use serde_json::{Value, json};
 
 fn id_of(v: &Value) -> Option<u64> {
@@ -90,7 +90,7 @@ mod tests {
         apply(&mut t, &json!({"op": "edit", "id": id, "name": "Clips", "rule": {"kind": "set", "type": "audio"}})).unwrap();
         let f = t.get(id).unwrap();
         assert_eq!(f.name, "Clips");
-        assert_eq!(f.rule.as_ref().unwrap().media, Some(download_engine::rules::MediaType::Audio));
+        assert_eq!(f.rule.as_ref().unwrap().media, Some(stash_engine::rules::MediaType::Audio));
 
         apply(&mut t, &json!({"op": "edit", "id": id.to_string(), "colour": ""})).unwrap();
         assert_eq!(t.get(id).unwrap().colour, None);

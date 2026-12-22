@@ -1171,58 +1171,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
-name = "download-android"
-version = "0.1.0"
-dependencies = [
- "download-engine",
- "gif",
- "jni",
- "serde_json",
-]
-
-[[package]]
-name = "download-cli"
-version = "0.1.0"
-dependencies = [
- "aws-lc-rs",
- "download-engine",
- "httparse",
- "libc",
- "serde",
- "serde_json",
- "unicode-width",
- "url",
-]
-
-[[package]]
-name = "download-desktop"
-version = "0.1.0"
-dependencies = [
- "download-engine",
- "gpui",
- "gpui_platform",
- "image",
- "jiff",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "download-engine"
-version = "0.1.0"
-dependencies = [
- "aws-lc-rs",
- "httpdate",
- "libc",
- "regex",
- "serde",
- "serde_json",
- "ureq",
- "url",
- "ytdlp-utils",
-]
-
-[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4802,6 +4750,58 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "stash-android"
+version = "0.1.0"
+dependencies = [
+ "gif",
+ "jni",
+ "serde_json",
+ "stash-engine",
+]
+
+[[package]]
+name = "stash-cli"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "httparse",
+ "libc",
+ "serde",
+ "serde_json",
+ "stash-engine",
+ "unicode-width",
+ "url",
+]
+
+[[package]]
+name = "stash-desktop"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "gpui_platform",
+ "image",
+ "jiff",
+ "serde",
+ "serde_json",
+ "stash-engine",
+]
+
+[[package]]
+name = "stash-engine"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "httpdate",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "ureq",
+ "url",
+ "ytdlp-utils",
+]
 
 [[package]]
 name = "static_assertions"

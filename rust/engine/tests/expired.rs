@@ -1,4 +1,4 @@
-use download_engine::{Caps, Engine, ErrorCode, Options, State};
+use stash_engine::{Caps, Engine, ErrorCode, Options, State};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
