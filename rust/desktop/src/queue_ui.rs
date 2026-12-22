@@ -42,6 +42,8 @@ pub struct QueueUi {
     /// The download whose page is open.
     pub selected: Option<u64>,
     pub opened_at: Option<Instant>,
+    /// When the narrow window went from a page back to the list.
+    pub back_at: Option<Instant>,
     /// Cancel or Discard pressed once on the Download page: the job, and when.
     pub ask: Option<(u64, Instant)>,
     /// A marble turning after a tap.
@@ -86,6 +88,7 @@ impl Default for QueueUi {
         QueueUi {
             selected: None,
             opened_at: None,
+            back_at: None,
             ask: None,
             spin: None,
             tint: HashMap::new(),
@@ -282,7 +285,15 @@ impl StashApp {
         let list = self.queue_list(list_w, &entries, dt, window, cx);
         let menu = self.queue_menu(w, h, window, cx);
         if !wide {
-            return div().size_full().relative().flex().justify_center().pl(px(RAIL)).child(list).children(menu);
+            // Back from a page: the list comes in from the left.
+            let t = self.queue.back_at.map_or(9., |at| at.elapsed().as_secs_f32());
+            let (mut alpha, mut x) = (1., 0.);
+            if !still && t < 0.26 {
+                window.request_animation_frame();
+                let k = leave(t / 0.26);
+                (alpha, x) = (k, -28. * (1. - k));
+            }
+            return div().size_full().relative().flex().justify_center().pl(px(RAIL)).child(list.left(px(x)).opacity(alpha)).children(menu);
         }
         let shown = selected.or(self.queue.lead).or_else(|| {
             let rows = self.jobs.listing(None);

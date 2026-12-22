@@ -259,6 +259,7 @@ impl StashApp {
             .when(!split, |d| {
                 d.child(round("jp-back", "back", "Back to the Queue", 38.).absolute().left(px(20.)).top(px(22.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.queue.selected = None;
+                    this.queue.back_at = Some(Instant::now());
                     cx.notify();
                 })))
             })
