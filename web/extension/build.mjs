@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Builds the stash browser extension for Chromium and Firefox from this one folder, and zips the web app.
-//   node web/extension/build.mjs <outDir>      (keep outDir outside the repo: zips are never committed)
+//   node web/extension/build.mjs <outDir>      (keep outDir outside the repo: builds are never committed)
 // The two manifests differ only in how the background runs: Chromium takes a service worker, Firefox
-// takes background scripts plus its add-on id. Staging happens in a temp folder; the zips go to outDir.
+// takes an event page plus its add-on id. outDir gets a folder to load and a zip for each.
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, cpSync, rmSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -23,18 +23,18 @@ const base = {
   name: 'stash',
   short_name: 'stash',
   version,
-  description: 'Stash away the internet: send the link you are on to stash on this computer.',
+  description: 'Stash away the internet: send a page or links to stash on this computer.',
   icons: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png', 128: 'icons/icon-128.png' },
-  action: { default_title: 'Stash', default_popup: 'popup.html', default_icon: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png' } },
+  action: { default_title: 'stash', default_popup: 'popup.html', default_icon: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png' } },
   options_ui: { page: 'options.html', open_in_tab: true },
-  permissions: ['activeTab', 'contextMenus', 'storage'],
+  permissions: ['activeTab', 'contextMenus', 'scripting', 'storage'],
   host_permissions: ['http://127.0.0.1/*', 'http://localhost/*'],
 };
 const targets = {
-  chromium: { ...base, background: { service_worker: 'background.js' }, minimum_chrome_version: '116' },
+  chromium: { ...base, background: { service_worker: 'background.js', type: 'module' }, minimum_chrome_version: '116' },
   firefox: {
     ...base,
-    background: { scripts: ['background.js'] },
+    background: { scripts: ['background.js'], type: 'module' },
     browser_specific_settings: { gecko: { id: 'stash@psycocodes', strict_min_version: '115.0', data_collection_permissions: { required: ['none'] } } },
   },
 };
@@ -47,12 +47,14 @@ mkdirSync(out, { recursive: true });
 const tmp = mkdtempSync(join(tmpdir(), 'stash-ext-'));
 try {
   for (const [name, manifest] of Object.entries(targets)) {
-    const dir = join(tmp, name);
+    const dir = join(out, `stash-extension-${name}`);
+    rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir);
     for (const f of FILES) cpSync(join(here, f), join(dir, f), { recursive: true });
     writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
     const file = join(out, `stash-extension-${name}-${version}.zip`);
     zip(dir, file);
+    console.log(dir);
     console.log(file);
   }
   // The web app: everything under web/app except notes (*.md).
