@@ -22,6 +22,8 @@ import java.util.concurrent.Executors
 class StashBridge(private val host: HostActivity, private val web: WebView) {
     private val main = Handler(Looper.getMainLooper())
     private val io: ExecutorService = Executors.newFixedThreadPool(3) { r -> Thread(r, "stash-bridge").apply { isDaemon = true } }
+    /** Pictures are slow to make: their own threads, so they never hold up the queue's calls. */
+    private val pictures: ExecutorService = Executors.newFixedThreadPool(2) { r -> Thread(r, "stash-pictures").apply { isDaemon = true } }
     @Volatile private var closed = false
 
     /** Calls answered later by the activity (permission prompts, the folder picker). */
@@ -38,14 +40,15 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
         }
         when (name) {
             // Main-thread calls: clipboard access and anything that starts another screen.
-            "clipboard", "requestPermission", "chooseFolder", "open", "openSystem" -> main.post { guard(id) { onMain(id, name, BridgeJson.args(argsJson)) } }
-            else -> io.execute { guard(id) { done(id, invoke(name, BridgeJson.args(argsJson))) } }
+            "clipboard", "requestPermission", "chooseFolder", "open", "openSystem", "shareFile", "compose" -> main.post { guard(id) { onMain(id, name, BridgeJson.args(argsJson)) } }
+            else -> (if (name == "thumb") pictures else io).execute { guard(id) { done(id, invoke(name, BridgeJson.args(argsJson))) } }
         }
     }
 
     fun close() {
         closed = true
         io.shutdownNow()
+        pictures.shutdownNow()
     }
 
     private inline fun guard(id: String, block: () -> Unit) {
@@ -114,7 +117,10 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
             "thumb" -> {
                 val of = a.obj(0, "of") ?: throw CoreError("Missing path or job")
                 if (of.has("job")) engineJob(of.optLong("job"))?.let { Thumbs.job(app, it) }
-                else BridgeJson.cleanRel(of.str("path"))?.takeIf { it.isNotEmpty() }?.let { Vault.uri(app, it) }?.let { Thumbs.file(app, it) }
+                else BridgeJson.cleanRel(of.str("path"))?.takeIf { it.isNotEmpty() }?.let { rel ->
+                    val seen = Vault.listed(app, rel)
+                    (seen?.first ?: Vault.uri(app, rel))?.let { Thumbs.file(app, it, seen?.second) }
+                }
             }
             "control" -> {
                 val id = a.requireLong(0, "id")
@@ -201,7 +207,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
                 }.getOrNull().orEmpty()
                 done(id, text)
             }
-            "open" -> {
+            "open", "shareFile" -> {
                 val rel = BridgeJson.cleanRel(a.string(0, "path"))?.takeIf { it.isNotEmpty() }
                     ?: throw CoreError("No such file")
                 io.execute {
@@ -209,7 +215,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
                         val uri = Vault.uri(ctx(), rel) ?: throw CoreError("That file is no longer there")
                         main.post {
                             guard(id) {
-                                host.openFile(uri, rel)
+                                if (method == "open") host.openFile(uri, rel) else host.shareFile(uri, rel)
                                 done(id, JSONObject())
                             }
                         }
@@ -232,6 +238,10 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
                 if (pendingFolder != null) throw CoreError("The folder picker is already open")
                 pendingFolder = id
                 host.chooseFolder()
+            }
+            "compose" -> {
+                host.compose(a.requireString(0, "kind"), a.requireString(1, "body"))
+                done(id, JSONObject())
             }
             "openSystem" -> {
                 host.openSystem(a.requireString(0, "kind"))
@@ -260,7 +270,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
         val METHODS = setOf(
             "info", "launch", "submit", "links", "probe", "route", "rules", "restoreFolder", "thumb", "control", "changes", "vault", "open", "folders", "createFolder", "editFolder",
             "removeFolder", "prefs", "setPrefs", "clipboard", "permission", "requestPermission", "chooseFolder",
-            "settings", "setSettings", "openSystem",
+            "settings", "setSettings", "openSystem", "shareFile", "compose",
         )
     }
 }

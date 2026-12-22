@@ -85,9 +85,8 @@ files below the base folder.
 
 ## Settings keys
 
-`setSettings` must keep every key, or the switch resets when the app reopens.
-Today `AppSettings.kt` keeps only `atOnce`, `wifiOnly`, `background`, `tabBar` and `onboarded`: the
-other keys below are dropped until it learns them.
+`setSettings` must keep every key, or the switch resets when the app reopens. The Android app keeps
+keys it does not know, and adds a read-only `maxAtOnce`: the most downloads it runs at once.
 
 | Key | Type, default | Who acts on it |
 | --- | --- | --- |
@@ -114,7 +113,8 @@ The page hides or falls back when a method is missing, so each one is added to `
 
 `compose(kind, body)` for "Send a report" is not called yet: the destination is undecided (`REPORT_TO` in
 `src/logic.js` is empty, so nothing about reports is shown). The coffee card is likewise hidden while
-`TIP_URL` there is empty.
+`TIP_URL` there is empty. The Android app already has `compose`: a draft in the person's mail app, subject
+`stash <kind>`, with no recipient; it rejects when there is no mail app.
 
 The host also owes, with no method:
 

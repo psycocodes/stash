@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -295,6 +297,27 @@ class HostActivity : Activity() {
             startActivity(view)
         } catch (_: ActivityNotFoundException) {
             throw CoreError("No app on this phone opens .$ext files")
+        }
+    }
+
+    /** The share sheet with the saved file itself; the chosen app may read this one file. */
+    fun shareFile(uri: Uri, rel: String) {
+        val send = Intent(Intent.ACTION_SEND).setType(Saf.mimeFor(rel.substringAfterLast('.', "")))
+            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(rel.substringAfterLast('/'), uri)
+        startActivity(Intent.createChooser(send, null)
+            // Sharing a saved file back into stash would do nothing.
+            .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, ShareActivity::class.java))))
+    }
+
+    /** A mail draft the person reads and sends themselves. */
+    fun compose(kind: String, body: String) {
+        val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+            .putExtra(Intent.EXTRA_SUBJECT, "stash $kind").putExtra(Intent.EXTRA_TEXT, body)
+        try {
+            startActivity(mail)
+        } catch (_: ActivityNotFoundException) {
+            throw CoreError("No email app on this phone")
         }
     }
 
