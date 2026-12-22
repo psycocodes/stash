@@ -856,6 +856,7 @@ impl Engine {
         }
         Ok(())
         })?;
+        let whole = base + side_bytes.unwrap_or(0);
         if let (Some(_), Some(a), Some(dest)) = (side_bytes, side_audio, audio_dest) {
             parts.push(Part { role: Role::Audio, path: dest.to_string_lossy().into(), ext: a.ext.clone(), lang: None });
         }
@@ -883,13 +884,17 @@ impl Engine {
         // Only X's silent MP4 needs making into a GIF; a file served as a GIF is one already.
         let convert = plan.single.as_ref().filter(|f| ext == "gif" && f.ext != "gif").map(|_| ext.clone());
         let video = options.mode == Mode::Video && (plan.video.is_some() || plan.single.as_ref().is_some_and(|f| f.has_video()));
-        let audio = plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.has_audio()) || parts.iter().any(|p| p.role == Role::Audio);
+        // One file with a picture may well be silent, whatever the site's list says (X gives silent videos an audio codec).
+        let audio = parts.iter().any(|p| p.role == Role::Audio) || plan.single.as_ref().is_some_and(|f| f.has_audio() && !f.has_video());
         let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds: media.duration.filter(|&d| d > 0) });
         self.update(id, |j| {
             j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media, convert });
             j.missing_subtitles = missing_subtitles;
             j.state = if j.state == State::Running { State::Downloaded } else { j.state };
             j.progress = Some(1.0);
+            if whole > 0 {
+                j.bytes = whole; // the last progress report was up to half a second before the end
+            }
         });
         Ok(())
     }

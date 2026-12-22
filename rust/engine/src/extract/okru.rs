@@ -56,7 +56,13 @@ fn external_url(meta: &Value) -> Option<String> {
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
     let id = video_id(url).ok_or("Unsupported OK.ru link: expected a video page (ok.ru/video/<id>)")?;
     let page = http.get(&format!("https://ok.ru/video/{id}"), &[])?;
-    let player = player_options(&page.body).ok_or("OK.ru gave no player for this video (it may be private, removed or restricted)")?;
+    // Every few visits this page sends a new visitor through VK's sign-in and ends on a page without a
+    // player (3 of 20 requests on 2026-12-22); the embed page has the same player and never did.
+    let player = match player_options(&page.body) {
+        Some(p) => Some(p),
+        None => player_options(&http.get(&format!("https://ok.ru/videoembed/{id}"), &[])?.body),
+    };
+    let player = player.ok_or("OK.ru gave no player for this video (it may be private, removed or restricted)")?;
     let flashvars = &player["flashvars"];
     // Embedded players keep the metadata behind `metadataUrl` instead of inline.
     let meta = if flashvars["metadata"].is_object() {

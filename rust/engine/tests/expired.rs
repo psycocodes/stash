@@ -135,7 +135,7 @@ fn run(name: &str, case: Case) {
         assert_eq!(ready.len(), 1, "expected one finished job");
         let data = std::fs::read(&ready[0].output.as_ref().unwrap().parts[0].path).unwrap();
         let (len, byte) = if changed { (PART + (1 << 20) + 12_295, 2) } else { (PART + (2 << 20), 1) };
-        assert_eq!(data.len(), len);
+        assert_eq!((data.len(), ready[0].bytes), (len, len as u64));
         assert_eq!(data.iter().position(|&value| value != byte), None, "first wrong byte");
         if !changed { assert!(state.2.load(SeqCst), "part 1 must resume with If-Range"); }
     }
@@ -188,7 +188,10 @@ fn stream(name: &str, dead: fn(&str) -> bool) {
     engine.run_next().expect("queued job");
     let job = engine.jobs().remove(0);
     assert_eq!((job.state, &job.error, job.attempts), (State::Downloaded, &None, 0));
-    let data = std::fs::read_to_string(&job.output.unwrap().parts[0].path).unwrap();
+    let output = job.output.unwrap();
+    let expected = output.expected_media.unwrap();
+    assert_eq!((expected.video, expected.audio), (true, false), "a video that turns out to have no sound is saved");
+    let data = std::fs::read_to_string(&output.parts[0].path).unwrap();
     assert!(data == (0..SEGMENTS).map(|i| format!("{i}.ts").repeat(1000)).collect::<String>());
     let asked = asked.lock().unwrap();
     assert_eq!(asked.iter().filter(|p| *p == "/page").count(), 2, "{asked:?}");
