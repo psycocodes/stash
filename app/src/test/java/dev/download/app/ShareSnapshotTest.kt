@@ -335,6 +335,8 @@ class ShareSnapshotTest {
             bottomPadding = 24,
         )
         assertEquals(602, small)
+        // A short page is shorter than the sheet it came from: no empty space above the button
+        assertEquals(264, computePortraitExpandedHeight(840, 510, 60, 100, 80, 24))
     }
 
     @Test fun notificationProgressMappingAndCoreDeltaFeed() {

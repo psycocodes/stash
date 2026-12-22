@@ -156,6 +156,9 @@ class ShareActivity : Activity() {
     private var pendingExpandOnLayout: View.OnLayoutChangeListener? = null
     private var pendingExpandPreDraw: ViewTreeObserver.OnPreDrawListener? = null
     private val morphEase = DecelerateInterpolator()
+    private var shownPageHeight = 0f
+    private var pageHeightTarget = 0f
+    private var heightAnimator: ValueAnimator? = null
     private var expandProgress = 0f
     private var dismissOffset = 0f
     private var stripOffset = 0f
@@ -1460,7 +1463,7 @@ class ShareActivity : Activity() {
         val run = {
             if (!isLandscape) {
                 detail?.let { expanded ->
-                    val targetBottomPad = (sheetShell.height.toFloat() - expandedHeight()).roundToInt().coerceAtLeast(0)
+                    val targetBottomPad = (sheetShell.height.toFloat() - pageHeight()).roundToInt().coerceAtLeast(0)
                     if (expanded.body.paddingBottom != targetBottomPad) {
                         expanded.body.setPadding(0, 0, 0, targetBottomPad)
                     }
@@ -1658,10 +1661,7 @@ class ShareActivity : Activity() {
                 )
                 inner.measuredHeight
             } ?: 0
-            Page.CHOOSER -> {
-                val itemCount = snapshot?.items?.size ?: 0
-                if (itemCount > 6) 0 else dp(120 + itemCount * 66) - headerH - bottomH - fullDetail.paddingBottom
-            }
+            Page.CHOOSER -> chooser?.contentHeight(w) ?: 0
             else -> 0
         }
         return computePortraitExpandedHeight(
@@ -1674,9 +1674,40 @@ class ShareActivity : Activity() {
         ).toFloat()
     }
 
+    /** [expandedHeight] as shown: it glides when a page changes or its content arrives. */
+    private fun pageHeight(): Float {
+        if (detail == null) {
+            heightAnimator?.cancel()
+            pageHeightTarget = 0f
+            return expandedHeight()
+        }
+        // Closing: the sheet falls from the height the last page had.
+        if (flow.page == Page.SHEET && pageHeightTarget != 0f) return shownPageHeight
+        val target = expandedHeight()
+        if (target == pageHeightTarget) return shownPageHeight
+        val from = if (pageHeightTarget == 0f) target else shownPageHeight
+        pageHeightTarget = target
+        heightAnimator?.cancel()
+        if (reduceMotion || expandProgress < 1f || from == target) {
+            shownPageHeight = target
+        } else {
+            shownPageHeight = from
+            heightAnimator = ValueAnimator.ofFloat(from, target).apply {
+                duration = 300
+                interpolator = stashEase
+                addUpdateListener {
+                    shownPageHeight = it.animatedValue as Float
+                    applyVisualState(syncAlpha = false)
+                }
+                start()
+            }
+        }
+        return shownPageHeight
+    }
+
     private fun visibleSheetHeight(): Float {
         val compact = compactHeight()
-        val expanded = expandedHeight()
+        val expanded = pageHeight()
         val frac = if (morphActive && dragMode == DragMode.IDLE) {
             ((expandProgress - 0.14f) / 0.68f).coerceIn(0f, 1f)
         } else {
@@ -1718,7 +1749,7 @@ class ShareActivity : Activity() {
         val endContainerRect = rectInShell(endContainer) ?: return false
         val endThumbRect = rectInShell(endThumb) ?: return false
         if (!isLandscape) {
-            val topAtRest = (sheetShell.height.toFloat() - expandedHeight()).coerceAtLeast(0f)
+            val topAtRest = (sheetShell.height.toFloat() - pageHeight()).coerceAtLeast(0f)
             val rise = detail?.header?.translationY ?: 0f
             val curTop = detail?.translationY ?: 0f
             val dy = topAtRest - curTop - rise
@@ -1802,7 +1833,7 @@ class ShareActivity : Activity() {
             }
             expanded.translationY = top
             expanded.bottomBar.translationY = -top
-            val targetBottomPad = (sheetShell.height.toFloat() - expandedHeight()).roundToInt().coerceAtLeast(0)
+            val targetBottomPad = (sheetShell.height.toFloat() - pageHeight()).roundToInt().coerceAtLeast(0)
             if (expanded.body.paddingBottom != targetBottomPad) {
                 expanded.body.setPadding(0, 0, 0, targetBottomPad)
             }
@@ -2711,5 +2742,5 @@ internal fun computePortraitExpandedHeight(
     val maxPortraitH = maxOf(compactHeight, (sheetMaxHeight * maxRatio).roundToInt())
     if (contentHeight <= 0) return maxPortraitH
     val needed = headerHeight + contentHeight + bottomBarHeight + bottomPadding
-    return needed.coerceIn(compactHeight, maxPortraitH)
+    return needed.coerceAtMost(maxPortraitH)
 }
