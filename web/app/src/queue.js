@@ -362,6 +362,7 @@ async function finish(j) {
   const z = root?.isConnected && $(`.pz[data-id="${j.id}"]`, root); if (!z) return;
   finishing.add(j.id); z._lit = false; updZone(z, 1);
   set($('.num', z), '<small>DONE</small><div class="n">Saved</div>'); set($('.btns', z), '');
+  const o = vm(j); set($('.dt', z), `<b>${esc(o.t)}</b><div class="m"><span>${miniFolder(14)} ${esc(o.fold)}</span></div>`); // no speed or step left over
   const still = reduced();
   if (!still) $('svg.rim', z).animate([{ opacity: 1 }, { opacity: .55 }, { opacity: 1 }], { duration: 700, easing: 'ease-in-out' });
   await new Promise(r => setTimeout(r, 1100));
