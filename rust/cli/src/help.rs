@@ -23,8 +23,8 @@ stash | save media from links, from the command line (stash)
   stash <command> [args] | one of the commands below
 
 # Quick start
-  download https://youtu.be/dQw4w9WgXcQ | one video, best quality
-  download https://youtu.be/dQw4w9WgXcQ 720p | at most 720p
+  stash https://youtu.be/dQw4w9WgXcQ | one video, best quality
+  stash https://youtu.be/dQw4w9WgXcQ 720p | at most 720p
   stash <playlist link> as music | every item, audio only
   stash paste | the link you just copied
   stash queue | what is downloading right now
@@ -87,9 +87,9 @@ stash <link…> [words] | save media from links (also: stash get …)
 > Finds every link in what you type, queues one download per link, and runs the queue until it is done. A link given twice is taken once; one that cannot be taken is named and skipped, and the exit code is then 1. Three run at once (--jobs N). Files are saved in the current folder unless you pass --out DIR, named after the title. The saved path of each file is printed on stdout, so scripts can use it.
 
 # Examples
-  download https://youtu.be/dQw4w9WgXcQ | best quality, video
-  download https://youtu.be/dQw4w9WgXcQ 1080p no subtitles | at most 1080p, no captions
-  download \"https://… https://… as music\" | two links, both audio only
+  stash https://youtu.be/dQw4w9WgXcQ | best quality, video
+  stash https://youtu.be/dQw4w9WgXcQ 1080p no subtitles | at most 1080p, no captions
+  stash \"https://… https://… as music\" | two links, both audio only
   stash --out ~/Music <playlist link> as music | the whole playlist into ~/Music
   stash -a links.txt 720p | every link in a file
   stash - < links.txt | the same, from standard input
