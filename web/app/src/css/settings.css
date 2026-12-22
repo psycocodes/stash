@@ -28,12 +28,8 @@
 .s-set .seg{display:flex;background:var(--s2);border-radius:99px;padding:3px;flex:none}
 .s-set .seg button{min-height:34px;padding:0 12px;border-radius:99px;font-size:12px;font-weight:500;color:var(--t2)}
 .s-set .seg button.on{background:var(--tx);color:#0a0a0a}
-.s-set .coffee{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--s1);border-radius:20px;padding:14px 16px}
-.s-set .coffee p{margin:0;flex:1 0 100%}
-.s-set .coffee b,.s-set .coffee small{display:block}
-.s-set .coffee small{font-size:12px;color:var(--t3)}
-.s-set .coffee a,.s-set .coffee button{display:flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;background:var(--s2);color:var(--tx);font-weight:500;text-decoration:none}
-.s-set .coffee a{background:var(--tx);color:#0e0e0e}
+.s-set .links{display:flex;justify-content:center;gap:8px;margin-top:20px;margin-bottom:8px}
+.s-set .links a{display:flex;align-items:center;min-height:44px;padding:0 18px;border-radius:22px;background:var(--s1);color:var(--t2);font-size:13px;font-weight:500;text-decoration:none}
 dialog.sheet .opt small{display:block;font-size:12px;color:var(--t3)}
 dialog.sheet .opt em{font-style:normal}
 dialog.sheet p.fine{margin:12px 4px 0;font-size:12px;color:var(--t3)}

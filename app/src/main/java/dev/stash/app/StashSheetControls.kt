@@ -83,7 +83,7 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
         addView(outgoing, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         addView(current, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         addView(dotsView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        setOnClickListener {
+        onTap {
             pressFeedback()
             click()
         }
@@ -309,7 +309,7 @@ internal fun stashGhost(ctx: Context, label: String, click: () -> Unit) = stashT
     background = Ui.ripple(ctx, Ui.rounded(ctx, 0, 27, 0xFF3A3A3A.toInt()), 27)
     minHeight = ctx.dp(54)
     isFocusable = true
-    setOnClickListener { click() }
+    onTap { click() }
 }
 
 /** Single pill that pinches/splits in the middle into two halves (D1: 360 ms, decelerate) and merges back. */
@@ -639,7 +639,7 @@ internal class StashFormatRow(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 isFocusable = true
-                setOnClickListener {
+                onTap {
                     if (selected != preset) {
                         setPreset(preset)
                         onSelect(preset)
@@ -987,7 +987,7 @@ internal class StashMenus(private val root: ViewGroup) {
         val dim = View(ctx).apply {
             setBackgroundColor(0x66000000)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            setOnClickListener { dismiss() }
+            onTap { dismiss() }
         }
         setting.choices.forEach { choice ->
             val row = object : LinearLayout(ctx) {
@@ -1008,7 +1008,7 @@ internal class StashMenus(private val root: ViewGroup) {
                 choice.detail?.let { detail ->
                     addView(stashText(ctx, detail, 12, R.color.muted, 500, true), LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.dp(6) })
                 }
-                setOnClickListener {
+                onTap {
                     dismiss()
                     choice.choose()
                 }
@@ -1150,7 +1150,7 @@ internal class StashStrip(ctx: Context, private val menus: StashMenus) : LinearL
             isFocusable = setting.enabled
             contentDescription = if (setting.enabled) "${setting.label}, ${setting.value}" else null
             if (setting.enabled) {
-                setOnClickListener {
+                onTap {
                     if (setting.open != null) setting.open.invoke() else menus.show(this, setting, caret)
                 }
             } else {

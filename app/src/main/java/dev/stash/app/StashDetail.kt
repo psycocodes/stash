@@ -72,7 +72,7 @@ internal class StashDetail(ctx: Context, title: String, back: () -> Unit) : Line
             contentDescription = "Back"
             isFocusable = true
             background = Ui.ripple(ctx, null, 22)
-            setOnClickListener { back() }
+            onTap { back() }
             addView(StashGlyph(ctx, StashGlyph.Kind.BACK, R.color.text), FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.CENTER))
         }, LayoutParams(ctx.dp(48), ctx.dp(48)))
         addView(titleView, LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(4); marginEnd = ctx.dp(8) })
@@ -169,7 +169,7 @@ internal class StashCustomize(ctx: Context, private val menus: StashMenus) : Scr
                 if (setting.enabled) {
                     addView(StashGlyph(ctx, StashGlyph.Kind.CHEVRON, R.color.text_2), LayoutParams(ctx.dp(14), ctx.dp(14)).apply { marginStart = ctx.dp(6) })
                     contentDescription = "${setting.label}, ${setting.value}"
-                    setOnClickListener {
+                    onTap {
                         if (setting.open != null) setting.open.invoke() else menus.show(this, setting)
                     }
                 }
@@ -179,7 +179,7 @@ internal class StashCustomize(ctx: Context, private val menus: StashMenus) : Scr
             rows.addRow(setting.label, setting.change != null, setting.detail) {
                 val toggle = StashSwitch(ctx, setting)
                 addView(toggle, LayoutParams(ctx.dp(44), ctx.dp(48)).apply { marginStart = ctx.dp(10) })
-                if (setting.change != null) setOnClickListener { toggle.performClick() }
+                if (setting.change != null) onTap { toggle.performClick() }
             }
         }
         groups.addView(rows, LayoutParams(-1, -2).apply {
@@ -283,7 +283,7 @@ internal class StashOneItem(
                 addView(stashText(context, setting.value, 15, if (setting.enabled) R.color.text_2 else R.color.muted).maxOneLine(), LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(12) })
                 if (setting.enabled) {
                     addView(StashGlyph(context, StashGlyph.Kind.CHEVRON, R.color.text_2), LayoutParams(context.dp(14), context.dp(14)).apply { marginStart = context.dp(6) })
-                    setOnClickListener { if (setting.open != null) setting.open.invoke() else menus.show(this, setting) }
+                    onTap { if (setting.open != null) setting.open.invoke() else menus.show(this, setting) }
                 }
             }, LayoutParams(-1, -2))
         }
@@ -303,7 +303,7 @@ internal fun stashResetButton(ctx: Context, label: String, onClick: () -> Unit):
             setStroke(ctx.dp(1), ctx.getColor(R.color.outline), ctx.dp(5).toFloat(), ctx.dp(4).toFloat())
         }
         background = Ui.ripple(ctx, bg, 14)
-        setOnClickListener { onClick() }
+        onTap { onClick() }
     }
 
 internal data class StashToggle(val label: String, val checked: Boolean, val detail: String? = null, val change: ((Boolean) -> Unit)? = null)
@@ -315,7 +315,7 @@ internal class StashSwitch(ctx: Context, private val setting: StashToggle) : Vie
         isEnabled = setting.change != null
         isFocusable = isEnabled
         contentDescription = setting.label
-        if (isEnabled) setOnClickListener { setting.change?.invoke(!setting.checked) }
+        if (isEnabled) onTap { setting.change?.invoke(!setting.checked) }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -418,7 +418,7 @@ internal class StashChooser(
                     minHeight = ctx.dp(48)
                     setPadding(context.dp(12), 0, context.dp(12), 0)
                     isFocusable = true
-                    setOnClickListener { choose(selection.toSet()) }
+                    onTap { choose(selection.toSet()) }
                 }
                 chipViews += chip to selection
                 addView(chip, LayoutParams(-2, -2).apply { if (index > 0) marginStart = ctx.dp(6) })
@@ -546,8 +546,8 @@ internal class StashChooser(
             contentDescription = listOfNotNull(name.text, meta.text.takeIf { it.isNotEmpty() }).joinToString(", ")
             cover.alpha = if (checked || !item.available) 1f else .45f
             cover.background = Ui.rounded(context, if (item.available) 0xFF26262A.toInt() else 0xFF1A1A1D.toInt(), 8)
-            markTarget.setOnClickListener { onToggle() }
-            setOnClickListener { onOpen() }
+            markTarget.onTap { onToggle() }
+            onTap { onOpen() }
 
             if (imageUrl == item.thumbnail) return
             imageUrl = item.thumbnail

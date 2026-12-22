@@ -92,7 +92,8 @@ object AppSettings {
         return Values(
             atOnce = p.getInt("atOnce", DEFAULT_AT_ONCE).coerceIn(1, MAX_AT_ONCE),
             wifiOnly = p.getBoolean("wifiOnly", false),
-            background = p.getBoolean("background", true),
+            // Stored under a new key, so an "off" from before it became the default is forgotten once.
+            background = p.getBoolean("keepGoing", true),
             tabBar = p.getString("tabBar", "island").takeIf { it == "flush" } ?: "island",
             // Installs from before onboarding existed already chose a folder: they count as set up.
             onboarded = p.getBoolean("onboarded", p.contains("tree")),
@@ -110,7 +111,7 @@ object AppSettings {
         prefs(ctx).edit()
             .putInt("atOnce", v.atOnce)
             .putBoolean("wifiOnly", v.wifiOnly)
-            .putBoolean("background", v.background)
+            .putBoolean("keepGoing", v.background)
             .putString("tabBar", v.tabBar)
             .putBoolean("onboarded", v.onboarded)
             .putBoolean("sounds", v.sounds)

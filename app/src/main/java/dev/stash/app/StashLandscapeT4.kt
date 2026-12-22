@@ -70,7 +70,7 @@ internal class StashLandscapeStrip(ctx: Context, private val menus: StashMenus) 
             background = if (setting.enabled) Ui.ripple(context, null, 0) else null
             isFocusable = setting.enabled
             if (setting.enabled) {
-                setOnClickListener {
+                onTap {
                     if (setting.open != null) setting.open.invoke() else menus.show(this, setting, caret)
                 }
             } else {
@@ -97,7 +97,7 @@ internal class StashLandscapeT4(
         contentDescription = "Back"
         isFocusable = true
         background = Ui.ripple(ctx, Ui.rounded(ctx, ctx.getColor(R.color.surface), 24), 24)
-        setOnClickListener { onBack() }
+        onTap { onBack() }
         addView(StashGlyph(ctx, StashGlyph.Kind.BACK, R.color.text), FrameLayout.LayoutParams(ctx.dp(18), ctx.dp(18), Gravity.CENTER))
     }
     private val tabsBar = LinearLayout(ctx).apply {
@@ -189,7 +189,7 @@ internal class StashLandscapeT4(
                 ellipsize = TextUtils.TruncateAt.END
                 isFocusable = true
                 setPadding(ctx.dp(6), 0, ctx.dp(6), 0)
-                setOnClickListener { onTabChange(tab) }
+                onTap { onTabChange(tab) }
             }
             tabViews[tab] = tv
             tabsBar.addView(tv, LinearLayout.LayoutParams(0, ctx.dp(48), 1f))
@@ -343,7 +343,7 @@ internal class StashLandscapeT4(
         oneItemReset.visibility = VISIBLE
         oneItemReset.isEnabled = customized
         oneItemReset.alpha = if (customized) 1f else 0.45f
-        oneItemReset.setOnClickListener { onReset() }
+        oneItemReset.onTap { onReset() }
 
         contentArea.removeAllViews()
         val row = LinearLayout(context).apply {
@@ -416,7 +416,7 @@ internal class StashLandscapeT4(
                 else Ui.rounded(context, context.getColor(R.color.bg), 18, context.getColor(R.color.outline)),
                 18,
             )
-            setOnClickListener { onClick() }
+            onTap { onClick() }
         }
 
     private fun createCompactItemRow(
@@ -443,7 +443,7 @@ internal class StashLandscapeT4(
         val markHit = FrameLayout(ctx).apply {
             isEnabled = item.available
             addView(mark, FrameLayout.LayoutParams(ctx.dp(18), ctx.dp(18), Gravity.CENTER))
-            setOnClickListener {
+            onTap {
                 if (item.available) onChoose(if (index in selected) selected - index else selected + index)
             }
         }
@@ -492,7 +492,7 @@ internal class StashLandscapeT4(
             addView(sub)
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(8); marginEnd = ctx.dp(4) })
         row.addView(chev, LinearLayout.LayoutParams(ctx.dp(11), ctx.dp(11)))
-        row.setOnClickListener { if (item.available) onOpenItem(index) }
+        row.onTap { if (item.available) onOpenItem(index) }
         return row
     }
 
@@ -585,7 +585,7 @@ internal class StashLandscapeT4(
             if (setting.enabled) {
                 tile.background = Ui.ripple(ctx, Ui.rounded(ctx, 0, 14, ctx.getColor(R.color.outline)), 14)
                 tile.isFocusable = true
-                tile.setOnClickListener {
+                tile.onTap {
                     if (setting.open != null) setting.open.invoke() else menus.show(tile, setting, caret)
                 }
             }
@@ -608,7 +608,7 @@ internal class StashLandscapeT4(
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(2) })
             if (toggle.change != null) {
                 tile.background = Ui.ripple(ctx, Ui.rounded(ctx, 0, 14, ctx.getColor(R.color.outline)), 14)
-                tile.setOnClickListener { sw.performClick() }
+                tile.onTap { sw.performClick() }
             }
         }
         return tile

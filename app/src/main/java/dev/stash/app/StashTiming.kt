@@ -643,7 +643,7 @@ internal class StashPartView(
         gravity = Gravity.CENTER_VERTICAL
         setPadding(ctx.dp(14), ctx.dp(6), ctx.dp(14), ctx.dp(6))
         isClickable = true
-        setOnClickListener { input.requestFocus() }
+        onTap { input.requestFocus() }
         addView(stashLabel(ctx, label))
         addView(input, LayoutParams(-1, -2))
     }
@@ -660,7 +660,7 @@ internal class StashPartView(
                 marginStart = ctx.dp(8)
             })
         }
-        setOnClickListener { onClick() }
+        onTap { onClick() }
     }
 }
 
@@ -709,7 +709,7 @@ internal class StashStopAfterView(
                 contentDescription = preset.rowLabel
                 addView(stashText(ctx, preset.rowLabel, 15, R.color.text), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(check, LinearLayout.LayoutParams(-2, -2).apply { marginStart = ctx.dp(10) })
-                setOnClickListener { onSelect(preset) }
+                onTap { onSelect(preset) }
             }
             rows[preset] = row to check
             listBox.addView(row, LayoutParams(-1, -2))

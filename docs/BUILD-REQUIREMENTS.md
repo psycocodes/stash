@@ -200,20 +200,20 @@ The logo only, no text. Speed `spSpeed=1.35`.
 ### Vault, Rules, Settings
 
 - Folders and files keep the original design. Add thumbnails to files that have one. Only the New folder section changes.
-- Search opens from a button, with the plus above it. Header buttons are icons: rules and sort. New folder and search are only the two floating buttons. Search is a bar at
-  the bottom, above the keyboard. Folder and file tiles are the same size. Side 14, gap
+- Search opens from a button, with the plus above it. Header buttons are icons: rules and sort. New folder and search are only the two floating buttons. The search button grows into a
+  bar exactly where Home's paste bar sits, and the page behind it shows the matches from the whole Vault. Folder and file tiles are the same size. Side 14, gap
   12, corners 14.
 - Rules is a full page, and **each rule is a sentence**: "If it's **video** from **youtube.com**, save it to **YouTube**."
   Adding one means filling in that sentence: "If it's ... from ..., save it to ...", where each blank opens its choices. This is
   the Sentence design from the "Vault (Glass and Matte)" artifact. It replaces the plain rule rows in the desktop artifact.
 - The page also has "Where would this go?". The rules stay in the order they win.
-- "Buy me a coffee" appears once, at 50 saves.
+- "Buy me a coffee" appears once, at 50 saves, on Home above the paste bar. Settings ends with links to GitHub and the tip page.
 
 ### Nav bar
 
 - **Floating:** on Android, frosted glass with a faint glass border and no fade under it. On desktop and the web, solid,
   with a white pill. Height 64, width 89%, 8 from the bottom, corners 40.
-- **Flush:** solid, height 62, with the blur above it and no line on top. On desktop and the web it is the page colour.
+- **Flush:** solid, height 62, the page colour, with a short 36 px fade above it, no blur and no line on top.
 - Icons 23, pill 74 by 42, no labels. New folder and nut icons. The fade above the bar is 169 high, 100% strong, blur 24.
 - Landscape keeps the current side rail.
 
@@ -418,7 +418,7 @@ no card shadows, no blurred pictures behind text.
 ### A2. Colour breaks at the status bar and gesture handle (P0)
 
 **Cause:** the host keeps the page clear of the bars and paints them in the page's `#app` colour, `#111`. Onboarding is
-black, the Vault is `#0e0e0e` and the flush nav bar is `#141414`.
+black, the Vault and the flush nav bar are `#0e0e0e`.
 
 **Needed:** the host already supports a full-screen page. Add `<meta name="stash-insets" content="css">`, use
 `--safe-top`, `--safe-right`, `--safe-bottom`, `--safe-left` and `--safe-keyboard`, and use one page colour everywhere.
@@ -536,7 +536,7 @@ file downloads and folder rules (`rust/cli/src/serve.rs`). It has its own backlo
 
 1. **Where do reports go?** The GitHub repository is private, so other people cannot open issues there. Give a support
    email, a separate public issues repository, or both.
-2. **Which tip page** does "Buy me a coffee" open?
+2. ~~**Which tip page** does "Buy me a coffee" open?~~ Settled: `https://buymeacoffee.com/gmohikshitg`.
 3. **PeerTube captions:** save them by default, or only when captions are turned on?
 4. ~~**An empty YouTube playlist:** an error, or finished with nothing to save?~~ Settled: an error with the code `empty`.
 

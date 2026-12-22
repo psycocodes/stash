@@ -1,7 +1,7 @@
 // Settings: grouped cards. Every row works or is not shown: the web page has no notifications, Wi-Fi or
 // background rows because `stash serve` has nothing behind them.
 import { $, $$, sv, esc, size, toast, header, sheet } from './util.js';
-import { TIP_URL } from './logic.js';
+import { TIP_URL, REPO_URL } from './logic.js';
 
 const IC = {
   dl: sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'), wifi: sv('<path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.8a7.5 7.5 0 0 1 11 0M9.5 16a3 3 0 0 1 5 0"/><circle cx="12" cy="19" r=".8"/>'), q: sv('<rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 9.5v5l4-2.5z"/>'),
@@ -14,8 +14,7 @@ const IC = {
 const QUAL = [[null, 'Best', 'Best, no limit'], [2160, '2160p', 'Best, up to 2160p'], [1440, '1440p', 'Best, up to 1440p'], [1080, '1080p', 'Best, up to 1080p'], [720, '720p', 'Best, up to 720p'], [480, '480p', 'Best, up to 480p']];
 const AUD = [[true, 'M4A', 'AAC in M4A, plays everywhere'], [false, 'Original', 'The best the site has, as it comes']];
 const AT_ONCE_MAX = 8; // the Android app's own limit (AppSettings.kt)
-const COFFEE_AT = 50;
-const DEFAULTS = { atOnce: 3, tabBar: 'island', nprog: true, ndone: true, nfail: true, sounds: true, haptics: true, less: false };
+const DEFAULTS = { atOnce: 3, tabBar: 'island', background: true, nprog: true, ndone: true, nfail: true, sounds: true, haptics: true, less: false };
 const FONTS = [['Geist and Geist Mono', 'The Geist Project Authors'], ['Bricolage Grotesque', 'The Bricolage Grotesque Project Authors']];
 let root, ctx, S, prefs = {}, rules = null, used = null;
 
@@ -47,7 +46,7 @@ function groups() {
     toggle(IC.ok, 'ndone', 'When a download finishes', 'Tap it to open the file'), toggle(IC.err, 'nfail', 'When something fails', 'With Retry right in the notification'),
     system && [IC.bell, 'Android notification settings', 'Channels, lock screen, dots', chev, 'notifications']] : []],
   ['LOOK & FEEL', [[IC.bar, 'Tab bar', S.tabBar == 'flush' ? 'Edge to edge' : 'Floats over pages', `<span class="seg pl" role="radiogroup" aria-label="Tab bar">${[['island', 'Floating'], ['flush', 'Flush']].map(([v, l]) => `<button type="button" data-isl="${v}" class="${S.tabBar == v ? 'on' : ''}" role="radio" aria-checked="${S.tabBar == v}">${l}</button>`).join('')}</span>`],
-    toggle(IC.snd, 'sounds', 'Sounds', 'Short sounds when something is stashed, saved or stuck'),
+    toggle(IC.snd, 'sounds', 'Sounds', 'Soft clicks, and a sound when something is stashed, saved or stuck'),
     android && toggle(IC.hap, 'haptics', 'Haptics', 'A small tick when a download finishes'), toggle(IC.mo, 'less', 'Less motion', 'Fades instead of slides')]],
   ['PRIVACY', [[IC.lock, `Everything stays ${where}`, 'No account, nothing sent anywhere but the site', '']]],
   ['STORAGE', [[IC.disk, 'Space used', used == null ? '…' : `${size(used)} in ${folder}`, '']]],
@@ -55,14 +54,12 @@ function groups() {
     .map(([g, rows]) => [g, rows.filter(Boolean)]).filter(([, rows]) => rows.length);
 }
 function rowH([ic, t, sub, right, k]) { return `<div class="sr"${k && k != 'once' ? ` data-r="${k}" role="button" tabindex="0"` : ''}><span class="si">${ic}</span><div><b>${t}</b><small>${sub}</small></div>${right}</div>${k == 'once' && S.atOnce > 5 ? '<p class="wn">More than 5 at once can make your phone warm and slow, and some sites slow you down.</p>' : ''}` }
-/** Asked once, at 50 saves, and only when there is a link to give. */
-const coffee = () => TIP_URL && (S.saves || 0) >= COFFEE_AT && !S.coffeeNo
-  ? `<div class="grp coffee"><p><b>Buy me a coffee</b><small>stash is free. Tips keep it going.</small></p><a href="${esc(TIP_URL)}" target="_blank" rel="noopener">Buy me a coffee</a><button type="button" data-no>Not now</button></div>` : '';
+const links = () => `<p class="links"><a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a><a href="${TIP_URL}" target="_blank" rel="noopener">Buy me a coffee</a></p>`;
 function draw() {
   const v = $('.view', root), y = v ? v.scrollTop : 0;
   const had = root.contains(document.activeElement) ? document.activeElement : null;
   const key = had && ['data-t', 'data-r', 'data-n', 'data-isl'].map(a => had.hasAttribute(a) && `[${a}="${had.getAttribute(a)}"]`).find(Boolean);
-  root.innerHTML = `<div class="view">${header({ title: 'Settings' })}${coffee()}${groups().map(([g, rows]) => `<div class="grp"><small class="gl">${g}</small><div class="gb">${rows.map(rowH).join('')}</div></div>`).join('')}</div>`;
+  root.innerHTML = `<div class="view">${header({ title: 'Settings' })}${groups().map(([g, rows]) => `<div class="grp"><small class="gl">${g}</small><div class="gb">${rows.map(rowH).join('')}</div></div>`).join('')}${links()}</div>`;
   $('.view', root).scrollTop = y;
   bind();
   if (key) $(key, root)?.focus({ preventScroll: true });
@@ -76,7 +73,6 @@ function bind() {
   $$('[data-isl]', root).forEach(e => act(e, () => save({ tabBar: e.dataset.isl })));
   $$('[data-t]', root).forEach(e => act(e, () => save({ [e.dataset.t]: !S[e.dataset.t] })));
   $$('[data-n]', root).forEach(e => act(e, () => save({ atOnce: Math.max(1, Math.min(AT_ONCE_MAX, (S.atOnce || 3) + +e.dataset.n)) })));
-  const no = $('[data-no]', root); if (no) act(no, () => save({ coffeeNo: true }));
   $$('[data-r]', root).forEach(e => act(e, async () => {
     const k = e.dataset.r;
     if (k == 'qual') pick('Video quality', 'The most stash saves. A smaller limit means smaller files.', QUAL.map(([v, l, s]) => [l, s, (prefs.max_height ?? null) === v, () => setP({ max_height: v })]));

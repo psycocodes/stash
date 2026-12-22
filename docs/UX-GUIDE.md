@@ -434,7 +434,7 @@ not small capitals. Fields 52 high, corners 26, on `#191919`. Under the button, 
 
 ## 6. Sound (N5)
 
-Four sounds. One voice: a soft, damped, low tap. No bells, no melody, no rising run.
+Six sounds. One voice: a soft, damped, low tap. No bells, no melody, no rising run.
 
 | File | Plays when | Is |
 | --- | --- | --- |
@@ -442,9 +442,13 @@ Four sounds. One voice: a soft, damped, low tap. No bells, no melody, no rising 
 | `done.wav` | A download finished | two taps, the second higher |
 | `all-done.wav` | The last of two or more finished, and nothing is running or waiting | three taps, ending where it began |
 | `fail.wav` | A download stopped for good and now needs the person | two low taps, falling |
+| `tap.wav` | Any button, switch, tab or link is pressed, in the app and in the share popup | one short, quiet tap |
+| `tick.wav` | The finger passes a tab while sliding along the nav bar | shorter and quieter still |
 
-**Silent, always:** moving between tabs, buttons, switches, pasting, dragging, pause, resume, retry, remove, progress, stages, "Do it now",
-onboarding, the splash, anything the person cancelled, automatic retries, things that finished while the app was closed, the CLI (no terminal bell) and the extension.
+`tap` and `tick` play at once, beside the others, and the rules below do not apply to them.
+
+**Silent, always:** scrolling, typing, progress, stages, the splash, automatic retries, things that finished while the app was closed, the CLI (no terminal bell)
+and the extension. The desktop app has no `tap` or `tick` yet.
 
 **When several finish together**
 
@@ -453,23 +457,23 @@ onboarding, the splash, anything the person cancelled, automatic retries, things
 3. Never two sounds at once. `stash` plays at once unless another sound is playing, then it is dropped.
 4. A playlist is one download. Its items make no sound. Ending with some failed is `fail`.
 
-**Volume.** The files peak at -14 dBFS. Play them at 1.0 of the system's own level and never above. No volume setting. Never lower or pause
+**Volume.** The files peak at -9 dBFS, `tap` at -13 and `tick` at -17. Play them at 1.0 of the system's own level and never above. No volume setting. Never lower or pause
 other audio.
 
 | Platform | Rules |
 | --- | --- |
-| Android, stash on screen | Play natively with `SoundPool`, usage `MEDIA`, [the media stream](https://source.android.com/docs/core/audio/attributes), so the media volume sets it and a silent ringer does not mute it. Do not ask for audio focus. Do not play from the page: the host already owns sound. The host already sees every event above, so this needs no new bridge method |
+| Android, stash on screen | Play natively with `SoundPool`, usage `MEDIA`, [the media stream](https://source.android.com/docs/core/audio/attributes), so the media volume sets it and a silent ringer does not mute it. Do not ask for audio focus. Do not play from the page: the host already owns sound. The host already sees every event above, and the page only reports presses, with `click(name)` |
 | Android, stash not on screen | The notification makes the sound, through its channel, so silent mode, Do not disturb and the person's own channel settings hold. Two new channels, "Finished" (`done.wav`) and "Needs you" (`fail.wav`), normal importance. A channel's sound [cannot be changed after it is made](https://developer.android.com/develop/ui/views/notifications/channels), so use new ids and delete `download_alerts`. Progress stays on its silent channel. Group them so only the summary alerts |
 | Android, both | If stash is on screen, post the notification silently. One event never makes two sounds. With the Sounds switch off, post on silent notifications too |
 | Web app | One `AudioContext`, made or resumed on the first click or key, as [browsers require](https://developer.chrome.com/blog/autoplay). If it is not `running` when an event comes, drop the sound. Silent while the tab is hidden. Set `navigator.audioSession.type = 'ambient'` where it exists |
 | Desktop | Play only while the window has focus. Otherwise the system notification follows the system's own rules, and stash adds nothing |
 
-**Setting.** One switch in Settings, under Look & feel: "Sounds", "Short sounds when something is stashed, saved or stuck". On at first. It replaces
+**Setting.** One switch in Settings, under Look & feel: "Sounds", "Soft clicks, and a sound when something is stashed, saved or stuck". On at first. It replaces
 the Sound row under Notifications.
 
 **The files** come from [`design/sound/make.mjs`](../design/sound/make.mjs) and are in `web/app/assets/sounds/`. Mono, 44.1 kHz, 16-bit.
 Run `node design/sound/make.mjs` to make and check them, or add `--check` to only check. **Nobody has listened to them yet.** They were only measured:
-all peak at -14.0 dBFS and start and end on a zero sample. Length, spectral centroid and size: `stash` 140 ms, 543 Hz, 12 kB. `done` 260 ms,
+they start and end on a zero sample. Length, spectral centroid and size: `stash` 140 ms, 543 Hz, 12 kB. `done` 260 ms,
 536 Hz, 23 kB. `all-done` 360 ms, 511 Hz, 32 kB. `fail` 280 ms, 334 Hz, 25 kB.
 
 **Check:** finish 5 downloads within a second: one sound. Phone on silent with the media volume up: sounds on screen, none from notifications. Play music: it does not dip.
@@ -570,7 +574,7 @@ Turn the page gray: every state can still be told apart.
 8. `stash` with no words asks for a link instead of printing the help.
 9. No QR code when pairing.
 10. The extension's popup loses its folder-tab card and blurred picture to match the flat look.
-11. Four sounds, on at first, one switch, no volume. Switching tabs is silent.
+11. Six sounds, on at first, one switch, no volume.
 12. On the desktop, sounds play only while the window has focus.
 13. "Finished" and "Needs you" stop popping up over other apps on Android and only appear in the shade.
 

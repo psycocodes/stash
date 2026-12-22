@@ -45,3 +45,10 @@
 .s-home .tries{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;margin:0 0 14px}
 .s-home .tries span{width:100%;text-align:center;font-size:12.5px;color:var(--t3)}
 .s-home .tries button{min-height:40px;padding:0 14px;border-radius:20px;background:var(--s2);font-size:13px}
+.s-home .coffee{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--s1);border-radius:24px;padding:14px;margin:0 0 6px}
+.s-home .coffee p{margin:0 0 4px;padding:0 4px;flex:1 0 100%}
+.s-home .coffee b,.s-home .coffee small{display:block}
+.s-home .coffee b{font-size:15px;font-weight:600}
+.s-home .coffee small{font-size:13px;color:var(--t2)}
+.s-home .coffee button,.s-home .coffee a{flex:1;display:grid;place-items:center;min-height:44px;padding:0 14px;border-radius:22px;background:var(--s2);color:var(--tx);font-size:14px;font-weight:500;text-decoration:none;white-space:nowrap}
+.s-home .coffee a{background:var(--tx);color:#0e0e0e}

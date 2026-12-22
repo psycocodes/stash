@@ -24,7 +24,7 @@ function call(method, ...args) {
 }
 
 const METHODS = ['info', 'submit', 'links', 'probe', 'route', 'rules', 'restoreFolder', 'thumb', 'control', 'changes', 'vault', 'open', 'folders', 'createFolder', 'editFolder', 'removeFolder',
-  'prefs', 'setPrefs', 'clipboard', 'permission', 'requestPermission', 'chooseFolder', 'settings', 'setSettings', 'shareFile', 'openSystem', 'sheet'];
+  'prefs', 'setPrefs', 'clipboard', 'permission', 'requestPermission', 'chooseFolder', 'settings', 'setSettings', 'shareFile', 'openSystem', 'sheet', 'click'];
 
 export function androidHost() {
   const host = { kind: 'android', paired: () => true };

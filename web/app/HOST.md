@@ -112,6 +112,7 @@ The page hides or falls back when a method is missing, so each one is added to `
 | Method | Behaviour | Without it |
 | --- | --- | --- |
 | `shareFile(path)` | Android share sheet with the saved file at `path` (below the base folder), as a content URI with read access. Reject when the file is gone | "Share" shares or copies the link |
+| `click(name)` | Plays the short `tap` or `tick` sound when Sounds is on. Answers `null` | Not there: the page plays them itself |
 | `openSystem(kind)` | `"battery"`: the battery settings for stash. `"notifications"`: the app's notification settings | the Battery and "Android notification settings" rows are hidden |
 
 `compose(kind, body)` for "Send a report" is not called yet: the destination is undecided (`REPORT_TO` in

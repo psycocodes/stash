@@ -87,7 +87,7 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
             maxWidth = Ui.dp(ctx, 144)
             textSize = 13f
-            setOnClickListener { pickFolder() }
+            onTap { pickFolder() }
         }
         val header = LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -114,7 +114,7 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = updateHint()
             })
         }
-        val paste = Ui.textButton(ctx, "Paste").apply { setOnClickListener { pasteClipboard() } }
+        val paste = Ui.textButton(ctx, "Paste").apply { onTap { pasteClipboard() } }
         val inputBox = FrameLayout(ctx).apply {
             addView(input, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(paste, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = Ui.dp(ctx, 4) })
@@ -131,7 +131,7 @@ class MainActivity : Activity() {
         stash = Ui.primary(ctx, "stash").apply {
             isEnabled = false
             alpha = 0.35f
-            setOnClickListener { submit() }
+            onTap { submit() }
         }
 
         queueTitle = Ui.text(ctx, "heading", "Queue and history").apply { isAccessibilityHeading = true }
@@ -141,7 +141,7 @@ class MainActivity : Activity() {
         }.apply { visibility = View.GONE }
         clear = Ui.textButton(ctx, "Clear finished").apply {
             textSize = 13f
-            setOnClickListener { Core.ok(Core.clearFinished()); refresh() }
+            onTap { Core.ok(Core.clearFinished()); refresh() }
         }
         queueHeader = LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL

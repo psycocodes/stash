@@ -2,11 +2,12 @@
 import { $, IC, esc, anim, toast, marble, site, EASE_IN } from './util.js';
 import { store } from './store.js';
 import { paint, homeDots } from './draw.js';
-import { goLabel, videoInList, shortLink } from './logic.js';
+import { goLabel, videoInList, shortLink, TIP_URL } from './logic.js';
 
 // The bar's text outlives the page, so turning the phone or a look at the Queue never loses a pasted link.
 let raw = '', found = null, choice = 'one', info = null;
-// First time only: three public posts to try the app with.
+const COFFEE_AT = 50;
+// Three public posts to try the app with, until something is stashed from this page.
 const TRIES = [['YouTube video', 'https://www.youtube.com/watch?v=jNQXAC9IVRw'], ['Instagram post', 'https://www.instagram.com/p/BQ0eAlwhDrw/'], ['X post', 'https://x.com/SpaceX/status/1732824684683784516']];
 let root, ctx, from = null, busy = false, seq = 0, timer = 0, pend = null;
 const LOGO = `<svg aria-hidden="true" viewBox="0 0 84 102"><rect x="34.4" y="0.4" width="15.2" height="15.2" fill-opacity="0.85" style="--r:0"/><rect x="34.4" y="17.6" width="15.2" height="15.2" fill-opacity="1" style="--r:1"/><rect x="34.4" y="34.8" width="15.2" height="15.2" fill-opacity="1" style="--r:2"/><rect x="0.0" y="52.0" width="15.2" height="15.2" fill-opacity="0.88" style="--r:3"/><rect x="34.4" y="52.0" width="15.2" height="15.2" fill-opacity="1" style="--r:3"/><rect x="68.8" y="52.0" width="15.2" height="15.2" fill-opacity="0.88" style="--r:3"/><rect x="17.2" y="69.2" width="15.2" height="15.2" fill-opacity="1" style="--r:4"/><rect x="34.4" y="69.2" width="15.2" height="15.2" fill-opacity="1" style="--r:4"/><rect x="51.6" y="69.2" width="15.2" height="15.2" fill-opacity="1" style="--r:4"/><rect x="34.4" y="86.4" width="15.2" height="15.2" fill-opacity="1" style="--r:5"/></svg>`;
@@ -14,7 +15,7 @@ const LOGO = `<svg aria-hidden="true" viewBox="0 0 84 102"><rect x="34.4" y="0.4
 export function mount(el, arg, c, came) {
   root = el; ctx = c; busy = false; from = c.from; c.from = null;
   el.classList.add('s-home');
-  el.innerHTML = `<canvas aria-hidden="true"></canvas><div class="dock"><div class="tries" hidden><span>Try one</span>${TRIES.map(([l], i) => `<button type="button" data-t="${i}">${l}</button>`).join('')}</div><form class="hbar" autocomplete="off" novalidate><input type="text" inputmode="url" enterkeyhint="go" aria-label="Paste a link" placeholder="Paste a link" spellcheck="false" autocapitalize="off"><button class="go" type="submit">Paste</button></form><div class="pv" hidden></div><p class="hnote" role="status"></p></div>`;
+  el.innerHTML = `<canvas aria-hidden="true"></canvas><div class="dock"><div class="coffee" hidden><p><b>${ctx.settings.saves} saves with stash</b><small>It is free. A coffee keeps it going.</small></p><button type="button">Not now</button><a href="${TIP_URL}" target="_blank" rel="noopener">Buy me a coffee</a></div><div class="tries" hidden><span>Try one</span>${TRIES.map(([l], i) => `<button type="button" data-t="${i}">${l}</button>`).join('')}</div><form class="hbar" autocomplete="off" novalidate><input type="text" inputmode="url" enterkeyhint="go" aria-label="Paste a link" placeholder="Paste a link" spellcheck="false" autocapitalize="off"><button class="go" type="submit">Paste</button></form><div class="pv" hidden></div><p class="hnote" role="status"></p></div>`;
   const cv = $('canvas', el);
   if (from) { const b = cv.getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); from = { ...from, x: from.x - (b.left - a.left), y: from.y - (b.top - a.top) } }
   paint(cv, dots);
@@ -30,6 +31,7 @@ export function mount(el, arg, c, came) {
   };
   inp.onkeydown = e => { if (e.key === 'Escape' && raw) { e.preventDefault(); clear() } };
   $('.tries', el).onclick = e => { const b = e.target.closest('[data-t]'); if (b) set(TRIES[+b.dataset.t][1], true) };
+  $('.coffee button', el).onclick = $('.coffee a', el).onclick = () => { ctx.save({ coffeeNo: true }).then(draw).catch(e => toast(e.message)) }; // asked once, whatever the answer
   $('form', el).onsubmit = e => { e.preventDefault(); submit() };
   $('.pv', el).onclick = e => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { choice = v; preview(); $(`.pv [data-v="${v}"]`, root)?.focus() } };
   draw(); if (raw) lookup(0);
@@ -41,7 +43,7 @@ export function mount(el, arg, c, came) {
 export function unmount() { clearTimeout(timer); seq++ }
 export function relayout() { }
 /** The popup took the links: the bar is free again. */
-export function jobs() { if ($('.tries', root) && !firstTime()) $('.tries', root).hidden = true; if (pend && store.top().some(j => !pend.has(j.id))) { pend = null; set('', true) } }
+export function jobs() { if (pend && store.top().some(j => !pend.has(j.id))) { pend = null; tried(); set('', true) } }
 export function back() { if (!raw) return false; clear(); return true }
 
 function dots(x, W, H, t) {
@@ -70,18 +72,16 @@ function lookup(wait) {
 function draw() {
   if (!root.isConnected) return;
   const go = $('.go', root), n = found?.length || 0;
-  $('.tries', root).hidden = !!raw || !firstTime();
+  const tip = !raw && ctx.settings.saves >= COFFEE_AT && !ctx.settings.coffeeNo;
+  $('.coffee', root).hidden = !tip; $('.tries', root).hidden = tip || !!raw || !firstTime();
   go.classList.toggle('arrow', !!raw);
   go.innerHTML = raw ? LOGO : 'Paste';
   go.setAttribute('aria-label', raw ? goLabel(n) : 'Paste');
   note(n > 1 ? n + ' links' : '');
   preview();
 }
-/** Nothing stashed yet, ever. Once something is, the suggestions never come back. */
-function firstTime() {
-  if (ctx.settings?.saves || store.top().length) { try { localStorage.setItem('stash.tried', '1') } catch { } return false }
-  try { return !localStorage.getItem('stash.tried') } catch { return true }
-}
+function firstTime() { try { return !localStorage.getItem('stash.tries.done') } catch { return true } }
+function tried() { try { localStorage.setItem('stash.tries.done', '1') } catch { } }
 function note(t) { const e = $('.hnote', root); if (e) e.textContent = t }
 
 /** A tray above the bar, never over it: what is about to be stashed and where it goes. */
@@ -126,7 +126,7 @@ async function submit() {
     const r = await ctx.host.submit(body), jobs = r.jobs || (r.job ? [r.job] : []), skipped = r.skipped || [];
     if (!jobs.length) return note(skipped.length > 1 ? 'stash does not support these links.' : 'stash does not support this link.');
     for (const j of jobs) store.put(j);
-    raw = ''; found = null; info = null;
+    raw = ''; found = null; info = null; tried();
     ctx.note = skipped.length ? skipped : null;
     ctx.sound('stash');
     ctx.say(jobs.length + skipped.length > 1 ? `Stashed ${jobs.length} links${skipped.length ? `, ${skipped.length} ${skipped.length > 1 ? 'links' : 'link'} skipped` : ''}` : 'Stashed');

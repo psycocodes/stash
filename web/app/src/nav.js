@@ -10,7 +10,7 @@ export const TABS = [
   ['settings', 'Settings', '<path class="fl" d="M12 3l7.5 4.3v9.4L12 21l-7.5-4.3V7.3z"/><circle class="ho" cx="12" cy="12" r="3"/>'],
 ];
 
-export function createNav(app, go) {
+export function createNav(app, go, tick) {
   const fade = document.createElement('div'), nav = document.createElement('nav'), peek = document.createElement('div');
   fade.className = 'navfade'; nav.className = 'nav'; peek.className = 'peek';
   fade.setAttribute('aria-hidden', 'true'); peek.setAttribute('aria-hidden', 'true'); nav.setAttribute('aria-label', 'stash');
@@ -50,8 +50,8 @@ export function createNav(app, go) {
     if (e.button) return;
     const x0 = e.clientX, y0 = e.clientY; down = true; moved = false; aim = sel = Math.round(sel); wake();
     // A press moves to the tab under the finger; the pill only follows once the finger moves 5 px.
-    const first = Math.round(finger(e)); if (first !== sel) aim = first;
-    const move = m => { if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) > 5) { moved = drag = true; nav.classList.add('drag'); nav.setPointerCapture(e.pointerId) } if (drag) { aim = finger(m); wake() } };
+    const first = Math.round(finger(e)); let near = first; if (first !== sel) aim = first;
+    const move = m => { if (!moved && Math.hypot(m.clientX - x0, m.clientY - y0) > 5) { moved = drag = true; nav.classList.add('drag'); nav.setPointerCapture(e.pointerId) } if (drag) { aim = finger(m); if (Math.round(aim) !== near) { near = Math.round(aim); tick() } wake() } };
     const up = m => {
       removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
       const i = Math.round(drag ? aim : first), was = drag; down = drag = false; nav.classList.remove('drag');

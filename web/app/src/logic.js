@@ -71,8 +71,9 @@ export function stageText(j) {
   return i < 0 ? name : `${name}, step ${i + 1} of ${all.length}`;
 }
 
-/* Neither is decided yet (BUILD-REQUIREMENTS, Decisions): while empty, nothing about it is shown. */
-export const TIP_URL = '';
+export const TIP_URL = 'https://buymeacoffee.com/gmohikshitg';
+export const REPO_URL = 'https://github.com/psycocodes/stash';
+// Not decided yet (BUILD-REQUIREMENTS, Decisions): while empty, nothing about it is shown.
 // shortcut: no report builder or preview sheet yet, to be written together with the destination.
 export const REPORT_TO = '';
 

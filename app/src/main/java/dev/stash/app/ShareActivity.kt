@@ -2,11 +2,9 @@ package dev.stash.app
 
 import android.Manifest
 import android.animation.Animator
-import android.animation.ArgbEvaluator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
-import android.app.ActivityOptions
 import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Context
@@ -153,7 +151,6 @@ class ShareActivity : Activity() {
     private var stripAnimator: ValueAnimator? = null
     private var entryAnimator: ValueAnimator? = null
     private var flyAnimator: ValueAnimator? = null
-    private var openAnimator: ValueAnimator? = null
     private var flyPill: StashFlyPillView? = null
     private var pendingExpandOnLayout: View.OnLayoutChangeListener? = null
     private var pendingExpandPreDraw: ViewTreeObserver.OnPreDrawListener? = null
@@ -164,7 +161,6 @@ class ShareActivity : Activity() {
     private var expandProgress = 0f
     private var dismissOffset = 0f
     private var stripOffset = 0f
-    private var openPull = 0f
     private var dragMode = DragMode.IDLE
     private var dismissing = false
     private var previewDrawn = false
@@ -173,7 +169,6 @@ class ShareActivity : Activity() {
     private var waitForThumbnailUntil = 0L
     private var topInset = 0
     private var bottomInset = 0
-    private var handoff = false
     private var animateReady = false
     private var firstLayoutCompleted = false
     private var pendingReadyEntry = false
@@ -243,7 +238,7 @@ class ShareActivity : Activity() {
         scrim = View(this).apply {
             setBackgroundColor(0x9E000000.toInt())
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            setOnClickListener { back() }
+            onTap { back() }
         }
         root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         host = SheetHost(this)
@@ -280,7 +275,7 @@ class ShareActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             isFocusable = true
             visibility = View.GONE
-            setOnClickListener { openCustomizeOrItemsFromFooter() }
+            onTap { openCustomizeOrItemsFromFooter() }
         }
         footerRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -705,7 +700,7 @@ class ShareActivity : Activity() {
         footer.text = flow.error ?: if (Store.needsShareFolder(this)) "Choose a folder" else "Saves to ${Store.shareFolderName(this)}"
         footer.setTextColor(getColor(if (flow.error == null) R.color.muted else R.color.error))
         customizeButton.text = if (data.kind == ShareKind.LINKS) "Items ›" else "Customize ›"
-        customizeButton.setOnClickListener { openCustomizeOrItemsFromFooter() }
+        customizeButton.onTap { openCustomizeOrItemsFromFooter() }
         if (customizeButton.visibility != View.VISIBLE) {
             customizeButton.visibility = View.VISIBLE
             if (animateReady) {
@@ -1024,7 +1019,7 @@ class ShareActivity : Activity() {
         customizeButton.text = if (retryable) "Try again" else "Close"
         customizeButton.visibility = View.VISIBLE
         customizeButton.alpha = 1f
-        customizeButton.setOnClickListener { if (retryable) retry() else dismissSheet() }
+        customizeButton.onTap { if (retryable) retry() else dismissSheet() }
     }
 
     private fun retry() {
@@ -1058,7 +1053,7 @@ class ShareActivity : Activity() {
         customizeButton.animate().cancel()
         customizeButton.text = "Customize ›"
         customizeButton.visibility = View.GONE
-        customizeButton.setOnClickListener { openCustomizeOrItemsFromFooter() }
+        customizeButton.onTap { openCustomizeOrItemsFromFooter() }
         card.deck = if (flow.request.hasAttachments) flow.request.attachments.size > 1
             else flow.loadingUrls.size > 1 || flow.loadingLooksPlaylist
         card.reset()
@@ -1882,7 +1877,7 @@ class ShareActivity : Activity() {
     private fun currentSheetTop(): Float {
         val full = sheetShell.height.toFloat()
         if (full <= 0f) return 0f
-        return (full - visibleSheetHeight() - openPull).coerceIn(0f, full)
+        return (full - visibleSheetHeight()).coerceIn(0f, full)
     }
 
     private fun rectInShell(view: View): RectF? {
@@ -2090,7 +2085,7 @@ class ShareActivity : Activity() {
         val dialog = AlertDialog.Builder(this).setTitle("File name").setView(frame)
             .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).onTap {
                 val name = input.text.toString().trim()
                 if (name.length > 150 || name == "." || name == ".." || name.any { it == '/' || it == '\\' || it.isISOControl() }) {
                     input.error = "Enter a file name without slashes (up to 150 characters)"
@@ -2293,17 +2288,17 @@ class ShareActivity : Activity() {
             customizeButton.text = "View ›"
             customizeButton.visibility = View.VISIBLE
             customizeButton.isEnabled = true
-            customizeButton.setOnClickListener { viewQueue() }
+            customizeButton.onTap { viewQueue() }
         } else {
             customizeButton.visibility = View.GONE
         }
         if (importFailed) {
             val accessibility = getSystemService(AccessibilityManager::class.java)
             val timeout = accessibility.getRecommendedTimeoutMillis(4200, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
-            ui.postDelayed({ if (!handoff) dismissSheet() }, timeout.toLong())
+            ui.postDelayed({ dismissSheet() }, timeout.toLong())
         } else {
             val holdMs = if (reduceMotion) 350L else 750L
-            ui.postDelayed({ if (!handoff) exitWithX3(addedLabel) }, holdMs)
+            ui.postDelayed({ exitWithX3(addedLabel) }, holdMs)
         }
     }
 
@@ -2431,12 +2426,6 @@ class ShareActivity : Activity() {
         if (!hasFocus && ::sheetShell.isInitialized) sheetShell.settleInterruptedDrag()
     }
 
-    override fun onStop() {
-        super.onStop()
-        if (forwarded) return
-        if (handoff && !isFinishing) finish()
-    }
-
     @Deprecated("Preserve an in-flight share across configuration changes")
     override fun onRetainNonConfigurationInstance(): Any? = if (::flow.isInitialized) flow else null
 
@@ -2545,7 +2534,6 @@ class ShareActivity : Activity() {
             return
         }
         ShareProbe.markFlowInactive(flow.request.id)
-        openAnimator?.cancel()
         if (isFinishing && !isChangingConfigurations && flow.receipt == null && !flow.deferred) {
             ShareProbe.discardDraft(applicationContext, flow.draft)
         }
@@ -2717,7 +2705,6 @@ class ShareActivity : Activity() {
                     lastMoveRawY = ev.rawY
                     val travel = dragTravelAccum + (ev.rawY - dragAnchorRawY)
                     dismissOffset = travel.coerceAtLeast(0f)
-                    openPull = if (canOpenFromCompact()) (-travel).coerceIn(0f, openRange()) else 0f
                     scrim.alpha = (1f - dismissOffset / visibleSheetHeight().coerceAtLeast(1f)).coerceIn(0f, 1f)
                     applyVisualState()
                     return true
@@ -2737,7 +2724,6 @@ class ShareActivity : Activity() {
                     }
                     when (decision) {
                         HeaderDrag.CLOSE -> dismissSheet()
-                        HeaderDrag.OPEN_APP -> openApp()
                         HeaderDrag.SPRING_BACK -> springBack()
                     }
                     return true
@@ -2790,20 +2776,13 @@ class ShareActivity : Activity() {
         }
     }
 
-    /** Drag up from the compact sheet only; sub-pages and landscape never open the app. */
-    private fun canOpenFromCompact() = !isLandscape && (detail == null || expandProgress < 0.5f)
-
-    private fun openRange(): Float = (sheetShell.height - compactHeight()).coerceAtLeast(0f)
-
     /** Springs the drag offsets back to rest and keeps the current page. */
     private fun springBack() {
         dismissAnimator?.cancel()
         val startDismiss = dismissOffset
-        val startOpen = openPull
         val startScrim = scrim.alpha
-        if (reduceMotion || (startDismiss == 0f && startOpen == 0f)) {
+        if (reduceMotion || startDismiss == 0f) {
             dismissOffset = 0f
-            openPull = 0f
             scrim.alpha = 1f
             applyVisualState()
             return
@@ -2814,61 +2793,9 @@ class ShareActivity : Activity() {
             addUpdateListener { anim ->
                 val t = anim.animatedValue as Float
                 dismissOffset = startDismiss * t
-                openPull = startOpen * t
                 scrim.alpha = startScrim + (1f - startScrim) * (1f - t)
                 applyVisualState(syncAlpha = false)
             }
-            start()
-        }
-    }
-
-    /**
-     * Grows the sheet to full height, fades the scrim to the app background, then hands off to
-     * MainActivity with no window animation. The queued draft is cleaned up by onDestroy, as on dismiss.
-     */
-    private fun openApp() {
-        if (dismissing || isDestroyed || isFinishing) return
-        dismissing = true
-        handoff = true
-        ui.removeCallbacksAndMessages(null)
-        menus.dismiss(immediate = true)
-        clearPendingExpandLayout()
-        expandAnimator?.cancel()
-        dismissAnimator?.cancel()
-        // NEW_TASK keeps the app out of this sheet's task, which has no affinity. Home opens with the link.
-        val main = Intent(this, HostActivity::class.java)
-            .setAction(Intent.ACTION_SEND)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(Intent.EXTRA_TEXT, flow.request.text)
-        val noAnimation = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
-        val launch = { startActivity(main, noAnimation) }
-        val bg = getColor(R.color.bg)
-        if (reduceMotion) {
-            openPull = openRange()
-            scrim.setBackgroundColor(bg)
-            scrim.alpha = 1f
-            applyVisualState()
-            launch()
-            return
-        }
-        val fromOpen = openPull
-        val toOpen = openRange()
-        openAnimator?.cancel()
-        openAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 200L
-            interpolator = stashEase
-            addUpdateListener { anim ->
-                val t = anim.animatedValue as Float
-                openPull = fromOpen + (toOpen - fromOpen) * t
-                scrim.setBackgroundColor(ArgbEvaluator().evaluate(t, 0x9E000000.toInt(), bg) as Int)
-                scrim.alpha = 1f
-                sheet.alpha = 1f - t
-                actionSlot.alpha = 1f - t
-                applyVisualState(syncAlpha = false)
-            }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) = launch()
-            })
             start()
         }
     }
@@ -2879,7 +2806,7 @@ class ShareActivity : Activity() {
     }
 }
 
-internal enum class HeaderDrag { CLOSE, OPEN_APP, SPRING_BACK }
+internal enum class HeaderDrag { CLOSE, SPRING_BACK }
 
 private const val HEADER_DRAG_DP = 120f
 private const val HEADER_FLING_MIN_DP = 24f
@@ -2891,7 +2818,6 @@ internal fun decideHeaderDrag(dyPx: Float, velocityPxPerSec: Float, density: Flo
     val vy = velocityPxPerSec / density
     return when {
         dy >= HEADER_DRAG_DP || (dy >= HEADER_FLING_MIN_DP && vy >= HEADER_FLING_DP_PER_SEC) -> HeaderDrag.CLOSE
-        dy <= -HEADER_DRAG_DP || (dy <= -HEADER_FLING_MIN_DP && vy <= -HEADER_FLING_DP_PER_SEC) -> HeaderDrag.OPEN_APP
         else -> HeaderDrag.SPRING_BACK
     }
 }

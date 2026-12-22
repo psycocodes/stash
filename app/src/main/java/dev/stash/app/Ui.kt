@@ -109,7 +109,7 @@ object Ui {
         minimumHeight = dp(ctx, 48)
         background = ripple(ctx, null, 24)
         isFocusable = true
-        setOnClickListener { action() }
+        onTap { action() }
     }
 
     /** Toggle chip; selection shown by fill and accent text. */
@@ -121,7 +121,7 @@ object Ui {
         setPadding(p, 0, p, 0)
         isClickable = true
         isFocusable = true
-        setOnClickListener { onClick(this) }
+        onTap { onClick(this) }
         refreshChip(this)
     }
 

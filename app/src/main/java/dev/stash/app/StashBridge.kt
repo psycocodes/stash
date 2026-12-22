@@ -39,6 +39,8 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
             return
         }
         when (name) {
+            // Straight from here: a click must not wait behind a slow call.
+            "click" -> guard(id) { Feedback.click(BridgeJson.args(argsJson).requireString(0, "name")); done(id, null) }
             // Main-thread calls: clipboard access and anything that starts another screen.
             "clipboard", "requestPermission", "chooseFolder", "open", "openSystem", "shareFile", "compose", "sheet" -> main.post { guard(id) { onMain(id, name, BridgeJson.args(argsJson)) } }
             else -> (if (name == "thumb") pictures else io).execute { guard(id) { done(id, invoke(name, BridgeJson.args(argsJson))) } }
@@ -276,7 +278,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
     companion object {
         val METHODS = setOf(
             "info", "launch", "submit", "links", "probe", "route", "rules", "restoreFolder", "thumb", "control", "changes", "vault", "open", "folders", "createFolder", "editFolder",
-            "removeFolder", "prefs", "setPrefs", "sheet", "clipboard", "permission", "requestPermission", "chooseFolder",
+            "removeFolder", "prefs", "setPrefs", "sheet", "click", "clipboard", "permission", "requestPermission", "chooseFolder",
             "settings", "setSettings", "openSystem", "shareFile", "compose",
         )
     }

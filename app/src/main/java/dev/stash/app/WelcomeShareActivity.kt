@@ -74,7 +74,7 @@ class WelcomeShareActivity : Activity() {
         scrim = View(this).apply {
             setBackgroundColor(0x9E000000.toInt())
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            setOnClickListener { close() }
+            onTap { close() }
         }
         root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         content = FrameLayout(this)
@@ -368,7 +368,7 @@ class WelcomeShareActivity : Activity() {
         }
         isClickable = true
         isFocusable = true
-        setOnClickListener { click() }
+        onTap { click() }
     }
 
     private fun topRounded(color: Int) = android.graphics.drawable.GradientDrawable().apply {

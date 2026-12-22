@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 const RATE = 44100, OUT = fileURLToPath(new URL('../../web/app/assets/sounds/', import.meta.url));
 // One voice for all of them: a soft, damped tap. at = start (s), from/to = pitch (Hz), fall = decay time (s), vol = level against the loudest tap.
 const SOUNDS = {
+  tap: { len: .06, peak: -13, taps: [{ at: 0, from: 640, to: 500, fall: .011, vol: 1 }] },
+  tick: { len: .045, peak: -17, taps: [{ at: 0, from: 760, to: 690, fall: .008, vol: 1 }] },
   stash: { len: .14, peak: -9, taps: [{ at: 0, from: 520, to: 390, fall: .030, vol: 1 }] },
   done: { len: .26, peak: -9, taps: [{ at: 0, from: 392, to: 384, fall: .034, vol: .75 }, { at: .095, from: 523, to: 515, fall: .042, vol: 1 }] },
   'all-done': { len: .36, peak: -9, taps: [{ at: 0, from: 392, to: 384, fall: .034, vol: .7 }, { at: .095, from: 523, to: 515, fall: .038, vol: .85 }, { at: .19, from: 392, to: 386, fall: .046, vol: 1 }] },

@@ -221,37 +221,9 @@
 .s-v .db small{font-size:11.5px;color:var(--t3)}
 .s-v .db.rd{background:#2a1513;border-color:#5a2420;color:#ff9a90}
 .s-v .dc{display:block;margin:6px auto 0;background:none;border:0;color:var(--t2);font-size:13.5px}
-.s-v .lay.sr{z-index:9}
-.s-v .sbar{display:flex;gap:10px;align-items:center;margin:4px 0 14px}
-.s-v .sbar .cn{background:none;border:0;color:var(--t2);padding:6px 2px;font-size:14px}
-.s-v .sin{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:44px;padding:0 6px 0 14px;border-radius:15px;background:#161616;box-shadow:inset 0 0 0 1px #ffffff12}
-.s-v .sin:focus-within{box-shadow:inset 0 0 0 1px #ffffff30}
-.s-v .sin>svg{width:17px;height:17px;color:var(--t3);flex:none}
-.s-v .sin input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--tx);font:500 15px Geist}
-.s-v .sin input::placeholder{color:var(--t3)}
-.s-v .sin .cx{width:32px;height:32px;padding:0;border:0;border-radius:10px;background:#ffffff0f;display:grid;place-items:center;color:var(--t2)}
-.s-v .sin .cx svg{width:14px;height:14px}
-.s-v .sf{margin:0 0 6px;gap:5px}
-.s-v .sf span{cursor:pointer;padding:6px 9px;font-size:12px}
-.s-v .sh2{display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px;font:500 10px 'Geist Mono',monospace;letter-spacing:.12em;color:var(--t3)}
-.s-v .sh2 button{background:none;border:0;padding:0;color:var(--t2);font:500 11.5px Geist;letter-spacing:0}
-.s-v .rw56{display:flex;align-items:center;gap:14px;height:56px;position:relative;cursor:pointer}
-.s-v .rw56:after{content:"";position:absolute;left:50px;right:0;bottom:0;height:1px;background:#ffffff0d}
-.s-v .sg,.s-v .sq{width:36px;height:36px;border-radius:11px;flex:none;display:grid;place-items:center}
-.s-v .sg{background:#161616;box-shadow:inset 0 0 0 1px #ffffff12;color:var(--t2)}
-.s-v .sg svg{width:18px;height:18px}
-.s-v .sq{background:radial-gradient(70% 70% at 25% 20%,var(--c1),#0000 72%),radial-gradient(70% 70% at 80% 40%,var(--c2),#0000 72%),radial-gradient(80% 80% at 50% 100%,var(--c3),#0000 72%),var(--c0);box-shadow:inset 0 0 0 1px #ffffff14}
-.s-v .sx{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
-.s-v .sx b{font-weight:500;font-size:14px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.s-v .sx i{font:400 10.5px 'Geist Mono',monospace;color:var(--t3);font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.s-v .sk{font:500 10px 'Geist Mono',monospace;color:var(--t3);flex:none}
-.s-v .sx mark{background:#ffffff1f;color:var(--tx);font-weight:600;border-radius:4px;padding:0 2px;margin:0 -2px}
-.s-v .sn{margin:22px 2px;font-size:13px;color:var(--t3)}
-.s-v .sr{animation:none}
-.s-v .sr.op-fade{animation:v-fade28 .3s ease both}
 .s-v .tgl{font-family:'Geist Mono',monospace;font-size:12px}
 @media (prefers-reduced-motion:reduce){
-.s-v .bar,.s-v .mnw,.s-v .mn,.s-v .sr,.s-v .sw2:after,.s-v .tk,.s-v .tk svg{animation:none!important;transition:none!important}
+.s-v .bar,.s-v .mnw,.s-v .mn,.s-v .sw2:after,.s-v .tk,.s-v .tk svg{animation:none!important;transition:none!important}
 }
 
 /* ---- Vault: panes; on wide screens the Vault root on the left and the open folder on the right ---- */
@@ -259,7 +231,7 @@
 .s-v .vov{position:absolute;inset:0;pointer-events:none;z-index:60}
 .s-v .vov.on{pointer-events:auto}
 .s-v .vov>*{pointer-events:auto}
-.s-v .cell,.s-v .sw,.s-v .rw56,.s-v .chips span{cursor:pointer}
+.s-v .cell,.s-v .sw,.s-v .chips span{cursor:pointer}
 
 /* ---- layout: the shared header, side 14 (24 on a small tablet), two floating buttons ---- */
 .s-v .vp{position:absolute;inset:0;overflow:hidden}
@@ -279,13 +251,24 @@
 .s-v .em{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-height:calc(100% - 120px)}
 .s-v .em b{font-size:16px;font-weight:600}
 .s-v .em span{font-size:14px;color:var(--t3)}
-.s-v .srw{max-width:588px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;padding-bottom:calc(var(--sab) + 8px)}
-.s-v .srw #sbd{flex:1;min-height:0;overflow:auto}
-.s-v .srw .sf{margin:8px 0;overflow-x:auto;scrollbar-width:none;flex:none}
-.s-v .srw .sbar{margin:0;flex:none}
-.s-v .vfab{position:absolute;z-index:45;right:calc(16px + var(--sar));bottom:var(--under);display:flex;flex-direction:column;gap:10px}
-.s-v .vfab button{width:52px;height:52px;padding:0;border:0;border-radius:26px;display:grid;place-items:center;background:var(--s2)}
-.s-v .vfab svg{width:20px;height:20px}
+.s-v .vfab{position:absolute;z-index:45;left:calc(14px + var(--sal));right:calc(14px + var(--sar));bottom:calc(var(--sab) + 80px);display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
+#app.flush .s-v .vfab{bottom:calc(var(--sab) + 70px)}
+#app.rail .s-v .vfab{bottom:var(--under)}
+.s-v .vfab>*{pointer-events:auto}
+.s-v .vfab button{padding:0;border:0;width:61px;height:61px;border-radius:31px;display:grid;place-items:center;flex:none;background:var(--s2)}
+.s-v .vfab>button{transition:opacity .2s,transform .3s var(--e)}
+.s-v .vfab.open>button{opacity:0;transform:translateY(20px) scale(.7);pointer-events:none}
+.s-v .vs{display:flex;justify-content:flex-end;width:61px;height:61px;border-radius:31px;background:var(--s2);overflow:hidden;transition:width .46s var(--e)}
+.s-v .vs button{background:none}
+#app:not([data-layout=phone]) .s-v .vs{max-width:420px}
+.s-v .vfab.open .vs{width:100%}
+.s-v .vfab.open .vs:focus-within{box-shadow:inset 0 0 0 1px #96f2e455}
+.s-v .vs input{flex:1;min-width:0;width:0;padding:0 0 0 22px;background:none;border:0;outline:0;font-size:16px;opacity:0;transition:opacity .2s .12s}
+.s-v .vfab.open .vs input{opacity:1}
+.s-v .vs input::placeholder{color:#a0a09c}
+.s-v .vfab svg{width:21px;height:21px}
+@media (prefers-reduced-motion:reduce){.s-v .vfab>button,.s-v .vs,.s-v .vs input{transition:none}}
+.less .s-v .vfab>button,.less .s-v .vs,.less .s-v .vs input{transition:none}
 .s-v .top svg{width:19px;height:19px}
 .s-v .sht{max-height:100%;overflow:auto;max-width:520px;margin:0 auto;padding-bottom:calc(24px + var(--sab))}
 .s-v .sht .sent{font-size:16px;line-height:2.3}

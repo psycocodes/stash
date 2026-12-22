@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import android.view.View
 import java.lang.ref.WeakReference
 
 class StashApp : Application() {
@@ -42,12 +43,12 @@ internal object Feedback : Application.ActivityLifecycleCallbacks {
 
     fun load(ctx: Context) {
         app = ctx.applicationContext
-        val sounds = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(
+        val sounds = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
             // The media stream: the media volume sets it, a silent ringer does not mute it, and no audio focus is taken.
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
         ).build()
-        for ((name, res) in listOf("stash" to R.raw.stash, "done" to R.raw.done, "all-done" to R.raw.all_done, "fail" to R.raw.fail)) {
+        for ((name, res) in listOf("tap" to R.raw.tap, "tick" to R.raw.tick, "stash" to R.raw.stash, "done" to R.raw.done, "all-done" to R.raw.all_done, "fail" to R.raw.fail)) {
             clips[name] = sounds.load(ctx, res, 1)
         }
         pool = sounds
@@ -57,6 +58,11 @@ internal object Feedback : Application.ActivityLifecycleCallbacks {
         val ctx = app ?: return
         if (!onScreen || !AppSettings.read(ctx).sounds) return
         clips[name]?.let { pool?.play(it, 1f, 1f, 1, 0, 1f) }
+    }
+
+    /** A press (`tap`) or a tab passed on the nav bar (`tick`). Plays at once, on any thread, beside the other sounds. */
+    fun click(name: String = "tap") {
+        if (name == "tap" || name == "tick") play(name)
     }
 
     /** The person pressed stash in the app and at least one link was taken. */
@@ -168,4 +174,10 @@ internal class Sounder(
             go(if ("fail" in gathered) "fail" else if ("all-done" in gathered) "all-done" else "done")
         }, 300)
     }
+}
+
+/** A click listener that also makes the tap sound. */
+internal fun View.onTap(action: (View) -> Unit) = setOnClickListener {
+    Feedback.click()
+    action(it)
 }

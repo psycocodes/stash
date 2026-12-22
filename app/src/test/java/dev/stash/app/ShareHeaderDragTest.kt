@@ -12,16 +12,15 @@ class ShareHeaderDragTest {
         assertEquals(HeaderDrag.CLOSE, decideHeaderDrag(dp(120f), 0f, density))
     }
 
-    @Test fun longDragUpOpensApp() {
-        assertEquals(HeaderDrag.SPRING_BACK, decideHeaderDrag(-dp(119f), 0f, density))
-        assertEquals(HeaderDrag.OPEN_APP, decideHeaderDrag(-dp(120f), 0f, density))
+    @Test fun draggingUpNeverLeavesTheSheet() {
+        assertEquals(HeaderDrag.SPRING_BACK, decideHeaderDrag(-dp(400f), 0f, density))
     }
 
     @Test fun flingNeedsTwentyFourDpTravelAndThousandDpPerSecond() {
         assertEquals(HeaderDrag.SPRING_BACK, decideHeaderDrag(dp(23f), 5000f, density))
         assertEquals(HeaderDrag.SPRING_BACK, decideHeaderDrag(dp(24f), dp(999f), density))
         assertEquals(HeaderDrag.CLOSE, decideHeaderDrag(dp(24f), dp(1000f), density))
-        assertEquals(HeaderDrag.OPEN_APP, decideHeaderDrag(-dp(24f), -dp(1000f), density))
+        assertEquals(HeaderDrag.SPRING_BACK, decideHeaderDrag(-dp(24f), -dp(1000f), density))
     }
 
     @Test fun flingAgainstDragDirectionSpringsBack() {

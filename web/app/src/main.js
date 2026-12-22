@@ -6,7 +6,7 @@ import { androidHost } from './host-android.js';
 import { store, activeCount } from './store.js';
 import { createNav } from './nav.js';
 import { folderName } from './model.js';
-import { sound, initSound } from './sound.js';
+import { sound, click, initSound } from './sound.js';
 import * as onboarding from './onboarding.js';
 import * as home from './home.js';
 import * as queue from './queue.js';
@@ -155,9 +155,13 @@ async function boot() {
   app.classList.toggle('solid', host.kind !== 'android');
   ctx.settings = await host.settings(); apply();
   initSound(() => host.kind !== 'android' && ctx.settings.sounds !== false);
-  nav ||= createNav(app, k => go(k));
+  nav ||= createNav(app, k => go(k), () => click('tick'));
   store.start(host);
-  if (!boot.subbed) { boot.subbed = true; store.sub(() => { watch(); refreshNav(); cur?.jobs?.() }); addEventListener('popstate', () => render()) }
+  if (!boot.subbed) {
+    boot.subbed = true;
+    addEventListener('click', e => { if (e.target.closest?.('button,a,[role=button],[role=tab]')) click('tap') }, true);
+    store.sub(() => { watch(); refreshNav(); cur?.jobs?.() }); addEventListener('popstate', () => render());
+  }
   if (!ctx.settings.onboarded) {
     const el = bare(el => onboarding.mount(el, ctx, async from => {
       await save({ onboarded: true });
