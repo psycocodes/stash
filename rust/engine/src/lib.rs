@@ -6,6 +6,7 @@ pub mod command;
 pub mod dash;
 pub mod download;
 pub mod engine;
+pub mod errors;
 pub mod extract;
 pub mod finalize;
 pub mod hls;
@@ -17,10 +18,12 @@ pub mod persist;
 pub mod rules;
 pub mod select;
 pub mod storage;
+pub mod thumbs;
 pub mod vault;
 
-pub use engine::Engine;
-pub use jobs::{Job, Kind, State};
+pub use engine::{Engine, Probe, Skipped, Submitted};
+pub use errors::ErrorCode;
+pub use jobs::{Items, Job, Kind, Stage, State};
 pub use model::{Mode, Options};
 pub use select::Caps;
 

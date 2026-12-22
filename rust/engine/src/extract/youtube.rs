@@ -103,7 +103,13 @@ static INITIAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"ytInitialPlay
 fn cached_visitor() -> Option<String> {
     let mem = VISITOR.lock().unwrap().as_ref().filter(|(t, _)| t.elapsed() < VISITOR_TTL).map(|(_, v)| v.clone());
     // A previous run's visitor data saves the watch page; a rejected one is replaced (see `video`).
-    mem.or_else(|| crate::persist::get("youtube.visitor", VISITOR_TTL))
+    mem.or_else(|| crate::persist::get("youtube.visitor", VISITOR_TTL).filter(|v| !v.is_empty()))
+}
+
+/// The next video asks for new visitor data: YouTube ties refusals to it as well as to the address.
+pub(crate) fn forget_visitor() {
+    *VISITOR.lock().unwrap() = None;
+    crate::persist::put("youtube.visitor", "");
 }
 
 fn visitor_data(http: &Http, vid: &str) -> Result<(String, Value), String> {
