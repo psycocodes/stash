@@ -111,7 +111,7 @@ function placeArrow(now){if(!pts)return;const ctaSlot=document.querySelector(S.D
  // centre of the arrow sits 2.5 squares ahead of the tail
  const cx=x+head.dx*2.5*c*s,cy=y+head.dy*2.5*c*s;
  const fx=cx+(dockX-cx)*ease(dockK),fy=cy+(dockY-cy)*ease(dockK);ang=ang*(1-ease(dockK));
- arrowState={x:fx,y:fy,rz:ang,s,dock:dockK};
+ arrowState={x:fx,y:fy,rz:ang,s,dock:dockK};window.__dock=dockK;
  const heroB=S.heroBottom?S.heroBottom():0;const onScreen=fy>-80&&fy<VH+80&&reveal>4&&fy+scrollY>heroB-40;const hid=S.arrowHidden?S.arrowHidden(fx,fy,dockK):false;const vis=onScreen&&!hid&&(RM?0:1)*(dockK>.985?0:1);
  {const ce=document.getElementById('cta');ce&&ce.classList.toggle('docked',dockK>.98||RM);S.onDock&&S.onDock(dockK)}
  if(gl){acv.style.opacity=vis?1:0;if(!vis)return;
@@ -135,7 +135,7 @@ function frame(now){requestAnimationFrame(frame);if(!run)return;const dt=Math.mi
   const pinsPassed=pinIdx.filter(i=>i<=reveal).length;if(pinsPassed!==auto.pp){auto.pp=pinsPassed;S.onPin&&S.onPin(pinsPassed,pins)}
   if(k>=1){auto.done=true;auto.min=auto.end}}
  else if(pts&&!RM&&!(S.AUTO&&!auto&&S.AUTO.ready&&!S.AUTO.ready())){if(S.onPin){const pp=pinIdx.filter(i=>i<=reveal).length;if(pp!==S._pp){S._pp=pp;S.onPin(pp,pins)}}const th=scrollY+VH*(narrow()?.62:.6);let lo=0,hi=n-1,ans=0;while(lo<=hi){const m=(lo+hi)>>1;if(cumY[m]<th){ans=m;lo=m+1}else hi=m-1}
-  const target=Math.max(auto?auto.min:0,ans);const d=target-reveal;if(Math.abs(d)>.05)reveal+=d*Math.min(1,dt*6)+Math.sign(d)*Math.min(Math.abs(d),dt*40)}
+  const atEnd=scrollY+VH>=document.documentElement.scrollHeight-4;const target=atEnd?n-1:Math.max(auto?auto.min:0,ans);if(window.__snap!=null){reveal=Math.min(target,window.__snap*n)}else{const d=target-reveal;if(Math.abs(d)>.05)reveal+=d*Math.min(1,dt*6)+Math.sign(d)*Math.min(Math.abs(d),dt*40)}}
  if(springing.length)springs(dt);
  if(dirty||grab||springing.length||scrollX!==lsx||scrollY!==lsy||Math.abs(reveal-lrev)>.01){tdraw();lsx=scrollX;lsy=scrollY;lrev=reveal;dirty=false}
  placeArrow(now)}
