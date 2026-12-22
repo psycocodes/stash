@@ -264,7 +264,12 @@ impl StashApp {
             if !still && window.is_visible() {
                 window.request_animation_frame();
             }
-            return div().size_full().pl(px(RAIL)).child(glyph::empty(Glyph::Tea, since, still));
+            let title = div().h(px(44.)).flex().items_center().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("Queue");
+            return div()
+                .size_full()
+                .relative()
+                .child(div().absolute().top_0().left(px(RAIL)).right_0().bottom_0().child(glyph::empty(Glyph::Tea, since, still)))
+                .child(div().relative().pl(px(RAIL + SIDE)).pt(px(22.)).child(title));
         }
         self.queue.empty_since = None;
         let wide = w >= WIDE;
