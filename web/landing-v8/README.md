@@ -10,3 +10,6 @@ Private previews, not deployed. Each folder is a self-contained page (fonts bund
 Source for each bundled `app.js` is in `src/`. Build (three from npm):
 
     npx esbuild src/arrow.js --bundle --minify --format=esm --target=es2020 --outfile=arrow/app.js
+- `oneplace/`: One place, threaded. One place's big type and glossy black folder with calmer 3D (no drag, no orbit):
+  six red threads, one per site, reach in from the edges of the screen and draw files into the folder. A red thread
+  also weaves behind the giant "stash" at the end. Build: `npx esbuild src/oneplace.js --bundle --minify --format=esm --target=es2020 --outfile=oneplace/app.js`
