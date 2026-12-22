@@ -61,7 +61,7 @@ to yourself that you delete). It is shown once: the data folder keeps only its h
 
 **Rotating the token.** Run `download serve --pair` again. A new token is printed and the old one
 stops working at once. Do this if the Shortcut was shared, or a phone is lost. Then paste the new
-token into the Shortcut (step 4, the Authorization header).
+token into the Shortcut (step 3, the Authorization header).
 
 Later runs need no `--pair`:
 
