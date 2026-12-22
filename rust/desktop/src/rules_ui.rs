@@ -6,7 +6,7 @@ use crate::queue_ui::RAIL;
 use crate::theme::*;
 use crate::ui::{Tap, StashApp, icon, round};
 use crate::vault_ui::SharedId;
-use stash_engine::rules::{MediaType, RuleChoice, RuleRow};
+use stash_engine::rules::{Folder, MediaType, RuleChoice, RuleRow, STARTER, Tree};
 use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, KeyDownEvent, Stateful, Window, div, prelude::*, px};
 use std::time::Instant;
 
@@ -89,6 +89,20 @@ fn swatch(colour: Option<&str>, name: &str, side: f32) -> Div {
     div().size(px(side)).flex_none().rounded(px(side * 0.3)).bg(gpui::linear_gradient(150., gpui::linear_color_stop(rgb(light), 0.), gpui::linear_color_stop(rgb(main), 0.6)))
 }
 
+fn starter_folder<'a>(t: &'a Tree, name: &str) -> Option<&'a Folder> {
+    t.children(None).find(|f| f.name.eq_ignore_ascii_case(name))
+}
+
+fn add_starter(t: &mut Tree) {
+    for (name, site, media) in STARTER {
+        if let Some(id) = starter_folder(t, name).filter(|f| f.rule.is_none()).map(|f| f.id) {
+            // Refused only when another folder has the rule; that one keeps it.
+            let _ = t.set_rule(id, &RuleChoice::Set { site: site.map(str::to_string), media: *media });
+        }
+    }
+    t.add_starter();
+}
+
 impl StashApp {
     pub fn open_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.vault.close_overlays();
@@ -107,10 +121,11 @@ impl StashApp {
         }
     }
 
-    /// The folders a new stash starts with, each with its rule; what is there already stays.
+    /// The folders a new stash starts with, each with its rule. `add_starter` skips a folder that is
+    /// there, so one that lost its rule gets it back here first.
     pub fn add_starter_folders(&mut self, cx: &mut Context<Self>) {
         let Ok(core) = self.core.clone() else { return };
-        if let Err(e) = core.engine.edit_folders(|t| Ok(t.add_starter())) {
+        if let Err(e) = core.engine.edit_folders(|t| Ok(add_starter(t))) {
             self.say(e, true);
         }
         self.refresh_vault(cx);
@@ -230,7 +245,9 @@ impl StashApp {
 
         let mut list = div().flex().flex_col().gap(px(8.));
         if rows.is_empty() && editing.is_none() {
-            let names = stash_engine::rules::STARTER.iter().enumerate().map(|(i, (name, _, _))| {
+            // Only the rules are missing when every folder is there.
+            let there = STARTER.iter().all(|(n, _, _)| starter_folder(&tree, n).is_some());
+            let names = STARTER.iter().enumerate().map(|(i, (name, _, _))| {
                 div().h(px(32.)).px(px(12.)).flex().items_center().gap(px(8.)).rounded(px(16.)).bg(rgb(0x262626)).text_size(px(13.)).child(swatch(Some(&format!("poster-{}", i % 6)), name, 16.)).child(*name)
             });
             list = list.child(
@@ -242,7 +259,7 @@ impl StashApp {
                     .gap(px(14.))
                     .rounded(px(18.))
                     .bg(rgb(CARD))
-                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Start with a folder for each"))
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(if there { "Your folders have no rules" } else { "Start with a folder for each" }))
                     .child(div().flex().flex_wrap().gap(px(6.)).children(names))
                     .child(
                         div()
@@ -258,7 +275,7 @@ impl StashApp {
                             .text_size(px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .cursor_pointer()
-                            .child("Add these folders")
+                            .child(if there { "Add default rules" } else { "Add these folders" })
                             .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.add_starter_folders(cx))),
                     ),
             );
@@ -561,6 +578,19 @@ fn fill(cx: &mut Context<StashApp>, set: impl Fn(&mut Draft) + 'static) -> impl 
 mod tests {
     use super::*;
     use stash_engine::rules::Origin;
+
+    #[test]
+    fn default_rules_come_back_to_the_folders_that_lost_them() {
+        let mut t = Tree::default();
+        add_starter(&mut t);
+        let first = t.rules();
+        for id in t.folders.iter().map(|f| f.id).collect::<Vec<_>>() {
+            t.set_rule(id, &RuleChoice::None).unwrap();
+        }
+        assert!(t.rules().is_empty());
+        add_starter(&mut t);
+        assert_eq!((t.folders.len(), t.rules()), (STARTER.len(), first));
+    }
 
     #[test]
     fn a_rule_reads_as_a_sentence() {
