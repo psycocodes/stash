@@ -219,10 +219,10 @@ internal fun loadingButtonState(
     looksLikePlaylist: Boolean,
     slowElapsed: Boolean,
 ): LoadingButtonState = when {
-    hasAttachments -> LoadingButtonState("Stash", singleEnabled = false, split = false, leftLabel = "", rightLabel = "")
-    linkCount > 1 -> LoadingButtonState("Stash $linkCount links", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "Stash $linkCount links")
-    looksLikePlaylist -> LoadingButtonState("Stash all", singleEnabled = true, split = slowElapsed, leftLabel = "Notify me", rightLabel = "Stash all")
-    else -> LoadingButtonState("Stash", singleEnabled = false, split = slowElapsed, leftLabel = "Notify me", rightLabel = "Stash anyway")
+    hasAttachments -> LoadingButtonState("stash", singleEnabled = false, split = false, leftLabel = "", rightLabel = "")
+    linkCount > 1 -> LoadingButtonState("stash $linkCount links", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "stash $linkCount links")
+    looksLikePlaylist -> LoadingButtonState("stash all", singleEnabled = true, split = slowElapsed, leftLabel = "Notify me", rightLabel = "stash all")
+    else -> LoadingButtonState("stash", singleEnabled = false, split = slowElapsed, leftLabel = "Notify me", rightLabel = "stash anyway")
 }
 
 internal fun applyLoadingFormat(snapshot: ShareSnapshot, preset: LoadingFormatPreset): ShareSettings {
@@ -267,16 +267,16 @@ internal fun stashActionLabel(
     hasAttachments: Boolean,
     isGif: Boolean = false,
 ): String = when {
-    selectedCount == 0 -> "Stash"
+    selectedCount == 0 -> "stash"
     kind == ShareKind.PLAYLIST -> playlistLabels(allKinds, selectedKinds).actionLabel
     kind == ShareKind.LINKS -> when {
-        hasAttachments -> if (selectedCount == 1) "Stash 1 file" else "Stash $selectedCount files"
-        else -> if (selectedCount == 1) "Stash 1 link" else "Stash $selectedCount links"
+        hasAttachments -> if (selectedCount == 1) "stash 1 file" else "stash $selectedCount files"
+        else -> if (selectedCount == 1) "stash 1 link" else "stash $selectedCount links"
     }
-    kind == ShareKind.FILE -> "Stash file"
+    kind == ShareKind.FILE -> "stash file"
     kind == ShareKind.LIVE -> "Record live"
-    isGif -> "Stash GIF"
-    else -> "Stash video"
+    isGif -> "stash GIF"
+    else -> "stash video"
 }
 
 internal data class PlaylistLabels(
@@ -299,12 +299,12 @@ internal fun playlistLabels(allKinds: List<ShareMediaKind>, selectedKinds: List<
         else -> "Items"
     }
     val actionLabel = when {
-        n == 0 -> "Stash"
-        distinctSelected.size > 1 -> "Stash post"
-        distinctSelected.singleOrNull() == ShareMediaKind.PHOTO -> if (n == 1) "Stash 1 photo" else "Stash $n photos"
-        distinctSelected.singleOrNull() == ShareMediaKind.GIF -> if (n == 1) "Stash GIF" else "Stash $n GIFs"
-        distinctSelected.singleOrNull() == ShareMediaKind.VIDEO -> if (n == 1) "Stash 1 video" else "Stash $n videos"
-        else -> if (n == 1) "Stash 1 item" else "Stash $n items"
+        n == 0 -> "stash"
+        distinctSelected.size > 1 -> "stash post"
+        distinctSelected.singleOrNull() == ShareMediaKind.PHOTO -> if (n == 1) "stash 1 photo" else "stash $n photos"
+        distinctSelected.singleOrNull() == ShareMediaKind.GIF -> if (n == 1) "stash GIF" else "stash $n GIFs"
+        distinctSelected.singleOrNull() == ShareMediaKind.VIDEO -> if (n == 1) "stash 1 video" else "stash $n videos"
+        else -> if (n == 1) "stash 1 item" else "stash $n items"
     }
     val chooserTitle = when (distinctAll.singleOrNull()) {
         ShareMediaKind.PHOTO -> "Choose photos"

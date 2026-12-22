@@ -57,7 +57,7 @@ class WelcomeShareActivity : Activity() {
     private var shown: String? = null
     private var leaving = false
     private var backCallback: OnBackInvokedCallback? = null
-    private val reduceMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private val reduceMotion get() = AppSettings.reducedMotion(this)
     private val enter = PathInterpolator(.2f, .8f, .2f, 1f)
     private val leave = PathInterpolator(.4f, 0f, 1f, 1f)
 

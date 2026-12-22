@@ -127,6 +127,10 @@ fn main() {
     if let Some(u) = probe {
         return probe_url(&data, &u);
     }
+    // An option left over here is one we do not know. Ignoring it would save to the wrong folder without a word.
+    if let Some(a) = args.iter().find(|a| a.len() > 1 && a.starts_with('-')) {
+        die(2, format!("unknown option {a}; see `download --help`"));
+    }
     let sub = args.first().filter(|a| SUBCOMMANDS.contains(&a.as_str())).cloned();
     if sub.is_some() {
         args.remove(0);

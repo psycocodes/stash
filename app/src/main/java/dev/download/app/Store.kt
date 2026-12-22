@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.util.Log
 import org.json.JSONObject
 import java.io.InputStream
 
@@ -24,6 +25,43 @@ object Store {
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         ctx.contentResolver.takePersistableUriPermission(uri, flags)
         prefs(ctx).edit().putString("tree", uri.toString()).apply()
+        runCatching { resumeAfterFolder(ctx, uri) }.onFailure { Log.w("Store", "resume after folder", it) }
+    }
+
+    /** What waited for a folder that could no longer be opened now saves into [tree]. */
+    private fun resumeAfterFolder(ctx: Context, tree: Uri) {
+        synchronized(shareSubmission) {
+            val prefs = sharePrefs(ctx)
+            val edit = prefs.edit()
+            for ((key, value) in prefs.all) {
+                if (!key.startsWith("job:")) continue
+                val output = ShareOutput.read(JSONObject(value as String))
+                if (output.tree != null && Finalizer.folderGone(ctx, output.tree)) {
+                    edit.putString(key, output.copy(tree = tree).json().toString())
+                }
+            }
+            edit.commit()
+        }
+        Core.ensure(ctx)
+        val lost = Finalizer.folderLost(Core.ok(Core.jobs()).getJSONArray("jobs").objects())
+        lost.forEach { Core.control(it, "retry") }
+        if (lost.isNotEmpty()) DownloadWorker.kick(ctx)
+    }
+
+    /**
+     * Files saved for job [id] and not yet reported to the engine, so a run that dies can take them back.
+     * shortcut: a kill inside one file's copy can leave its `.dlpart-` document in a picked folder.
+     */
+    internal fun recordPublished(ctx: Context, id: Long, uri: Uri) {
+        val prefs = sharePrefs(ctx)
+        prefs.edit().putStringSet("saved:$id", prefs.getStringSet("saved:$id", emptySet()).orEmpty() + uri.toString()).commit()
+    }
+
+    internal fun takePublished(ctx: Context, id: Long): List<Uri> {
+        val prefs = sharePrefs(ctx)
+        val saved = prefs.getStringSet("saved:$id", null) ?: return emptyList()
+        prefs.edit().remove("saved:$id").apply()
+        return saved.map(Uri::parse)
     }
 
     fun folderName(ctx: Context): String? {
@@ -77,6 +115,11 @@ object Store {
             ?: job.longOrNull("parent")?.let { prefs.getString("job:$it", null) }
         text?.let { ShareOutput.read(JSONObject(it)) }
     }
+
+    /** Job [id] asked for a GIF and was saved as its MP4: the result notification says so. */
+    internal fun recordKeptMp4(ctx: Context, id: Long) = sharePrefs(ctx).edit().putBoolean("mp4:$id", true).apply()
+
+    internal fun keptMp4(ctx: Context, id: Long): Boolean = sharePrefs(ctx).getBoolean("mp4:$id", false)
 
     internal fun forgetShareOutput(ctx: Context, id: Long) {
         sharePrefs(ctx).edit().remove("job:$id").apply()

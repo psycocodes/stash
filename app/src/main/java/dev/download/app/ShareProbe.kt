@@ -380,6 +380,7 @@ object ShareProbe {
             } == true)
             .put("thumbnail", thumbnail ?: JSONObject.NULL).put("uploader", first.opt("uploader"))
             .put("duration", first.opt("duration")).put("hasSubtitles", rows.any { it.optBoolean("hasSubtitles") })
+            .put("url", if (links) JSONObject.NULL else first.opt("url"))
             .put("rows", JSONArray(items)))
     }
 
@@ -433,7 +434,15 @@ object ShareProbe {
             subfolder = playlistSubfolder,
         )
         val multiSites = snapshot.hasDifferentSites()
-        val urls = chosenIndexes.zip(chosen).map { (idx, row) ->
+        // A whole playlist goes in as its own link, so it is one row and one notification.
+        // shortcut: a part of a playlist still goes in as separate downloads; the engine takes no choice of items.
+        val wholeList = snapshot.data.str("url")?.takeIf {
+            snapshot.kind == ShareKind.PLAYLIST && selected == snapshot.selected && perItemSettings.isEmpty() &&
+                settings.playlistFolder && settings.fileName.isNullOrBlank()
+        }
+        val urls = if (wholeList != null) {
+            listOf(wholeList to chosen.first().options(settings, automatic).engineOptions(true).toString())
+        } else chosenIndexes.zip(chosen).map { (idx, row) ->
             val url = row.url ?: throw CoreError("An item has no download link")
             val itemSettings = perItemSettings[idx] ?: settings
             val allowClosest = multiSites && idx !in perItemSettings

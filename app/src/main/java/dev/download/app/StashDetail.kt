@@ -431,6 +431,27 @@ internal class StashChooser(
         refreshChips()
     }
 
+    /** The height that shows every row, so the sheet is no taller than its list. */
+    fun contentHeight(width: Int): Int {
+        val exactly = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
+        var height = list.paddingTop + list.paddingBottom
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child === list) continue
+            child.measure(exactly, MeasureSpec.UNSPECIFIED)
+            height += child.measuredHeight
+        }
+        // Every row is two single lines, so one stands for all.
+        if (rowHeight == 0 && items.isNotEmpty()) {
+            val row = rows.getView(0, null, list)
+            row.measure(MeasureSpec.makeMeasureSpec(width - list.paddingLeft - list.paddingRight, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED)
+            rowHeight = row.measuredHeight
+        }
+        return height + items.size * rowHeight
+    }
+
+    private var rowHeight = 0
+
     fun update(selected: Set<Int>) {
         this.selected = selected
         refreshChips()

@@ -28,10 +28,14 @@ internal object Thumbs {
     fun job(ctx: Context, j: JSONObject): String? = j.str("thumbnail")?.let { remote(ctx, it) }
         ?: j.optJSONArray("results")?.optString(0)?.takeIf { it.startsWith("content://") }?.let { file(ctx, Uri.parse(it)) }
 
-    fun remote(ctx: Context, url: String): String? = cached(ctx, url) { StashThumbnails.fetch(url) }
+    /** A failed fetch is tried again: the network may be back. */
+    fun remote(ctx: Context, url: String): String? = cached(ctx, url, keepFailure = false) { StashThumbnails.fetch(url) }
 
-    /** Android makes the picture of a photo or GIF; videos and audio covers too, but not from every folder. */
-    fun file(ctx: Context, uri: Uri): String? = cached(ctx, "$uri ${stamp(ctx, uri)}") {
+    /**
+     * Android makes the picture of a photo or GIF; videos and audio covers too, but not from every folder.
+     * A file with no picture (broken, or of a type with none) is remembered and not opened again.
+     */
+    fun file(ctx: Context, uri: Uri, stamp: String? = null): String? = cached(ctx, "$uri ${stamp ?: stamp(ctx, uri)}", keepFailure = true) {
         val cr = ctx.contentResolver
         if (cr.getType(uri) == "application/pdf") cr.openFileDescriptor(uri, "r")?.use(::firstPage)
         else runCatching { cr.loadThumbnail(uri, Size(SIDE, SIDE), null) }.getOrNull() ?: fromMedia(ctx, uri)
@@ -42,7 +46,12 @@ internal object Thumbs {
         try {
             r.setDataSource(ctx, uri)
             val cover = r.embeddedPicture ?: return r.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, SIDE, SIDE)
-            return BitmapFactory.decodeByteArray(cover, 0, cover.size)
+            // Covers can be thousands of pixels wide: decode near the size that is shown.
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(cover, 0, cover.size, opts)
+            opts.inSampleSize = Integer.highestOneBit((max(opts.outWidth, opts.outHeight) / SIDE).coerceAtLeast(1))
+            opts.inJustDecodeBounds = false
+            return BitmapFactory.decodeByteArray(cover, 0, cover.size, opts)
         } finally {
             r.release()
         }
@@ -62,12 +71,13 @@ internal object Thumbs {
         }
     }
 
-    private fun cached(ctx: Context, key: String, make: () -> Bitmap?): String? {
+    private fun cached(ctx: Context, key: String, keepFailure: Boolean, make: () -> Bitmap?): String? {
         val name = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
         val file = File(ctx.cacheDir, "thumbs/$name")
         val bytes = runCatching { file.readBytes() }.getOrNull()?.also { file.setLastModified(System.currentTimeMillis()) }
-            ?: runCatching { make() }.getOrNull()?.let(::jpeg)?.also { store(file, it) }
-            ?: return null
+            ?: (runCatching { make()?.let(::jpeg) }.getOrNull() ?: ByteArray(0))
+                .also { if (it.isNotEmpty() || keepFailure) store(file, it) }
+        if (bytes.isEmpty()) return null
         return "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
