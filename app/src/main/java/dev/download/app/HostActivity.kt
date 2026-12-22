@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -17,6 +18,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.WindowInsets
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -43,6 +46,8 @@ class HostActivity : Activity() {
     private lateinit var bridge: StashBridge
     private var backCallback: OnBackInvokedCallback? = null
     @Volatile private var pageReady = false
+    /** The first screen is on the glass: the system splash can go. */
+    @Volatile private var pagePainted = false
 
     /** Where the web app should open: `{screen, job?, text?}`, consumed by the bridge's `launch`. */
     @Volatile private var launch: JSONObject? = null
@@ -53,9 +58,13 @@ class HostActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The system splash (dotted arrow) stays until the first screen has loaded, at most 1.5 s.
+        // The system splash (dotted arrow) stays until the first screen is drawn, at most 1.5 s, then cuts
+        // to the page's own first frame, which has the same arrow in the same place.
         val splashUntil = SystemClock.uptimeMillis() + 1500
-        installSplashScreen().setKeepOnScreenCondition { !pageReady && SystemClock.uptimeMillis() < splashUntil }
+        installSplashScreen().apply {
+            setKeepOnScreenCondition { !pagePainted && SystemClock.uptimeMillis() < splashUntil }
+            setOnExitAnimationListener { it.remove() }
+        }
         super.onCreate(savedInstanceState)
         window.isNavigationBarContrastEnforced = false
         window.isStatusBarContrastEnforced = false
@@ -75,7 +84,10 @@ class HostActivity : Activity() {
         if (savedInstanceState == null) readIntent(intent)
 
         frame = FrameLayout(this).apply { setBackgroundColor(BG) }
-        web = WebView(this).apply {
+        // Known before the first load, so the page never starts inset and then jumps to full screen.
+        val index = runCatching { assets.open("ui/index.html").bufferedReader().use { it.readText() } }.getOrNull()
+        pageHandlesInsets = index?.contains("name=\"stash-insets\" content=\"css\"") == true
+        web = PageView(this).apply {
             setBackgroundColor(BG)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
@@ -89,7 +101,15 @@ class HostActivity : Activity() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build())
         frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        frame.setOnApplyWindowInsetsListener { _, insets -> applyInsets(insets); insets }
+        frame.setOnApplyWindowInsetsListener { _, insets ->
+            applyInsets(insets)
+            // A page that lays itself out gets the sizes as CSS only: the WebView must not apply them again.
+            when {
+                !pageHandlesInsets -> insets
+                Build.VERSION.SDK_INT >= 30 -> WindowInsets.CONSUMED
+                else -> @Suppress("DEPRECATION") insets.consumeSystemWindowInsets()
+            }
+        }
         setContentView(frame)
         frame.requestApplyInsets()
 
@@ -102,7 +122,7 @@ class HostActivity : Activity() {
         val restored = savedInstanceState?.let { web.restoreState(it) } != null
         if (!restored) {
             // Without a bundle (web/app not built into this APK) the host stays a plain dark page.
-            if (bundlePresent()) web.loadUrl(START_URL + (synchronized(this) { launch }?.let(::hashFor) ?: ""))
+            if (index != null) web.loadUrl(START_URL + (synchronized(this) { launch }?.let(::hashFor) ?: ""))
         }
     }
 
@@ -124,8 +144,6 @@ class HostActivity : Activity() {
         s.textZoom = 100
     }
 
-    private fun bundlePresent(): Boolean = runCatching { assets.open("ui/index.html").close(); true }.getOrDefault(false)
-
     /**
      * The window is edge to edge. A page that draws under the system bars itself says so with
      * `<meta name="stash-insets" content="css">` (or `window.__stashHandlesInsets = true`) and reads the
@@ -134,15 +152,29 @@ class HostActivity : Activity() {
      */
     private fun applyInsets(insets: WindowInsets) {
         val d = resources.displayMetrics.density
-        val (l, t, r, b) = if (Build.VERSION.SDK_INT >= 30) {
+        val bars: IntArray
+        val ime: Int
+        if (Build.VERSION.SDK_INT >= 30) {
             val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            listOf(i.left, i.top, i.right, i.bottom)
+            bars = intArrayOf(i.left, i.top, i.right, i.bottom)
+            ime = insets.getInsets(WindowInsets.Type.ime()).bottom
         } else {
             @Suppress("DEPRECATION")
-            listOf(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            val system = intArrayOf(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+            val cut = insets.displayCutout
+            // Android 10 has no keyboard inset of its own: it is what the bottom grew by over the bars.
+            @Suppress("DEPRECATION")
+            val stable = insets.stableInsetBottom
+            ime = if (system[3] > stable) system[3] else 0
+            bars = intArrayOf(
+                maxOf(system[0], cut?.safeInsetLeft ?: 0), maxOf(system[1], cut?.safeInsetTop ?: 0),
+                maxOf(system[2], cut?.safeInsetRight ?: 0), maxOf(if (ime > 0) stable else system[3], cut?.safeInsetBottom ?: 0),
+            )
         }
-        val ime = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.ime()).bottom else 0
-        safeArea = JSONObject().put("top", t / d).put("right", r / d).put("bottom", b / d).put("left", l / d).put("keyboard", ime / d)
+        val (l, t, r, b) = bars
+        // The keyboard covers the navigation bar, so with it up only the keyboard is left at the bottom.
+        safeArea = JSONObject().put("top", t / d).put("right", r / d).put("bottom", if (ime > 0) 0 else b / d)
+            .put("left", l / d).put("keyboard", ime / d)
         barInsets = intArrayOf(l, t, r, maxOf(b, ime))
         layoutForInsets()
         pushInsets()
@@ -185,6 +217,12 @@ class HostActivity : Activity() {
         web.evaluateJavascript(js, null)
     }
 
+    /** A landscape keyboard must not swap the page for its own full screen editor. */
+    private class PageView(ctx: Context) : WebView(ctx) {
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? =
+            super.onCreateInputConnection(outAttrs).also { outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_EXTRACT_UI }
+    }
+
     private inner class Client(private val loader: WebViewAssetLoader) : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             // Only the bundle: a missing file is a 404 here, never a network request. No remote content:
@@ -208,6 +246,11 @@ class HostActivity : Activity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             pageReady = true
+            view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    pagePainted = true
+                }
+            })
             readPageChrome()
             pushInsets()
             deliverLaunch()
@@ -448,7 +491,7 @@ class HostActivity : Activity() {
         private const val REQ_NOTIFICATIONS = 11
         private const val REQ_FOLDER = 12
         private const val REQ_STORAGE = 13
-        private val BG = Color.parseColor("#0b0b0b")
+        private val BG = Color.parseColor("#0e0e0e")
 
         /** Open onboarding carrying the shared text; setup returns to the share sheet with it. */
         fun setupIntent(ctx: android.content.Context, sharedText: String): Intent =
