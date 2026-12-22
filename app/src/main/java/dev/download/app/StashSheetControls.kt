@@ -71,7 +71,7 @@ internal open class StashActionButton(ctx: Context, click: () -> Unit) : FrameLa
     private var alphaAnimator: ValueAnimator? = null
     private var dotsAnimator: ValueAnimator? = null
     private val dotsView = DotsView(ctx).apply { visibility = GONE }
-    private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private val reducedMotion get() = AppSettings.reducedMotion(context)
     private var keepOpaque = false
     internal val targetAlpha: Float get() = if (isEnabled || keepOpaque) 1f else .35f
 
@@ -341,7 +341,7 @@ internal class StashSplitActionBar(
     private val rightBg = right.background
     private val gapPx = ctx.dp(8)
     private val splitEase = DecelerateInterpolator()
-    private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private val reducedMotion get() = AppSettings.reducedMotion(context)
     private val accentColor = ctx.getColor(R.color.accent)
     private val bgColor = ctx.getColor(R.color.bg)
     private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -941,7 +941,7 @@ internal class StashMenus(private val root: ViewGroup) {
     )
 
     private var active: ActiveMenu? = null
-    private val reducedMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private val reducedMotion get() = AppSettings.reducedMotion(root.context)
 
     val isShowing: Boolean get() = active != null
 

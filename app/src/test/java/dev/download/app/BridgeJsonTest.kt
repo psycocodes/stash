@@ -190,6 +190,28 @@ class BridgeJsonTest {
         }
     }
 
+    @Test fun settingsKeepEveryKey() {
+        val first = AppSettings.Values().merge(JSONObject("""{"sounds":false,"nfail":false,"less":true,"saves":4,"maxAtOnce":99}"""))
+        val v = first.merge(JSONObject("""{"coffeeNo":true}""")).json()
+        assertFalse(v.getBoolean("sounds"))
+        assertFalse(v.getBoolean("nfail"))
+        assertTrue(v.getBoolean("less"))
+        assertTrue(v.getBoolean("haptics"))
+        assertEquals(4, v.getInt("saves"))
+        assertTrue(v.getBoolean("coffeeNo"))
+        assertEquals(AppSettings.MAX_AT_ONCE, v.getInt("maxAtOnce"))
+    }
+
+    @Test fun onlyAWatchedDownloadCountsAsFinished() {
+        fun job(id: Long, state: String, parent: Long? = null) =
+            CoreJobSnapshot(id, "download", null, state, null, null, parent, null, 0, false)
+        val seen = HashMap<Long, String>()
+        assertFalse(Feedback.finishedNow(seen, listOf(job(1, "done"), job(2, "running"), job(3, "running", parent = 9))))
+        assertFalse(Feedback.finishedNow(seen, listOf(job(1, "done"), job(2, "running"), job(3, "done", parent = 9))))
+        assertTrue(Feedback.finishedNow(seen, listOf(job(2, "done"))))
+        assertFalse(Feedback.finishedNow(seen, listOf(job(2, "done"))))
+    }
+
     @Test fun pageBackgroundColour() {
         assertEquals(0xFF111111.toInt(), BridgeJson.cssColour("rgb(17, 17, 17)"))
         assertEquals(0xFF0B0B0B.toInt(), BridgeJson.cssColour("rgba(11, 11, 11, 1)"))

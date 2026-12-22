@@ -116,7 +116,7 @@ class ShareActivity : Activity() {
 
     private lateinit var flow: Flow
     private val ui = Handler(Looper.getMainLooper())
-    private val reduceMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private val reduceMotion get() = AppSettings.reducedMotion(this)
     private val isLandscape: Boolean
         get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
             resources.configuration.screenWidthDp >= 560

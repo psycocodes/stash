@@ -212,7 +212,7 @@ class StashCard(context: Context) : FrameLayout(context) {
         ready.visibility = VISIBLE
         if (!animateOpening) {
             settle()
-        } else if (ValueAnimator.areAnimatorsEnabled()) {
+        } else if (!AppSettings.reducedMotion(context)) {
             playOpening(number)
         } else {
             fadeWithoutMotion()

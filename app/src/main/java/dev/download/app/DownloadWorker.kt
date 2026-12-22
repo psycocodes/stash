@@ -104,6 +104,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
 
         fun snapshotStatus(): Pair<OngoingNotificationModel, Pair<LongArray, Long?>>? {
             val all = feed.refresh()
+            Feedback.observe(ctx, all)
             all.filter { it.kind != "import" && it.state in setOf("queued", "running", "downloaded") }
                 .forEach { initialActiveIds += it.id }
             val tracked = all.filter { it.id in initialActiveIds && it.kind != "playlist" }
@@ -125,7 +126,11 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         fun publishStatus(force: Boolean = false) {
             synchronized(notifyLock) {
                 val now = runCatching { snapshotStatus() }.getOrNull() ?: return
-                if (now.first == lastShown) return
+                val progress = AppSettings.read(ctx).nprog
+                // Progress off: nothing to show unless a foreground service needs its one quiet notification.
+                if (!progress && !settings.background) return
+                val shown = if (progress) now.first else QUIET_ONGOING
+                if (shown == lastShown) return
                 val elapsed = SystemClock.elapsedRealtime() - lastNotifyAt
                 if (!force && lastNotifyAt > 0L && elapsed < 950L) return
                 val notif = StashNotifications.buildOngoing(
@@ -141,7 +146,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
                 } else {
                     runCatching { nm.notify(NOTIFY_ID, notif) }
                 }
-                lastShown = now.first
+                lastShown = shown
                 lastNotifyAt = SystemClock.elapsedRealtime()
             }
         }
@@ -189,6 +194,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         try {
             workers.forEach { it.join() }
             Finalizer.runAll(ctx)
+            publishStatus(force = false) // the last items finish here
         } finally {
             ticker.interrupt()
         }
@@ -198,6 +204,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         val trackedAfterSnapshots = trackedAfter.map { it.toCoreJobSnapshot() }
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         val offline = cm?.activeNetwork == null
+        val progress = AppSettings.read(ctx).nprog
 
         if (isStopped) {
             val remaining = trackedAfter.filter { it.optString("state") in setOf("queued", "running", "paused") }
@@ -207,7 +214,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
                     trackedAfterSnapshots,
                     paused = offline || first.optString("state") == "paused",
                 )
-                if (pausedModel != null) {
+                if (pausedModel != null && progress) {
                     runCatching {
                         nm.notify(
                             NOTIFY_ID,
@@ -223,7 +230,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
         val pausedOnly = trackedAfter.filter { it.optString("state") == "paused" }
         if (stillActive.isEmpty() && pausedOnly.isNotEmpty()) {
             val pausedModel = mapJobsToOngoingNotification(trackedAfterSnapshots, paused = true)
-            if (pausedModel != null) {
+            if (pausedModel != null && progress) {
                 runCatching {
                     nm.notify(
                         NOTIFY_ID,

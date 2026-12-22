@@ -142,7 +142,7 @@ internal class FrostedField(context: Context, private val skeleton: Boolean = fa
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        if (skeleton && isVisible && ValueAnimator.areAnimatorsEnabled() && sweeper == null) {
+        if (skeleton && isVisible && !AppSettings.reducedMotion(context) && sweeper == null) {
             sweeper = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = 1400
                 interpolator = LinearInterpolator()

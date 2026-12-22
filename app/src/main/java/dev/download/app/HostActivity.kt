@@ -298,6 +298,20 @@ class HostActivity : Activity() {
         }
     }
 
+    /** Android's own page for what stash cannot switch itself: battery use and notification channels. */
+    fun openSystem(kind: String) {
+        val intent = when (kind) {
+            "battery" -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+            "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            else -> throw CoreError("Unknown settings page $kind")
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw CoreError("Open Android's settings for stash from your phone")
+        }
+    }
+
     // Permissions -------------------------------------------------------------------------------
 
     fun permissionState(kind: String): String = when (kind) {

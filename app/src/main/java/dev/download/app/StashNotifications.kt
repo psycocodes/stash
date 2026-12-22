@@ -51,6 +51,12 @@ internal data class ReadyNotificationModel(
     val chooseLabel: String,
 )
 
+/** With "Progress" off, the one unchanging notification a foreground service still has to show. */
+internal val QUIET_ONGOING = OngoingNotificationModel(
+    title = "stash is working", text = "", subText = null, chipText = "", progress = 0, max = 0, indeterminate = false,
+    doneSegments = 0, failedSegments = 0, pendingSegments = 0, paused = false, liveRecording = false,
+)
+
 internal fun buildOngoingNotificationModel(
     itemTitle: String,
     site: String?,
@@ -437,10 +443,20 @@ internal object StashNotifications {
         workName: String? = null,
     ): Notification {
         ensureChannels(ctx)
+        val quiet = !AppSettings.read(ctx).nprog
         val openPi = PendingIntent.getActivity(
-            ctx, notifyId * 10, ShareProbe.queueIntent(ctx, jobIds.firstOrNull()),
+            ctx, notifyId * 10, ShareProbe.queueIntent(ctx, jobIds.firstOrNull().takeUnless { quiet }),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        if (quiet) {
+            return Notification.Builder(ctx, ONGOING_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notify)
+                .setContentTitle(QUIET_ONGOING.title)
+                .setContentIntent(openPi)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .build()
+        }
         val builder = Notification.Builder(ctx, ONGOING_CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(model.title)
@@ -528,6 +544,8 @@ internal object StashNotifications {
         val failed = done.filter { it.optString("state") == "failed" }
         val canceled = done.filter { it.optString("state") == "canceled" }
         if (saved.isEmpty() && failed.isEmpty() && canceled.isNotEmpty()) return
+        val settings = AppSettings.read(ctx)
+        if (if (failed.isEmpty()) !settings.ndone else !settings.nfail) return
 
         val firstSavedUri = saved.singleOrNull()?.optJSONArray("results")?.optString(0)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         val displayTitle = firstSavedUri?.let { runCatching { Saf.name(ctx.contentResolver, it) }.getOrNull() }

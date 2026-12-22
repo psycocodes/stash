@@ -38,7 +38,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
         }
         when (name) {
             // Main-thread calls: clipboard access and anything that starts another screen.
-            "clipboard", "requestPermission", "chooseFolder", "open" -> main.post { guard(id) { onMain(id, name, BridgeJson.args(argsJson)) } }
+            "clipboard", "requestPermission", "chooseFolder", "open", "openSystem" -> main.post { guard(id) { onMain(id, name, BridgeJson.args(argsJson)) } }
             else -> io.execute { guard(id) { done(id, invoke(name, BridgeJson.args(argsJson))) } }
         }
     }
@@ -233,6 +233,10 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
                 pendingFolder = id
                 host.chooseFolder()
             }
+            "openSystem" -> {
+                host.openSystem(a.requireString(0, "kind"))
+                done(id, JSONObject())
+            }
         }
     }
 
@@ -256,7 +260,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
         val METHODS = setOf(
             "info", "launch", "submit", "links", "probe", "route", "rules", "restoreFolder", "thumb", "control", "changes", "vault", "open", "folders", "createFolder", "editFolder",
             "removeFolder", "prefs", "setPrefs", "clipboard", "permission", "requestPermission", "chooseFolder",
-            "settings", "setSettings",
+            "settings", "setSettings", "openSystem",
         )
     }
 }

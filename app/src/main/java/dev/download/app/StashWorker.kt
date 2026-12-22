@@ -137,7 +137,9 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
         val notifyLock = Any()
         fun status(force: Boolean = false) {
             synchronized(notifyLock) {
-                val jobs = batchJobSnapshots(ids, feed.refresh())
+                val all = feed.refresh()
+                Feedback.observe(ctx, all)
+                val jobs = batchJobSnapshots(ids, all)
                 if (jobs.none { it.isActive() }) return
                 val current = jobs.firstOrNull { it.state == "running" } ?: jobs.firstOrNull { it.isActive() } ?: return
                 val currentId = current.id
@@ -152,7 +154,8 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
                     paused = false,
                     liveElapsedSec = liveElapsedSec,
                 ) ?: return
-                if (model == lastStatus) return
+                val shown = if (AppSettings.read(ctx).nprog) model else QUIET_ONGOING
+                if (shown == lastStatus) return
                 val nowMs = SystemClock.elapsedRealtime()
                 if (!force && lastNotifyAt > 0L && nowMs - lastNotifyAt < 950L) return
                 val notif = StashNotifications.buildOngoing(
@@ -168,7 +171,7 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
                 } else {
                     runCatching { nm.notify(foregroundId, notif) }
                 }
-                lastStatus = model
+                lastStatus = shown
                 lastNotifyAt = nowMs
             }
         }
@@ -228,6 +231,7 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
     }
 
     private fun postErrorNotification(message: String, site: String?, intent: Intent) {
+        if (!AppSettings.read(ctx).nfail) return
         StashNotifications.ensureChannels(ctx)
         val open = PendingIntent.getActivity(
             ctx, resultId, intent,
