@@ -9,8 +9,9 @@ const TYPES = [['', 'anything'], ['video', 'video'], ['audio', 'audio'], ['photo
 const SITES = ['youtube.com', 'instagram.com', 'x.com', 'reddit.com', 'tiktok.com', 'soundcloud.com'];
 const typeWord = t => (TYPES.find(x => x[0] === (t || '')) || [t, t])[1];
 
-// What `starterFolders` adds, with the colours it gives them.
-const STARTER = ['YouTube', 'Music', 'Audio', 'Instagram', 'X', 'TikTok', 'Reddit'];
+// What `starterFolders` adds (name, type, site), in the order of the colours it gives them.
+const STARTER = [['YouTube', '', 'youtube.com'], ['Music', 'audio', 'youtube.com'], ['Audio', 'audio', ''], ['Instagram', '', 'instagram.com'], ['X', '', 'x.com'], ['TikTok', '', 'tiktok.com'], ['Reddit', '', 'reddit.com']];
+const starterFolder = name => folders.find(f => !f.parent && f.name.toLowerCase() === name.toLowerCase());
 const TRY = [['video', 'Video'], ['audio', 'Audio'], ['photo', 'Photo']];
 
 let root, ctx, alive = false, rules = [], folders = [], loaded = false, probe = { url: '', type: 'video', out: null }, timer = 0, asked = 0;
@@ -49,10 +50,11 @@ const words = r => `If it’s ${r.type ? `<b>${esc(typeWord(r.type))}</b>` : ''}
 
 function draw() {
   if (!loaded) return;
+  const there = STARTER.every(([n]) => starterFolder(n)); // only their rules are missing
   const had = root.contains(document.activeElement) ? document.activeElement.dataset.i : null, box = $('.rbody', root);
   box.innerHTML = rules.length
     ? `<p class="rn">New downloads go by the first rule that fits. Tap one to change it.</p><ol class="rl">${rules.map((r, i) => `<li data-id="${esc(r.id)}"><button type="button" class="rw" data-a="edit" data-i="${i}">${sw(r.folder.split('/').pop(), folders.find(f => f.id === r.id)?.colour)}<span>${words(r)}${r.conflict ? '<small>Another rule says the same. The higher one wins.</small>' : ''}</span><i class="ch" aria-hidden="true">›</i></button></li>`).join('')}<li class="rest" data-id=""><div class="rw"><i class="sw" aria-hidden="true"></i><span>Everything else goes to <b>${esc(base())}</b></span></div></li></ol>`
-    : `<p class="rn">Everything lands in ${esc(base())}. Rules sort it into folders for you.</p><section class="r0"><h2>Start with a folder for each</h2><div class="fs">${STARTER.map((n, i) => `<span>${sw(n, `poster-${i % 6}`)}${n}</span>`).join('')}</div><button type="button" class="main" data-a="starter">Add these folders</button><button type="button" class="own" data-a="new">Make my own</button></section>`;
+    : `<p class="rn">Everything lands in ${esc(base())}. Rules sort it into folders for you.</p><section class="r0"><h2>${there ? 'Your folders have no rules' : 'Start with a folder for each'}</h2><div class="fs">${STARTER.map(([n], i) => `<span>${sw(n, `poster-${i % 6}`)}${n}</span>`).join('')}</div><button type="button" class="main" data-a="starter">${there ? 'Add default rules' : 'Add these folders'}</button><button type="button" class="own" data-a="new">Make my own</button></section>`;
   drawProbe();
   if (had != null) $(`[data-i="${had}"]`, root)?.focus();
 }
@@ -90,6 +92,11 @@ async function change(work) {
   try { await work() } catch (e) { toast(e.message) }
   if (alive) await load();
 }
+/** `starterFolders` skips a folder that is there, so one that lost its rule gets it back here first. */
+async function addStarter() {
+  for (const [n, type, site] of STARTER) { const f = starterFolder(n); if (f) await ctx.host.editFolder(f.id, { rule: ruleFor(type, site) }) }
+  if (!STARTER.every(([n]) => starterFolder(n))) await ctx.host.starterFolders();
+}
 const drop = r => change(async () => {
   await ctx.host.editFolder(r.id, { rule: { kind: 'none' } });
   toast('Rule removed', { sub: 'Tap to undo', icon: IC.undo, open: () => change(() => ctx.host.editFolder(r.id, { rule: ruleFor(r.type, r.host) })) });
@@ -102,7 +109,7 @@ function click(e) {
   const b = e.target.closest('[data-a]'); if (!b) return;
   if (b.dataset.a === 'new') return ruleSheet();
   if (b.dataset.a === 'edit') return ruleSheet(rules[+b.dataset.i]);
-  if (b.dataset.a === 'starter') { b.disabled = true; return void change(() => ctx.host.starterFolders()) }
+  if (b.dataset.a === 'starter') { b.disabled = true; return void change(addStarter) }
 }
 
 /** One sheet makes a rule and changes one: fill the sentence; the dots show what it would have caught. */
