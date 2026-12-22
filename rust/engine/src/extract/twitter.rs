@@ -3,11 +3,13 @@
 //!
 //! Independent implementation; yt-dlp's `twitter.py` (Unlicense) was read for the endpoints and
 //! token formula. Syndication verified live 2026-12-15; it returned 403 to every request on
-//! 2026-12-19, when GraphQL was verified live instead. Protected, NSFW-gated and some broadcast
-//! posts need login, which v1 does not offer.
+//! 2026-12-19, when GraphQL was verified live instead. Videos in a post's card (adverts, links with a
+//! video), captions and ended broadcasts were verified live on 2026-12-22. Protected and NSFW-gated posts
+//! need login, which v1 does not offer; Spaces and videos of a quoted post beside the post's own are left out.
 
+use super::hls_format;
 use crate::http::Http;
-use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, first_thumbnail};
+use crate::model::{Extracted, Format, Media, Mode, Options, Playlist, PlaylistEntry, Protocol, Subtitle, first_thumbnail};
 use regex::Regex;
 use serde_json::Value;
 use std::sync::{LazyLock, Mutex};
@@ -106,6 +108,7 @@ fn variant_formats(d: &Value) -> Vec<Format> {
 const BEARER: &str = "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 /// GraphQL operation id of `TweetResultByRestId`; X rotates these, so a 404 here means update it.
 const TWEET_QUERY: &str = "https://api.x.com/graphql/Xl5pC_lBk_gcO2ItU39DQw/TweetResultByRestId";
+const BROADCAST_QUERY: &str = "https://api.x.com/graphql/0THBwNgta8LrS-cno61adw/BroadcastQuery";
 const FEATURES: &str = r#"{"creator_subscriptions_tweet_preview_api_enabled":true,"tweetypie_unmention_optimization_enabled":true,"responsive_web_edit_tweet_api_enabled":true,"graphql_is_translatable_rweb_tweet_is_translatable_enabled":true,"view_counts_everywhere_api_enabled":true,"longform_notetweets_consumption_enabled":true,"responsive_web_twitter_article_tweet_consumption_enabled":false,"tweet_awards_web_tipping_enabled":false,"freedom_of_speech_not_reach_fetch_enabled":true,"standardized_nudges_misinfo":true,"tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled":true,"longform_notetweets_rich_text_read_enabled":true,"longform_notetweets_inline_media_enabled":true,"responsive_web_graphql_exclude_directive_enabled":true,"verified_phone_label_enabled":false,"responsive_web_media_download_video_enabled":false,"responsive_web_graphql_skip_user_profile_image_extensions_enabled":false,"responsive_web_graphql_timeline_navigation_enabled":true,"responsive_web_enhance_cards_enabled":false}"#;
 
 /// Guest token for the GraphQL API, reused for the process; a rejected one is replaced once.
@@ -133,8 +136,17 @@ fn guest_token(http: &Http) -> Result<String, String> {
 }
 
 fn graphql(http: &Http, id: &str) -> Result<Value, String> {
-    let variables = serde_json::json!({"tweetId": id, "withCommunity": false, "includePromotedContent": false, "withVoice": false}).to_string();
-    let url = url::Url::parse_with_params(TWEET_QUERY, [("variables", variables.as_str()), ("features", FEATURES)]).map_err(|e| e.to_string())?;
+    let v = query(http, TWEET_QUERY, serde_json::json!({"tweetId": id, "withCommunity": false, "includePromotedContent": false, "withVoice": false}))?;
+    Ok(from_graphql(&v["data"]["tweetResult"]["result"]))
+}
+
+fn query(http: &Http, operation: &str, variables: Value) -> Result<Value, String> {
+    let url = url::Url::parse_with_params(operation, [("variables", variables.to_string().as_str()), ("features", FEATURES)]).map_err(|e| e.to_string())?;
+    api(http, url.as_str())
+}
+
+/// A call to X's API with a guest token.
+fn api(http: &Http, url: &str) -> Result<Value, String> {
     for fresh in [false, true] {
         let cached = GUEST.lock().unwrap().clone();
         let token = match cached {
@@ -145,7 +157,7 @@ fn graphql(http: &Http, id: &str) -> Result<Value, String> {
                 t
             }
         };
-        let page = http.get(url.as_str(), &[("Authorization", BEARER), ("x-guest-token", token.as_str())])?;
+        let page = http.get(url, &[("Authorization", BEARER), ("x-guest-token", token.as_str())])?;
         // An expired or rate-limited guest token: get a new one and try once more.
         if matches!(page.status, 401 | 403 | 429) && !fresh {
             continue;
@@ -153,10 +165,64 @@ fn graphql(http: &Http, id: &str) -> Result<Value, String> {
         if page.status >= 400 {
             return Err(format!("HTTP {}", page.status));
         }
-        let v: Value = serde_json::from_str(&page.body).map_err(|e| format!("invalid JSON: {e}"))?;
-        return Ok(from_graphql(&v["data"]["tweetResult"]["result"]));
+        return serde_json::from_str(&page.body).map_err(|e| format!("invalid JSON: {e}"));
     }
     unreachable!("the second pass always returns")
+}
+
+/// A text value of the post's card.
+fn card_value<'a>(r: &'a Value, key: &str) -> Option<&'a str> {
+    r.pointer("/card/legacy/binding_values")?.as_array()?.iter().find(|b| b["key"] == key)?.pointer("/value/string_value")?.as_str()
+}
+
+/// The videos of a card, which look like attached media: adverts and links with a video have no other media.
+fn card_videos(r: &Value) -> Vec<Value> {
+    let card = card_value(r, "unified_card").and_then(|c| serde_json::from_str::<Value>(c).ok()).unwrap_or_default();
+    card["media_entities"].as_object().into_iter().flatten().map(|(_, m)| m).filter(|m| m["type"] == "video").cloned().collect()
+}
+
+fn broadcast_id(url: &str) -> Option<&str> {
+    let id = url.split_once("/i/broadcasts/")?.1;
+    let id = &id[..id.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(id.len())];
+    (!id.is_empty()).then_some(id)
+}
+
+/// A broadcast, running or ended with a replay.
+fn broadcast(http: &Http, id: &str) -> Result<Media, String> {
+    let v = query(http, BROADCAST_QUERY, serde_json::json!({"id": id})).map_err(|e| format!("X refused the broadcast ({e})"))?;
+    let b = &v["data"]["broadcast"];
+    let key = playable(b)?;
+    let stream = api(http, &format!("https://api.x.com/1.1/live_video_stream/status/{key}")).map_err(|e| format!("X refused the broadcast ({e})"))?;
+    let source = &stream["source"];
+    let url = source["noRedirectPlaybackUrl"].as_str().or(source["location"].as_str()).ok_or("This X broadcast has no video")?;
+    if url.contains("/geoblocked/") {
+        return Err("This X broadcast is not available in your country".into());
+    }
+    let user = b.pointer("/user_results/result/core/screen_name").and_then(Value::as_str).unwrap_or("x");
+    Ok(Media {
+        id: id.into(),
+        title: post_title(user, id, b["status"].as_str().unwrap_or("")),
+        uploader: Some(user.into()),
+        duration: None, // X gives start and end times; the replay can be trimmed
+        extractor: NAME.into(),
+        webpage_url: format!("https://x.com/i/broadcasts/{id}"),
+        thumbnail: b["image_url"].as_str().map(str::to_string),
+        formats: vec![hls_format(url)],
+        subtitles: vec![],
+        filename: None, live: b["state"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("running")),
+    })
+}
+
+/// The key of a broadcast's stream, or why there is none.
+fn playable(b: &Value) -> Result<&str, String> {
+    let state = b["state"].as_str().unwrap_or("").to_ascii_lowercase();
+    if matches!(state.as_str(), "notstarted" | "prepublished") {
+        return Err("This X broadcast has not started yet".into());
+    }
+    if state != "running" && b["available_for_replay"] != true {
+        return Err("This X broadcast is no longer available".into());
+    }
+    b["media_key"].as_str().filter(|k| !k.is_empty()).ok_or_else(|| "This X broadcast has no video".into())
 }
 
 /// Map a GraphQL tweet result to the syndication fields `extract` reads. An unavailable post
@@ -167,10 +233,15 @@ fn from_graphql(r: &Value) -> Value {
     let Some(legacy) = r.get("legacy") else { return serde_json::json!({}) };
     let user = r.pointer("/core/user_results/result");
     let screen_name = user.and_then(|u| u.pointer("/core/screen_name").or_else(|| u.pointer("/legacy/screen_name"))).cloned().unwrap_or(Value::Null);
+    let mut media = legacy.pointer("/extended_entities/media").and_then(Value::as_array).cloned().unwrap_or_default();
+    if media.is_empty() {
+        media = card_videos(r);
+    }
     let mut out = serde_json::json!({
         "user": {"screen_name": screen_name},
         "text": legacy["full_text"],
-        "mediaDetails": legacy.pointer("/extended_entities/media").cloned().unwrap_or_else(|| serde_json::json!([])),
+        "mediaDetails": media,
+        "broadcast": card_value(r, "broadcast_id"),
     });
     if let Some(q) = r.pointer("/quoted_status_result/result") {
         let q = from_graphql(q);
@@ -181,7 +252,10 @@ fn from_graphql(r: &Value) -> Value {
     out
 }
 
-pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
+pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {
+    if let Some(id) = broadcast_id(url) {
+        return broadcast(http, id).map(Extracted::Media);
+    }
     let (id, index) = status_id(url).ok_or("Unsupported X link: expected a post (…/status/<id>) URL")?;
     let data = fetch(http, &id)?;
     if data.as_object().is_none_or(|o| o.is_empty()) {
@@ -196,6 +270,9 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         }
     }
     if details.is_empty() {
+        if let Some(id) = data["broadcast"].as_str() {
+            return broadcast(http, id).map(Extracted::Media);
+        }
         return Err("This X post has no downloadable media".into());
     }
     if index.is_none() && details.len() > 1 {
@@ -229,6 +306,12 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
             });
         }
     }
+    // Captions are only listed in the HLS playlist, which is read for them although the MP4 is saved.
+    let playlist = formats.iter().find(|f| f.protocol == Protocol::Hls).filter(|_| opts.subtitles && opts.mode == Mode::Video);
+    let subtitles = playlist.and_then(|f| http.get(&f.url, &[]).ok()).map(|page| {
+        let found = crate::hls::subtitle_renditions(&page.body, &page.final_url).into_iter();
+        found.map(|(lang, name, url)| Subtitle { lang, name, url, ext: "vtt".into(), auto: false }).collect()
+    }).unwrap_or_default();
     Ok(Extracted::Media(Media {
         id: if n > 1 { format!("{id}_{n}") } else { id.clone() },
         title: post_title(&user, &id, &text),
@@ -238,7 +321,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         webpage_url: url.to_string(),
         thumbnail: d["media_url_https"].as_str().map(str::to_string),
         formats,
-        subtitles: vec![],
+        subtitles,
         filename: None, live: false,
     }))
 }
@@ -282,6 +365,27 @@ mod tests {
             {"url": "https://video.twimg.com/ext_tw_video/1/pu/vid/320x320/a.mp4", "content_type": "video/mp4", "bitrate": 832000}]}});
         let f = variant_formats(&video);
         assert_eq!((f[0].id.as_str(), f[0].acodec.as_deref(), f[0].animated_gif), ("mp4-832000", Some("mp4a"), false));
+    }
+
+    /// Shapes trimmed from the live answers for 1578401165338976258 and broadcast 1OyKAVQrgzwGb on 2026-12-22.
+    #[test]
+    fn card_videos_and_broadcasts() {
+        let video = |id: &str| serde_json::json!({"id_str": id, "type": "video", "video_info": {"variants": []}});
+        let card = serde_json::json!({"media_entities": {"media_1": video("1"), "media_2": video("2"), "media_3": {"type": "photo"}}}).to_string();
+        let post = |key: &str, value: &str| serde_json::json!({"__typename": "Tweet", "legacy": {"full_text": ""},
+            "card": {"legacy": {"name": "unified_card", "binding_values": [{"key": key, "value": {"string_value": value, "type": "STRING"}}]}}});
+        let mut advert = post("unified_card", &card);
+        assert_eq!(from_graphql(&advert)["mediaDetails"], serde_json::json!([video("1"), video("2")]));
+        advert["legacy"]["extended_entities"] = serde_json::json!({"media": [video("own")]});
+        assert_eq!(from_graphql(&advert)["mediaDetails"], serde_json::json!([video("own")]), "the post's own media wins");
+        assert_eq!(from_graphql(&post("broadcast_id", "1MKgNNXAZdmxL"))["broadcast"], "1MKgNNXAZdmxL");
+
+        assert_eq!(broadcast_id("https://x.com/i/broadcasts/1OyKAVQrgzwGb?s=20"), Some("1OyKAVQrgzwGb"));
+        assert_eq!(broadcast_id("https://x.com/SpaceX/status/2077785645645209727"), None);
+        let state = |state: &str, replay: bool| playable(&serde_json::json!({"state": state, "available_for_replay": replay, "media_key": "28_1"})).map(str::to_string);
+        assert_eq!((state("Ended", true), state("Running", false)), (Ok("28_1".into()), Ok("28_1".into())));
+        assert!(state("Ended", false).unwrap_err().contains("no longer available"));
+        assert!(state("NotStarted", false).unwrap_err().contains("not started"));
     }
 
     #[test]
