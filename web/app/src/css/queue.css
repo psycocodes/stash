@@ -330,7 +330,6 @@
 .s-q .spp-edge .pz>svg.rim,.s-q .spp-dots .pz>svg.rim,.s-q .spp-comet .pz>svg.rim,.s-q .spp-wrap .pz>svg.rim,.s-q .spp-jobs .pz>svg.rim{display:block}
 .s-q .spp-comet svg.rim .lt{stroke-opacity:.45}
 .s-q .spot2.lines .lead{height:150px}
-.s-q .spot2.lines .others{padding:6px 10px 10px;display:flex;flex-direction:column;gap:2px;background:#151515}
 .s-q .ol{display:flex;align-items:center;gap:10px;height:38px;padding:0 4px;position:relative;border-radius:10px}
 .s-q .ol .orb,.s-q .dk .orb{width:26px;height:26px;border-radius:50%;flex:none;background-size:cover;box-shadow:inset -3px -4px 7px #0009,inset 0 0 0 1px #ffffff26;position:relative}
 .s-q .ol .orb:after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 32% 26%,#ffffffc0 0,#ffffff30 10%,#fff0 32%)}
@@ -469,7 +468,6 @@
 .s-q .spp-cometb svg.rim .lt{stroke-opacity:.45}
 .s-q svg.rim .dd.hd2{filter:drop-shadow(0 0 3px #fff) drop-shadow(0 0 7px #fff)}
 .s-q .pz.lv svg.rim .dd.on{fill:#E5484D}
-.s-q .spot2.lines .others{padding:4px 0 6px;gap:0}
 .s-q .ol{height:auto;gap:12px;padding:9px 6px;border-radius:18px}
 .s-q .ol .orb{width:46px;height:46px;box-shadow:inset -4px -6px 10px #000a,inset 0 0 0 1px #ffffff26}
 .s-q .ol .ot b{font-size:13.5px}
