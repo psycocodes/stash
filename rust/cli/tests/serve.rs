@@ -354,6 +354,11 @@ fn web_app_extension_and_api() {
         req(&s, "GET", "/v1/info", "Sec-Fetch-Site: cross-site\r\n", "").0,
         403
     );
+    // An extension's GET in Chromium: no Origin, and no page behind it.
+    let extension = "Sec-Fetch-Site: none\r\nSec-Fetch-Mode: cors\r\n";
+    assert_eq!(req(&s, "GET", "/v1/info", extension, "").0, 200);
+    let no_token = format!("GET /v1/info HTTP/1.1\r\nHost: {host}\r\n{extension}\r\n");
+    assert_eq!(raw(&s.addr, no_token.as_bytes()).0, 401);
     // A rebound name pointing here is not the same origin.
     let rebound = format!(
         "GET /v1/info HTTP/1.1\r\nHost: evil.example:{}\r\nOrigin: http://evil.example:{}\r\nAuthorization: Bearer {}\r\n\r\n",

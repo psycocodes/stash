@@ -392,7 +392,7 @@ popup. The toolbar badge and menu text say "stash", lowercase.
 | Item | Row on `#191919`, corners 21, padding 10: marble 46 round, title 15 / 600 on two lines at most, site 13 `#b4b4b0` |
 | Format | Today's Default, Best, Smallest, Audio. 40 high, corners 20, on `#232323`, chosen `#343434`, no lines |
 | Where | "Goes to **YouTube**" 13, and an "Options" text button on the right |
-| Button | `#96f2e4`, text `#0b1413` 15.5 / 600, 48 high, corners 24, full width |
+| Button | `#F2F2F0`, text `#0e0e0e` 15.5 / 600, 48 high, corners 24, full width |
 
 | State | Item | Button | Notes |
 | --- | --- | --- | --- |
@@ -539,7 +539,7 @@ Only the Queue and the Vault have a drawing. The rest is one line, 14, `#8c8c89`
 
 **Contrast**, worked out from the colours. Text needs 4.5:
 
-- **Text:** `#F2F2F0` on `#0e0e0e` 17.2. `#b4b4b0` on `#191919` 8.5. `#FF8A80` (failures) on `#191919` 7.7. `#0b1413` on `#96f2e4` 14.3.
+- **Text:** `#F2F2F0` on `#0e0e0e` 17.2. `#b4b4b0` on `#191919` 8.5. `#FF8A80` (failures) on `#191919` 7.7. `#0e0e0e` on `#F2F2F0` 17.2.
 - **Dimmest text allowed:** `#8c8c89`, 5.2 on `#191919`, 4.9 on `#1f1f1f`, 4.7 on `#232323`.
 - **Too dim:** `#7f7f7f` on `#191919` is 4.4. Use `#8c8c89`. `#E5484D` on `#191919` is just under 4.5, so only for marks and dots, not text.
 

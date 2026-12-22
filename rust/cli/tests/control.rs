@@ -6,6 +6,8 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const BIN: &str = env!("CARGO_BIN_EXE_download");
@@ -36,10 +38,16 @@ impl Drop for Kill {
 
 /// Serves `/slow.bin`: 4 MiB sent 2 KiB at a time, so a download runs for about a minute.
 fn slow_server() -> String {
+    server(Arc::new(AtomicBool::new(true)))
+}
+
+/// `slow_server` until `slow` is cleared; then the file comes at once.
+fn server(slow: Arc<AtomicBool>) -> String {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
     std::thread::spawn(move || {
         for c in l.incoming().flatten() {
+            let slow = slow.clone();
             std::thread::spawn(move || {
                 let mut r = BufReader::new(c.try_clone().unwrap());
                 while {
@@ -54,7 +62,9 @@ fn slow_server() -> String {
                     if (&c).write_all(&[b'x'; 2048]).is_err() {
                         return;
                     }
-                    std::thread::sleep(Duration::from_millis(30));
+                    if slow.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(30));
+                    }
                 }
             });
         }
@@ -219,4 +229,27 @@ fn controls_reach_a_running_download() {
     assert!(!text(&o.stderr).contains("done by"), "{}", text(&o.stderr));
     assert_eq!(state(&data, 1), "canceled");
     assert!(control_dir_is_empty(&data));
+}
+
+/// Resumed from another folder, a download still goes where it was first meant to; `--out` moves it.
+#[test]
+fn a_resumed_download_keeps_its_folder() {
+    let dir = scratch("folder");
+    let (data, out, elsewhere, moved) = (dir.0.join("data"), dir.0.join("out"), dir.0.join("elsewhere"), dir.0.join("moved"));
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let count = |d: &Path| std::fs::read_dir(d).map_or(0, |d| d.count());
+    let slow = Arc::new(AtomicBool::new(true));
+    let url = server(slow.clone());
+    for (id, to, extra) in [(1, &out, vec![]), (2, &moved, vec!["--out", moved.to_str().unwrap()])] {
+        slow.store(true, Ordering::Relaxed);
+        let mut get = Kill(Command::new(BIN).args(["get", &url, "--no-ffmpeg", "--data"]).arg(&data).arg("--out").arg(&out).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+        wait_for("running", || state(&data, id) == "running");
+        assert_eq!(cli(&data, &["pause", &id.to_string()]).status.code(), Some(0));
+        get.0.wait().unwrap();
+        slow.store(false, Ordering::Relaxed);
+        let before = count(to);
+        let o = Command::new(BIN).args(["resume", &id.to_string(), "--no-ffmpeg", "--data"]).arg(&data).args(extra).current_dir(&elsewhere).stdin(Stdio::null()).output().unwrap();
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+        assert_eq!((count(to) - before, count(&elsewhere)), (1, 0), "{}", text(&o.stdout));
+    }
 }
