@@ -4,6 +4,7 @@
 //! - `{"op":"create","name":..,"parent":id?,"rule":choice?,"colour":..?}` → `{"id":..}`
 //! - `{"op":"edit","id":..,"name":..?,"rule":choice?,"take":bool?,"colour":..?,"move":id?}` → `{}`
 //! - `{"op":"remove","id":..,"keep":bool}` → `{"removed":[folder]}`
+//! - `{"op":"restore"}` → `{}`: the last removed folder is back
 //!
 //! A rule choice is `{"kind":"auto"}`, `{"kind":"none"}` or `{"kind":"set","site":..?,"type":..?}`.
 //! `move` 0 (or null) is the base folder. A colour is a palette name such as `poster-3`; "" clears it.
@@ -70,6 +71,7 @@ pub fn apply(t: &mut Tree, op: &Value) -> Result<Value, String> {
             let keep = op["keep"].as_bool().unwrap_or(true);
             Ok(json!({ "removed": t.remove(id, keep)? }))
         }
+        "restore" => t.restore_last().map(|()| json!({})),
         other => Err(format!("unknown folder operation “{other}”")),
     }
 }
@@ -100,6 +102,9 @@ mod tests {
         let r = apply(&mut t, &json!({"op": "remove", "id": id, "keep": false})).unwrap();
         assert_eq!(r["removed"].as_array().unwrap().len(), 1);
         assert!(t.get(id).is_none());
+        apply(&mut t, &json!({"op": "restore"})).unwrap();
+        assert_eq!(t.get(id).unwrap().name, "Clips");
+        assert!(apply(&mut t, &json!({"op": "restore"})).is_err());
     }
 
     #[test]

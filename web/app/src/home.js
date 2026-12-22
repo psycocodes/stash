@@ -63,8 +63,9 @@ async function go() {
   if (!u) { if (inp.value.trim()) toast('That is not a link stash can open'); inp.focus(); return }
   if (busy) return; busy = true;
   try {
-    const j = await ctx.host.submit({ url: u.href });
-    store.put(j);
+    const { job: j, jobs } = await ctx.host.submit({ url: u.href });
+    if (!j) { toast('stash does not support this link.'); return }
+    jobs.forEach(store.put);
     inp.value = ''; $('.emw', root).innerHTML = ''; clip = ''; $('.hint', root).innerHTML = '';
     const bd = $('.nav .bd'); if (bd) anim(bd, [{ transform: 'scale(1.35)' }, { transform: 'none' }], { duration: 380, easing: EASE_IN });
     ctx.go('job/' + j.id);

@@ -38,6 +38,8 @@ pub struct Http {
     /// Media URL → the URL its redirects ended at, for `open`; `None` when that target turned out
     /// to be single-use (Dropbox answers 403 on a second request to it).
     redirects: Arc<Mutex<RedirectCache>>,
+    /// Refuse every request; see [`Http::offline`].
+    offline: bool,
 }
 
 #[derive(Clone)]
@@ -127,7 +129,12 @@ impl Http {
             .max_idle_connections_per_host(32)
             .build()
             .into();
-        Self { agent, cache: Arc::default(), redirects: Arc::default() }
+        Self { agent, cache: Arc::default(), redirects: Arc::default(), offline: false }
+    }
+
+    /// A client whose every request fails at once: an extractor run with it gets as far as reading the link.
+    pub fn offline() -> Self {
+        Self { offline: true, ..Self::new() }
     }
 
     fn header(resp: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String> {
@@ -139,6 +146,9 @@ impl Http {
     /// Cookies set along a redirect chain go to later hops on the same origin (a
     /// SharePoint share link sets its guest cookie on the first 302), and are returned as `name=value`s.
     fn send(&self, url: &str, headers: Headers, mut body: Option<&str>) -> Result<(Response, String, Vec<String>), String> {
+        if self.offline {
+            return Err("offline".into());
+        }
         let mut url = url.to_string();
         let mut headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let mut jar: Vec<String> = Vec::new();

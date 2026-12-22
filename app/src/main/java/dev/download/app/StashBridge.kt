@@ -92,17 +92,10 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
         return r
     }
 
-    private fun mapJobs(c: JSONObject): JSONObject {
-        val changed = c.optJSONArray("jobs")?.objects().orEmpty()
-        val all = if (changed.any { it.optString("kind") == "playlist" }) Core.ok(Core.jobs()).getJSONArray("jobs").objects() else null
-        return BridgeJson.changes(c, all, ::rel)
-    }
+    private fun engineJob(id: Long): JSONObject? =
+        Core.ok(Core.jobs()).getJSONArray("jobs").objects().firstOrNull { it.optLong("id") == id }
 
-    private fun job(id: Long): JSONObject? {
-        val all = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
-        val j = all.firstOrNull { it.optLong("id") == id } ?: return null
-        return BridgeJson.job(j, all, ::rel)
-    }
+    private fun job(id: Long): JSONObject? = engineJob(id)?.let { BridgeJson.job(it, ::rel) }
 
     private fun invoke(method: String, a: BridgeJson.Args): Any? {
         val app = ctx()
@@ -111,6 +104,18 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
             "info" -> JSONObject().put("app", "stash").put("version", host.versionName()).put("folder", Vault.baseName(app))
             "launch" -> host.takeLaunch()
             "submit" -> submit(a.obj(0, "request") ?: throw CoreError("Missing link"))
+            "links" -> Core.ok(Core.links(a.string(0, "text").orEmpty()))
+            "probe" -> Core.ok(Core.probe(a.requireString(0, "url"))).also { p ->
+                p.put("thumbnail", p.str("thumbnail")?.let { Thumbs.remote(app, it) } ?: JSONObject.NULL)
+            }
+            "route" -> Core.ok(Core.route(a.string(0, "url").orEmpty(), a.string(1, "type").orEmpty()))
+            "rules" -> Core.ok(Core.rules())
+            "restoreFolder" -> Core.ok(Core.editFolders("""{"op":"restore"}""")).get("tree")
+            "thumb" -> {
+                val of = a.obj(0, "of") ?: throw CoreError("Missing path or job")
+                if (of.has("job")) engineJob(of.optLong("job"))?.let { Thumbs.job(app, it) }
+                else BridgeJson.cleanRel(of.str("path"))?.takeIf { it.isNotEmpty() }?.let { Vault.uri(app, it) }?.let { Thumbs.file(app, it) }
+            }
             "control" -> {
                 val id = a.requireLong(0, "id")
                 val action = a.requireString(1, "action")
@@ -119,7 +124,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
                 if (action in setOf("resume", "retry", "now")) DownloadWorker.kick(app)
                 if (action == "remove") JSONObject().put("removed", id) else job(id) ?: JSONObject().put("removed", id)
             }
-            "changes" -> mapJobs(Core.ok(Core.changes(a.long(0, "since") ?: 0L)))
+            "changes" -> BridgeJson.changes(Core.ok(Core.changes(a.long(0, "since") ?: 0L)), ::rel)
             "vault" -> {
                 val rel = BridgeJson.cleanRel(a.string(0, "path")) ?: throw CoreError("That folder is outside the base folder")
                 Vault.list(app, rel)
@@ -171,16 +176,19 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
 
     private fun submit(req: JSONObject): JSONObject {
         val app = ctx()
-        val url = req.optString("url").trim()
-        if (url.isEmpty()) throw CoreError("Paste a link first")
+        val text = req.str("text")
+        val links = (text ?: req.str("url"))?.trim().orEmpty()
+        if (links.isEmpty()) throw CoreError("Paste a link first")
         if (Store.needsShareFolder(app)) throw CoreError("stash lost access to your folder. Choose it again in Settings")
-        val opts = BridgeJson.submitOptions(prefs(), req)
+        // The words around links in a text are options ("as audio 720p"); a single link's own words are not.
+        val opts = BridgeJson.submitOptions(if (text == null) prefs() else Core.ok(Core.links(text)).getJSONObject("options"), req)
         val folder = req.optString("folder").let { if (req.isNull("folder")) "" else it }
         val folderRel = BridgeJson.cleanRel(folder) ?: throw CoreError("That folder is outside the base folder")
-        val jobs = Core.ok(Core.submitTo(url, opts.toString(), folderRel)).getJSONArray("jobs").objects()
-        DownloadWorker.kick(app)
-        val first = jobs.firstOrNull() ?: throw CoreError("No link found in the text")
-        return job(first.getLong("id")) ?: BridgeJson.job(first, null) { null }
+        val done = Core.ok(Core.stash(links, opts.toString(), folderRel))
+        val jobs = done.getJSONArray("jobs").objects().map { BridgeJson.job(it, ::rel) }
+        if (jobs.isNotEmpty()) DownloadWorker.kick(app)
+        return JSONObject().put("job", jobs.firstOrNull() ?: JSONObject.NULL).put("jobs", JSONArray(jobs))
+            .put("skipped", done.getJSONArray("skipped"))
     }
 
     private fun onMain(id: String, method: String, a: BridgeJson.Args) {
@@ -246,7 +254,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
 
     companion object {
         val METHODS = setOf(
-            "info", "launch", "submit", "control", "changes", "vault", "open", "folders", "createFolder", "editFolder",
+            "info", "launch", "submit", "links", "probe", "route", "rules", "restoreFolder", "thumb", "control", "changes", "vault", "open", "folders", "createFolder", "editFolder",
             "removeFolder", "prefs", "setPrefs", "clipboard", "permission", "requestPermission", "chooseFolder",
             "settings", "setSettings",
         )

@@ -164,6 +164,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
 
         // Settings > Downloads at once: that many workers claim queued jobs (the engine gives each a
         // different one). An idle worker waits while others run, since a playlist may still queue items.
+        Core.ok(Core.slots(settings.atOnce))
         val workers = (0 until settings.atOnce).map { n ->
             Thread {
                 while (!isStopped) {
@@ -174,7 +175,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, param
                     if (ran != null) continue
                     // Wait only while another worker still runs a job; queued jobs nobody can claim end the loop.
                     val busy = runCatching {
-                        Core.ok(Core.jobs()).getJSONArray("jobs").objects().any { it.optString("state") == "running" }
+                        Core.ok(Core.jobs()).getJSONArray("jobs").objects().any { it.optString("kind") != "playlist" && it.optString("state") == "running" }
                     }.getOrDefault(false)
                     if (!busy) break
                     try {

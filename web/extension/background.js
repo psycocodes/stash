@@ -19,7 +19,7 @@ api.contextMenus.onClicked.addListener(async info => {
     const u = new URL(host);
     if (u.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(u.hostname)) throw new Error('host is not local');
     const r = await fetch(host + '/v1/downloads', { method: 'POST', headers: { Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ url: info.linkUrl }) });
-    if (!r.ok) throw new Error('refused');
+    if (!r.ok || !(await r.json()).job) throw new Error('refused');
     badge('✓', '#2a7a5a');
   } catch (e) { badge('!', '#E5484D') }
 });

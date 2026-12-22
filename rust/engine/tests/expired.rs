@@ -1,4 +1,4 @@
-use download_engine::{Caps, Engine, Options, State};
+use download_engine::{Caps, Engine, ErrorCode, Options, State};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -37,7 +37,7 @@ enum Case { Same, Changed, Twice, Refused }
 
 fn serve(mut sock: TcpStream, case: Case, hits: &AtomicUsize, drained: &(Mutex<bool>, Condvar), resumed: &AtomicBool) -> io::Result<()> {
     let first_refused = case == Case::Refused;
-    let changed = case == Case::Changed;
+    let changed = matches!(case, Case::Changed | Case::Refused);
     sock.set_read_timeout(Some(LIMIT))?;
     sock.set_write_timeout(Some(LIMIT))?;
     let mut reader = BufReader::new(sock.try_clone()?);
@@ -106,8 +106,7 @@ fn serve(mut sock: TcpStream, case: Case, hits: &AtomicUsize, drained: &(Mutex<b
 }
 
 fn run(name: &str, case: Case) {
-    let first_refused = case == Case::Refused;
-    let changed = case == Case::Changed;
+    let changed = matches!(case, Case::Changed | Case::Refused);
     let mut fixture = Fixture {
         dir: std::env::temp_dir().join(format!("download-expired-{}-{name}", std::process::id())),
         listener: None,
@@ -127,10 +126,10 @@ fn run(name: &str, case: Case) {
     let engine = Engine::open(&fixture.dir, Caps::default()).unwrap();
     engine.submit(&format!("http://{addr}/page"), &Options::default()).unwrap();
     engine.run_next().expect("queued job");
-    assert_eq!(state.0.load(SeqCst), if first_refused { 1 } else { 2 });
-    if first_refused || case == Case::Twice {
-        assert_eq!(engine.jobs()[0].state, State::Failed);
-        assert!(engine.run_next().is_none());
+    assert_eq!(state.0.load(SeqCst), 2, "the page is read again for a fresh address");
+    if case == Case::Twice {
+        let job = engine.jobs().remove(0);
+        assert_eq!((job.state, job.attempts, job.error_code), (State::Queued, 1, Some(ErrorCode::Refused)), "tried again later");
     } else {
         let ready = engine.ready();
         assert_eq!(ready.len(), 1, "expected one finished job");
@@ -149,7 +148,7 @@ fn unchanged_file_keeps_old_prefix() { run("same", Case::Same); }
 fn changed_file_replaces_old_prefix() { run("changed", Case::Changed); }
 
 #[test]
-fn second_expired_link_fails() { run("twice", Case::Twice); }
+fn second_expired_link_waits() { run("twice", Case::Twice); }
 
 #[test]
-fn immediate_refusal_does_not_refresh() { run("refused", Case::Refused); }
+fn immediate_refusal_gets_a_fresh_address() { run("refused", Case::Refused); }

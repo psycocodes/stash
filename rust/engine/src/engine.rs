@@ -4,26 +4,99 @@ use crate::command::{self, Command};
 use crate::download::{self, Error as DlError};
 use crate::extract;
 use crate::http::Http;
-use crate::jobs::{ExpectedMedia, Job, Kind, Output, Part, Role, State, Store, now, sanitize};
+use crate::errors::{EMPTY, ErrorCode};
+use crate::jobs::{ExpectedMedia, Job, Kind, Output, Part, Role, Stage, State, Store, now, sanitize};
 use crate::model::{Extracted, Mode, Options};
 use crate::select::{self, Caps, Plan};
 use crate::storage;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+/// Tries before a job is left failed; a retry by hand starts another round.
 const MAX_ATTEMPTS: u32 = 3;
 
-/// The job `run_next` starts: the oldest queued one, unless a "Do it now" job is waiting or running,
-/// when only those may start.
-fn next_queued(jobs: &[Job]) -> Option<usize> {
-    let urgent = jobs
-        .iter()
-        .any(|j| j.priority && matches!(j.state, State::Queued | State::Running));
+/// The job `run_next` starts: the oldest "Do it now" job that waits, else the oldest waiting one.
+/// `held` names jobs that are not to start yet. A playlist's own row never runs: its items do.
+fn next_queued(jobs: &[Job], held: impl Fn(u64) -> bool) -> Option<usize> {
+    let ready = |j: &Job| j.state == State::Queued && j.kind == Kind::Download && !held(j.id);
     jobs.iter()
-        .position(|j| j.state == State::Queued && j.kind != Kind::Import && (!urgent || j.priority))
+        .position(|j| j.priority && ready(j))
+        .or_else(|| jobs.iter().position(ready))
+}
+
+/// See [`Engine::links`].
+#[derive(serde::Serialize)]
+pub struct Links {
+    pub links: Vec<Link>,
+    pub options: Options,
+}
+
+#[derive(serde::Serialize)]
+pub struct Link {
+    pub url: String,
+    pub site: Option<&'static str>,
+}
+
+/// What [`Engine::stash`] did with a text.
+#[derive(serde::Serialize)]
+pub struct Submitted {
+    pub jobs: Vec<Job>,
+    pub skipped: Vec<Skipped>,
+}
+
+/// What a link leads to, for the preview before stashing; see [`Engine::probe`].
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Probe {
+    pub title: String,
+    pub site: String,
+    /// Picture address from the site. A page cannot always show it: hosts pass on a cached copy.
+    pub thumbnail: Option<String>,
+    /// Seconds.
+    pub duration: Option<u64>,
+    /// `video`, `audio`, `photo`, `gif`, `file` or `playlist`.
+    pub kind: &'static str,
+    /// A playlist's length.
+    pub count: Option<usize>,
+}
+
+impl From<Extracted> for Probe {
+    fn from(e: Extracted) -> Probe {
+        match e {
+            Extracted::Playlist(p) => Probe {
+                thumbnail: p.thumbnail.clone().or_else(|| crate::model::first_thumbnail(&p.entries)),
+                title: p.title,
+                site: p.extractor,
+                duration: None,
+                kind: "playlist",
+                count: Some(p.entries.len()),
+            },
+            Extracted::Media(m) => {
+                let any = |f: fn(&crate::model::Format) -> bool| m.formats.iter().any(f);
+                let kind = if any(|f| f.animated_gif || f.ext == "gif") {
+                    "gif"
+                } else if any(|f| f.has_video()) {
+                    "video"
+                } else if any(|f| f.has_audio()) {
+                    "audio"
+                } else if any(|f| matches!(f.ext.as_str(), "jpg" | "jpeg" | "png" | "webp" | "avif" | "heic" | "bmp")) {
+                    "photo"
+                } else {
+                    "file"
+                };
+                Probe { title: m.title, site: m.extractor, thumbnail: m.thumbnail, duration: m.duration, kind, count: None }
+            }
+        }
+    }
+}
+
+/// A link that was not queued, and why.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Skipped {
+    pub url: String,
+    pub reason: ErrorCode,
 }
 
 pub struct Engine {
@@ -34,10 +107,15 @@ pub struct Engine {
     cancels: Mutex<HashMap<u64, Arc<AtomicBool>>>,
     /// Set by `stop_all`: no queued job starts any more.
     draining: AtomicBool,
+    /// How many downloads run at once, for "Do it now"; see [`Engine::set_slots`].
+    slots: AtomicUsize,
+    /// Failed jobs that try again on their own, and when.
+    held: Mutex<HashMap<u64, Instant>>,
     /// When progress was last written to disk; progress ticks save at most every `PROGRESS_SAVE`.
     saved: Mutex<Instant>,
     /// Vault folders and their routing rules (`vault.json`).
     vault: Mutex<crate::rules::Tree>,
+    thumbs: crate::thumbs::Thumbs,
     /// Bumped on every save, so [`Engine::wait_changes`] can sleep until something changes.
     generation: Mutex<u64>,
     changed: Condvar,
@@ -60,6 +138,9 @@ fn space_needed(total: Option<u64>, plan: &Plan, on_disk: u64, copy_out: bool) -
     // shortcut: media_muxer stands for Android, which always copies out through the Storage Access Framework to storage that usually shares this free space; a folder on an SD card makes this too strict.
     total.saturating_sub(on_disk) + if second_copy { total } else { 0 } + if copy_out { total } else { 0 }
 }
+
+/// Seconds before a refused download is tried again; doubled for the last try.
+const REFUSED_WAIT: u64 = 5;
 
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 
@@ -102,8 +183,11 @@ impl Engine {
             store: Mutex::new(store),
             cancels: Mutex::default(),
             draining: AtomicBool::new(false),
+            slots: AtomicUsize::new(1),
+            held: Mutex::default(),
             saved: Mutex::new(Instant::now()),
             vault: Mutex::new(vault),
+            thumbs: crate::thumbs::Thumbs::new(dir),
             generation: Mutex::new(0),
             changed: Condvar::new(),
         };
@@ -162,8 +246,18 @@ impl Engine {
 
     /// Where a download from `url` of type `media` is saved, below the base folder (`None`: the base folder).
     pub fn route(&self, url: &str, media: crate::rules::MediaType) -> Option<String> {
-        let v = self.vault.lock().unwrap();
-        v.route(url, Some(media)).and_then(|id| v.path(id))
+        self.vault.lock().unwrap().place(url, Some(media)).folder
+    }
+
+    /// Every Vault rule, in the order they win.
+    pub fn rules(&self) -> Vec<crate::rules::RuleRow> {
+        self.vault.lock().unwrap().rules()
+    }
+
+    /// "Where would this go?": the folder and the rule that sends it there. Rules only decide for new
+    /// downloads; saved files stay where they are.
+    pub fn place(&self, url: &str, media: Option<crate::rules::MediaType>) -> crate::rules::Place {
+        self.vault.lock().unwrap().place(url, media.or(Some(routing_type(&self.prefs()))))
     }
 
     fn update<R>(&self, id: u64, f: impl FnOnce(&mut Job) -> R) -> Option<R> {
@@ -198,19 +292,60 @@ impl Engine {
         command::parse(text, base)
     }
 
+    /// The links a paste of `text` would stash, with their sites, and the options its words ask for on
+    /// top of the saved ones. Nothing is fetched.
+    pub fn links(&self, text: &str) -> Result<Links, String> {
+        let c = command::parse(text, &self.prefs())?;
+        let links = c.urls.into_iter().filter(|u| !extract::unsupported(u, &c.options)).map(|url| Link { site: extract::site_for(&url), url }).collect();
+        Ok(Links { links, options: c.options })
+    }
+
+    /// Read what `url` leads to from its site, without queueing it.
+    pub fn probe(&self, url: &str) -> Result<Probe, String> {
+        let probe = Probe::from(extract::extract(&self.http, url, &Options { playlist: None, ..self.prefs() })?);
+        if probe.count == Some(0) { Err(EMPTY.into()) } else { Ok(probe) }
+    }
+
+    /// A small cached picture for job `id`: the one its site gave, else one of its saved file.
+    pub fn thumb_job(&self, id: u64, ffmpeg: Option<&Path>) -> Option<Vec<u8>> {
+        let (url, file) = {
+            let mut st = self.store.lock().unwrap();
+            let j = st.get(id)?;
+            (j.thumbnail.clone(), j.results.first().map(PathBuf::from))
+        };
+        url.and_then(|u| self.thumb_url(&u, ffmpeg)).or_else(|| self.thumb_file(&file?, ffmpeg))
+    }
+
+    /// A small cached picture of a saved file. The caller has checked that the path may be read.
+    pub fn thumb_file(&self, path: &Path, ffmpeg: Option<&Path>) -> Option<Vec<u8>> {
+        self.thumbs.file(path, ffmpeg)
+    }
+
+    /// A small cached copy of a picture on the web.
+    pub fn thumb_url(&self, url: &str, ffmpeg: Option<&Path>) -> Option<Vec<u8>> {
+        self.thumbs.remote(&self.http, url, ffmpeg)
+    }
+
     /// Queue every link in `text`. Options come from `base` plus any words in the text.
     pub fn submit(&self, text: &str, base: &Options) -> Result<Vec<Job>, String> {
         self.submit_to(text, base, None)
     }
 
-    /// Queue every link in `text` into `folder` (below the base folder), or into the folder its
-    /// Vault rules choose when `folder` is `None`. An explicit folder overrides routing.
-    pub fn submit_to(
-        &self,
-        text: &str,
-        base: &Options,
-        folder: Option<&str>,
-    ) -> Result<Vec<Job>, String> {
+    /// Like [`Engine::submit`], into `folder`; see [`Engine::stash`].
+    pub fn submit_to(&self, text: &str, base: &Options, folder: Option<&str>) -> Result<Vec<Job>, String> {
+        let done = self.stash(text, &command::parse(text, base)?.options, folder)?;
+        if done.jobs.is_empty() {
+            return Err("Unsupported link: stash cannot save from there".into());
+        }
+        Ok(done.jobs)
+    }
+
+    /// Queue every link in `text`, each once, into `folder` (below the base folder), or into the folder
+    /// its Vault rules choose when `folder` is `None`. An explicit folder overrides routing. Links stash
+    /// cannot use are named in `skipped` and do not stop the rest. `options` are used as they are: words
+    /// in the text change nothing here.
+    pub fn stash(&self, text: &str, options: &Options, folder: Option<&str>) -> Result<Submitted, String> {
+        options.validate()?;
         let folder = match folder.map(str::trim).filter(|f| !f.is_empty()) {
             Some(f) => Some(
                 crate::vault::clean_rel(f)
@@ -218,29 +353,32 @@ impl Engine {
             ),
             None => None,
         };
-        let cmd = command::parse(text, base)?;
-        if cmd.urls.is_empty() {
+        let (urls, mut bad): (Vec<String>, Vec<String>) = crate::links::extract_links(text).into_iter().partition(|u| !extract::unsupported(u, options));
+        bad.extend(crate::links::other_links(text));
+        if urls.is_empty() && bad.is_empty() {
             return Err("No link found in the text".into());
         }
-        let mut out = Vec::new();
+        let mut jobs = Vec::new();
         {
             let mut st = self.store.lock().unwrap();
-            for u in cmd.urls {
+            for u in urls {
                 let routed = folder
                     .clone()
-                    .or_else(|| self.route(&u, routing_type(&cmd.options)));
-                let j = st.add(Kind::Download, u.clone(), cmd.options.clone());
+                    .or_else(|| self.route(&u, routing_type(options)));
+                let j = st.add(Kind::Download, u.clone(), options.clone());
                 j.site = extract::site_for(&u).map(str::to_string);
                 j.folder = routed;
-                out.push(j.clone());
+                jobs.push(j.clone());
             }
         }
         self.save();
-        Ok(out)
+        Ok(Submitted { jobs, skipped: bad.into_iter().map(|url| Skipped { url, reason: ErrorCode::Unsupported }).collect() })
     }
 
     pub fn jobs(&self) -> Vec<Job> {
-        self.store.lock().unwrap().jobs.clone()
+        let mut st = self.store.lock().unwrap();
+        st.settle();
+        st.jobs.clone()
     }
 
     /// Jobs changed and removed after store revision `since`; see [`crate::jobs::Changes`].
@@ -249,87 +387,76 @@ impl Engine {
     }
 
     pub fn has_work(&self) -> bool {
-        self.store.lock().unwrap().jobs.iter().any(|j| matches!(j.state, State::Queued | State::Running))
+        self.store.lock().unwrap().jobs.iter().any(|j| j.kind == Kind::Download && matches!(j.state, State::Queued | State::Running))
     }
 
-    /// pause | resume | cancel | retry | remove | stop (save a live recording)
+    /// How many downloads the platform runs at once. "Do it now" sends one back to waiting only when
+    /// that many are running.
+    pub fn set_slots(&self, n: usize) {
+        self.slots.store(n.max(1), Ordering::Relaxed);
+    }
+
+    /// The step the platform finaliser is at. It only moves forward within an attempt.
+    pub fn stage(&self, id: u64, stage: Stage) {
+        let moved = {
+            let mut st = self.store.lock().unwrap();
+            st.get(id)
+                .filter(|j| matches!(j.state, State::Running | State::Downloaded) && j.stage < Some(stage))
+                .map(|j| j.stage = Some(stage))
+                .is_some()
+        };
+        if moved {
+            self.save();
+        }
+    }
+
+    /// pause | resume | cancel | retry | remove | now | stop (save a live recording). On a playlist
+    /// the action goes to the items it applies to.
     pub fn control(&self, id: u64, action: &str) -> Result<(), String> {
+        let mut st = self.store.lock().unwrap();
+        st.settle();
+        // Read under the store's lock, so no worker can claim the job in between.
         let flag = self.cancels.lock().unwrap().get(&id).cloned();
         let running = flag.is_some();
-        let mut st = self.store.lock().unwrap();
-        let children: Vec<u64> = st.jobs.iter().filter(|j| j.parent == Some(id)).map(|j| j.id).collect();
         let j = st.get(id).ok_or("No such job")?;
-        if action == "stop" {
-            if let Some(flag) = flag.as_ref().filter(|_| j.live && j.state == State::Running && j.bytes > 0) {
-                // Retain Running so the downloader can publish the recording when it returns.
-                flag.store(true, Ordering::Relaxed);
-                return Ok(());
-            }
-            return Err("There is no active live recording to save yet".into());
-        }
         if j.kind == Kind::Playlist {
-            // A playlist entry is a group: act on its items.
-            if action == "remove" {
-                st.jobs.retain(|x| x.id != id);
-            }
             drop(st);
-            for c in children {
-                let _ = self.control(c, action);
-            }
-            self.save();
-            return Ok(());
-        }
-        if action == "now" {
-            if matches!(j.state, State::Done | State::Downloaded) {
-                return Err("This download has already finished".into());
-            }
-            j.priority = true;
-            if matches!(j.state, State::Paused | State::Failed | State::Canceled) {
-                j.state = State::Queued;
-                j.error = None;
-                j.attempts = 0;
-            }
-            j.updated = now();
-            // Hold every other running download except live recordings: they stop now and resume,
-            // from their partial files, once nothing urgent is left.
-            let hold: Vec<u64> = st
-                .jobs
-                .iter()
-                .filter(|x| x.id != id && x.state == State::Running && !x.live && !x.priority)
-                .map(|x| x.id)
-                .collect();
-            drop(st);
-            let cancels = self.cancels.lock().unwrap();
-            for h in hold {
-                if let Some(f) = cancels.get(&h) {
-                    f.store(true, Ordering::Relaxed);
-                }
-            }
-            drop(cancels);
-            self.save();
-            return Ok(());
+            return self.control_playlist(id, action);
         }
         let mut wipe = false;
         match action {
+            "stop" => {
+                if let Some(flag) = flag.as_ref().filter(|_| j.live && j.state == State::Running && j.bytes > 0) {
+                    // Retain Running so the downloader can publish the recording when it returns.
+                    flag.store(true, Ordering::Relaxed);
+                    return Ok(());
+                }
+                return Err("There is no active live recording to save yet".into());
+            }
+            "now" if matches!(j.state, State::Done | State::Downloaded) => return Err("This download has already finished".into()),
+            "now" => {
+                drop(st);
+                self.do_now(&[id]);
+                return Ok(());
+            }
             "pause" if matches!(j.state, State::Queued | State::Running) => j.state = State::Paused,
             "resume" | "retry" if matches!(j.state, State::Paused | State::Failed | State::Canceled) => {
                 j.state = State::Queued;
-                j.error = None;
-                j.attempts = 0;
+                j.clear_error();
             }
             "cancel" if !matches!(j.state, State::Done) => {
                 j.state = State::Canceled;
                 wipe = !running;
             }
-            "remove" if !running => {
+            "remove" => {
                 st.jobs.retain(|x| x.id != id);
-                wipe = true;
+                wipe = !running; // otherwise `run_next` clears its work folder once it has stopped
             }
-            "remove" => return Err("Pause or cancel the download before removing it".into()),
             _ => return Err(format!("Cannot {action} a job that is {:?}", j.state).to_lowercase()),
         }
         drop(st);
-        if let Some(f) = flag && matches!(action, "pause" | "cancel") {
+        self.held.lock().unwrap().remove(&id);
+        if let Some(f) = flag && matches!(action, "pause" | "cancel" | "remove") {
             f.store(true, Ordering::Relaxed);
         }
         if wipe {
@@ -337,6 +464,82 @@ impl Engine {
         }
         self.save();
         Ok(())
+    }
+
+    /// Pause and cancel act on every unfinished item, resume on the paused ones and retry on the failed
+    /// ones. Remove takes the row and all its items away, running ones too. Saved files are never touched.
+    fn control_playlist(&self, id: u64, action: &str) -> Result<(), String> {
+        use State::*;
+        let mut st = self.store.lock().unwrap();
+        let canceled = st.get(id).is_some_and(|j| j.state == Canceled);
+        let mine = |j: &Job| j.parent == Some(id);
+        let applies = |s: State| match action {
+            "pause" => matches!(s, Queued | Running),
+            "resume" => s == Paused || canceled,
+            "retry" => s == Failed || canceled,
+            "cancel" => matches!(s, Queued | Running | Paused | Downloaded),
+            "now" => matches!(s, Queued | Running | Paused),
+            _ => action == "remove",
+        };
+        let items: Vec<u64> = st.jobs.iter().filter(|j| mine(j) && applies(j.state)).map(|j| j.id).collect();
+        if action == "remove" {
+            st.jobs.retain(|j| j.id != id && !mine(j));
+            drop(st);
+            let cancels = self.cancels.lock().unwrap();
+            for c in items {
+                match cancels.get(&c) {
+                    // `run_next` clears its work folder once it has stopped.
+                    Some(f) => f.store(true, Ordering::Relaxed),
+                    None => _ = std::fs::remove_dir_all(self.work_dir(c)),
+                }
+            }
+            drop(cancels);
+            self.save();
+            return Ok(());
+        }
+        drop(st);
+        if items.is_empty() {
+            return Err(format!("Nothing in this playlist to {action}"));
+        }
+        if action == "now" {
+            self.do_now(&items);
+            return Ok(());
+        }
+        for c in items {
+            let _ = self.control(c, action); // an item that finished meanwhile needs nothing
+        }
+        Ok(())
+    }
+
+    /// Put `ids` before every other waiting job. The others keep running; only when every slot is taken
+    /// does the last running one go back to waiting, from where it stopped. Live recordings and other
+    /// "Do it now" jobs are left alone.
+    fn do_now(&self, ids: &[u64]) {
+        let mut st = self.store.lock().unwrap();
+        let mut waits = false;
+        for &id in ids {
+            let Some(j) = st.get(id) else { continue };
+            if matches!(j.state, State::Paused | State::Failed | State::Canceled) {
+                j.state = State::Queued;
+                j.clear_error();
+            }
+            waits |= j.state == State::Queued && !j.priority;
+            j.priority = true;
+            j.updated = now();
+        }
+        let running: Vec<&Job> = st.jobs.iter().filter(|j| j.kind == Kind::Download && j.state == State::Running).collect();
+        let full = running.len() >= self.slots.load(Ordering::Relaxed);
+        let stoppable: Vec<u64> = running.iter().rev().filter(|j| !j.live && !j.priority).map(|j| j.id).collect();
+        drop(st);
+        self.held.lock().unwrap().retain(|id, _| !ids.contains(id));
+        if waits && full {
+            let cancels = self.cancels.lock().unwrap();
+            // Its state stays Running, which `run_next` turns back into Queued.
+            if let Some(f) = stoppable.iter().filter_map(|id| cancels.get(id)).find(|f| !f.load(Ordering::Relaxed)) {
+                f.store(true, Ordering::Relaxed);
+            }
+        }
+        self.save();
     }
 
     /// Stop everything, for a desktop interrupt: live recordings end and keep what they recorded
@@ -358,22 +561,35 @@ impl Engine {
     /// when nothing is queued. Blocking; call from a worker thread. Several threads may call it
     /// at once: each claims a different job.
     pub fn run_next(&self) -> Option<u64> {
-        if self.draining.load(Ordering::Relaxed) {
-            return None;
-        }
-        let (id, url, options) = {
-            let mut st = self.store.lock().unwrap();
-            let i = next_queued(&st.jobs)?;
-            let j = &mut st.jobs[i];
-            j.state = State::Running;
-            j.error = None;
-            j.missing_subtitles.clear();
-            j.updated = now();
-            (j.id, j.url.clone(), j.options.clone())
+        let flag = Arc::new(AtomicBool::new(false));
+        let (id, url, options) = loop {
+            if self.draining.load(Ordering::Relaxed) {
+                return None;
+            }
+            {
+                let mut st = self.store.lock().unwrap();
+                let mut held = self.held.lock().unwrap();
+                held.retain(|_, until| *until > Instant::now());
+                let mut cancels = self.cancels.lock().unwrap();
+                // A job stopped and started again at once waits until its worker has let go of it.
+                match next_queued(&st.jobs, |id| held.contains_key(&id) || cancels.contains_key(&id)) {
+                    Some(i) => {
+                        let j = &mut st.jobs[i];
+                        j.state = State::Running;
+                        j.clear_error();
+                        j.stage = Some(Stage::Details);
+                        j.missing_subtitles.clear();
+                        j.updated = now();
+                        cancels.insert(j.id, flag.clone());
+                        break (j.id, j.url.clone(), j.options.clone());
+                    }
+                    // Nothing waits at all; otherwise a job is only held for a moment.
+                    None => _ = next_queued(&st.jobs, |_| false)?,
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
         };
         self.save();
-        let flag = Arc::new(AtomicBool::new(false));
-        self.cancels.lock().unwrap().insert(id, flag.clone());
         let res = self.process(id, &url, &options, &flag);
         self.cancels.lock().unwrap().remove(&id);
         if let Ok(()) = res {
@@ -395,30 +611,36 @@ impl Engine {
                 }
             }
             Err(error) => {
-                let (e, permanent) = match error {
+                // A refusal gets longer: asking again at once is what got it refused.
+                let (e, wait) = match error {
                     DlError::Failed(e) => {
-                        let permanent = !transient(&e);
-                        (e, permanent)
+                        let wait = transient(&e).then_some(2);
+                        (e, wait)
                     }
-                    DlError::Expired(code) => (format!("HTTP {code}: the stream link expired again"), true),
+                    DlError::Expired(code) => (format!("The site refused the download (HTTP {code})"), Some(REFUSED_WAIT)),
                     DlError::Canceled => unreachable!(),
                 };
-                // Count failures, not starts: a restart after process death must not use up retries.
-                let (retry, attempts) = self
-                    .update(id, |j| {
-                        j.attempts += 1;
-                        let retry = !permanent && j.attempts < MAX_ATTEMPTS;
-                        if j.state == State::Running {
-                            j.state = if retry { State::Queued } else { State::Failed };
-                        }
-                        j.error = Some(e);
-                        (retry, j.attempts)
-                    })
-                    .unwrap_or((false, 0));
-                if retry {
-                    std::thread::sleep(Duration::from_secs(2u64.pow(attempts)));
+                let mut st = self.store.lock().unwrap();
+                if let Some(j) = st.get(id) {
+                    // Count failures, not starts: a restart after process death must not use up retries.
+                    j.attempts += 1;
+                    let round = j.attempts % MAX_ATTEMPTS;
+                    let retry = wait.filter(|_| round > 0);
+                    if j.state == State::Running {
+                        j.state = if retry.is_some() { State::Queued } else { State::Failed };
+                    }
+                    j.fail(e);
+                    j.updated = now();
+                    if let Some(wait) = retry {
+                        self.held.lock().unwrap().insert(id, Instant::now() + Duration::from_secs(wait << (round - 1)));
+                    }
                 }
+                drop(st);
+                self.save();
             }
+        }
+        if self.store.lock().unwrap().get(id).is_none() {
+            let _ = std::fs::remove_dir_all(self.work_dir(id)); // removed while it ran
         }
         Some(id)
     }
@@ -426,6 +648,7 @@ impl Engine {
     /// Run queued jobs on `workers` threads until none is left (playlist items included, as
     /// expanding a playlist queues them). `after(id)` runs on the worker thread after each job.
     pub fn run_all(&self, workers: usize, after: impl Fn(u64) + Sync) {
+        self.set_slots(workers);
         std::thread::scope(|s| {
             for _ in 0..workers.max(1) {
                 // An idle worker waits while others run: a running playlist job may still queue items.
@@ -445,6 +668,7 @@ impl Engine {
             Err(DlError::Expired(_)) if cancel.load(Ordering::Relaxed) => Err(DlError::Canceled),
             Err(DlError::Expired(_)) => {
                 // A fresh client bypasses cached pages and redirects carrying stale URLs.
+                extract::forget_session(url);
                 self.process_with_http(id, url, options, cancel, &Http::new())
             }
             result => result,
@@ -458,13 +682,15 @@ impl Engine {
         }
         let media = match extracted {
             Extracted::Playlist(p) => {
+                if p.entries.is_empty() {
+                    return Err(DlError::Failed(EMPTY.into()));
+                }
                 let folder = sanitize(&p.title);
                 {
                     let mut st = self.store.lock().unwrap();
-                    let (mut parent_folder, urgent) = st
-                        .get(id)
-                        .map(|j| (j.folder.clone(), j.priority))
-                        .unwrap_or_default();
+                    // Paused, cancelled or removed while its page was read: it queues nothing.
+                    let Some(j) = st.get(id).filter(|j| j.state == State::Running) else { return Err(DlError::Canceled) };
+                    let (mut parent_folder, urgent) = (j.folder.clone(), j.priority);
                     // A folder chosen by the rules for this link's mode is chosen again now that it is a playlist.
                     if parent_folder.is_some()
                         && parent_folder == self.route(url, routing_type(options))
@@ -480,15 +706,15 @@ impl Engine {
                         c.index = Some(i as u32 + 1);
                         c.title = e.title.clone();
                         c.site = Some(p.extractor.clone());
+                        c.thumbnail = e.thumbnail.clone();
                         c.folder = Some(parent_folder.clone().map(|f| format!("{f}/{folder}")).unwrap_or_else(|| folder.clone()));
                         c.priority = urgent;
                     }
                     let j = st.get(id).unwrap();
                     j.kind = Kind::Playlist;
-                    j.title = Some(format!("{} ({} items)", p.title, p.entries.len()));
+                    j.title = Some(p.title.clone());
                     j.site = Some(p.extractor.clone());
-                    j.state = State::Done;
-                    j.progress = Some(1.0);
+                    j.thumbnail = p.thumbnail.clone().or_else(|| crate::model::first_thumbnail(&p.entries));
                 }
                 self.save();
                 return Ok(());
@@ -509,11 +735,14 @@ impl Engine {
                 j.title = Some(listed.clone().unwrap_or_else(|| media.title.clone()));
                 j.site = Some(media.extractor.clone());
                 j.live = live;
+                if media.thumbnail.is_some() {
+                    j.thumbnail = media.thumbnail.clone();
+                }
                 let stale = j.formats != ids;
                 j.formats = ids.clone();
                 (j.index, j.folder.clone(), stale, listed)
             })
-            .unwrap();
+            .ok_or(DlError::Canceled)?;
         if stale {
             let _ = std::fs::remove_dir_all(&work);
         }
@@ -532,6 +761,8 @@ impl Engine {
         let mut base = 0u64;
         let mut last = Instant::now();
         let extract_audio = plan.video.is_none() && plan.audio.is_some();
+        let audio_only = extract_audio || plan.single.as_ref().is_some_and(|f| f.has_audio() && !f.has_video());
+        self.stage(id, if audio_only { Stage::Audio } else { Stage::Video });
         // A separate audio stream downloads alongside the video: HTTPS with HTTPS (its bytes count in
         // progress) and DASH with DASH (progress follows the video's segments).
         let dash = crate::model::Protocol::Dash;
@@ -561,6 +792,9 @@ impl Engine {
                 Role::Audio if !extract_audio => "audio",
                 _ => "media",
             };
+            if role == Role::Audio {
+                self.stage(id, Stage::Audio);
+            }
             let dest = work.join(format!("{name}.{}", f.ext));
             let mut progress = |done: u64, t: Option<u64>| {
                 if last.elapsed() < Duration::from_millis(500) {
@@ -644,8 +878,8 @@ impl Engine {
             (None, None) => format!("{} [{}]", media.title, media.id),
         };
         let ext = plan.ext.clone();
-        // shortcut: only the Android finaliser converts (select::choose gates "gif" on media_muxer); desktop keeps the MP4.
-        let convert = (ext == "gif").then(|| ext.clone());
+        // Only X's silent MP4 needs making into a GIF; a file served as a GIF is one already.
+        let convert = plan.single.as_ref().filter(|f| ext == "gif" && f.ext != "gif").map(|_| ext.clone());
         let video = options.mode == Mode::Video && (plan.video.is_some() || plan.single.as_ref().is_some_and(|f| f.has_video()));
         let audio = plan.audio.is_some() || plan.single.as_ref().is_some_and(|f| f.has_audio()) || parts.iter().any(|p| p.role == Role::Audio);
         let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds: media.duration.filter(|&d| d > 0) });
@@ -666,12 +900,23 @@ impl Engine {
     /// Record the result of finalising a job; on success the work folder is removed.
     pub fn finalized(&self, id: u64, results: Vec<String>, error: Option<String>) {
         let ok = error.is_none();
-        self.update(id, |j| {
+        let known = self.update(id, |j| {
             j.results = results;
-            j.state = if ok { State::Done } else { State::Failed };
-            j.error = error;
+            match error {
+                None => {
+                    j.state = State::Done;
+                    j.clear_error();
+                }
+                // Cancelled while it was being saved.
+                Some(_) if j.state == State::Canceled => {}
+                Some(e) => {
+                    j.state = State::Failed;
+                    j.attempts += 1;
+                    j.fail(e);
+                }
+            }
         });
-        if ok {
+        if ok || known.is_none() {
             let _ = std::fs::remove_dir_all(self.work_dir(id));
         }
     }
@@ -683,7 +928,9 @@ impl Engine {
             let j = st.add(Kind::Import, String::new(), Options::default());
             j.title = Some(title.to_string());
             j.state = if error.is_none() { State::Done } else { State::Failed };
-            j.error = error;
+            if let Some(e) = error {
+                j.fail(e);
+            }
             j.results = results;
             j.progress = Some(1.0);
             j.clone()
@@ -695,7 +942,11 @@ impl Engine {
     /// Drop finished, failed and cancelled entries from the history list.
     pub fn clear_finished(&self) {
         let mut st = self.store.lock().unwrap();
-        st.jobs.retain(|j| !matches!(j.state, State::Done | State::Canceled | State::Failed));
+        st.settle();
+        let over = |j: &Job| matches!(j.state, State::Done | State::Canceled | State::Failed);
+        // Items stay for as long as their playlist does: its counts come from them.
+        let kept: std::collections::HashSet<u64> = st.jobs.iter().filter(|j| j.kind == Kind::Playlist && !over(j)).map(|j| j.id).collect();
+        st.jobs.retain(|j| !over(j) || j.parent.is_some_and(|p| kept.contains(&p)));
         drop(st);
         self.save();
     }
@@ -704,6 +955,8 @@ impl Engine {
     pub fn finalize_local(&self, id: u64, out_dir: &Path, ffmpeg: Option<&Path>) -> Result<crate::finalize::LocalResult, String> {
         let job = self.jobs().into_iter().find(|j| j.id == id).ok_or("No such job")?;
         let out = job.output.ok_or("Job has no downloaded output")?;
+        let pair = [Role::Video, Role::Audio].iter().all(|r| out.parts.iter().any(|p| p.role == *r));
+        self.stage(id, if pair { Stage::Joining } else { Stage::Saving });
         let res = crate::finalize::local(&out, out_dir, ffmpeg);
         match &res {
             Ok(r) => self.finalized(id, r.files.clone(), None),
@@ -770,7 +1023,7 @@ mod tests {
             assert!(super::transient(e), "{e}");
         }
         for e in ["This Vocaroo recording was not found or has expired", "This Substack post is for paid subscribers only", "HTTP 404 from api.x",
-                  "HTTP 403 while downloading", "HTTP 410 while downloading", "HTTP 403: the stream link expired again",
+                  "The site refused the download (HTTP 403)",
                   "This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported", "Unsupported link", "ARTE: Cette vidéo n'est plus disponible.", "HTTP 5"] {
             assert!(!super::transient(e), "{e}");
         }
@@ -834,37 +1087,139 @@ mod priority_tests {
         (d, e)
     }
 
+    fn submit(e: &Engine, n: usize) -> Vec<u64> {
+        let text: Vec<String> = (0..n).map(|i| format!("https://example.com/{i}")).collect();
+        e.submit(&text.join(" "), &Options::default()).unwrap().iter().map(|j| j.id).collect()
+    }
+
+    fn state(e: &Engine, id: u64) -> State {
+        e.jobs().into_iter().find(|j| j.id == id).unwrap().state
+    }
+
+    /// Mark `ids` as running, each with the flag its worker would watch.
+    fn start(e: &Engine, ids: &[u64]) -> Vec<Arc<AtomicBool>> {
+        ids.iter()
+            .map(|&id| {
+                let f = Arc::new(AtomicBool::new(false));
+                e.cancels.lock().unwrap().insert(id, f.clone());
+                e.update(id, |j| j.state = State::Running);
+                f
+            })
+            .collect()
+    }
+
+    fn stopped(flags: &[Arc<AtomicBool>]) -> Vec<bool> {
+        flags.iter().map(|f| f.load(Ordering::Relaxed)).collect()
+    }
+
     #[test]
-    fn do_it_now_goes_first_and_holds_the_rest() {
+    fn do_it_now_goes_first_and_the_others_keep_going() {
         let (d, e) = engine();
-        let o = Options::default();
-        let ids: Vec<u64> = e
-            .submit(
-                "https://example.com/a https://example.com/b https://example.com/c",
-                &o,
-            )
-            .unwrap()
-            .iter()
-            .map(|j| j.id)
-            .collect();
-        assert_eq!(next_queued(&e.jobs()).map(|i| e.jobs()[i].id), Some(ids[0]));
+        let ids = submit(&e, 6);
+        let next = || next_queued(&e.jobs(), |_| false).map(|i| e.jobs()[i].id);
+        assert_eq!(next(), Some(ids[0]));
+        e.set_slots(3);
+        let flags = start(&e, &ids[..2]);
+        e.control(ids[4], "now").unwrap();
+        assert_eq!(next(), Some(ids[4]));
+        assert_eq!(stopped(&flags), [false, false], "a slot is free: nothing has to stop");
+        let more = start(&e, &ids[4..5]);
+        assert_eq!(next(), Some(ids[2]), "the rest go on starting");
+        e.control(ids[5], "now").unwrap();
+        assert_eq!((stopped(&flags), stopped(&more)), (vec![false, true], vec![false]), "every slot taken: the last ordinary one steps back");
+        e.control(ids[5], "now").unwrap();
+        assert_eq!(stopped(&flags), [false, true], "asking twice stops no second one");
+        // A live recording cannot be continued later, so it is never the one.
+        e.update(ids[0], |j| j.live = true);
+        e.control(ids[3], "now").unwrap();
+        assert_eq!(stopped(&flags), [false, true]);
+        // A paused job told to go now is queued again; a finished one cannot be.
+        e.control(ids[2], "pause").unwrap();
         e.control(ids[2], "now").unwrap();
-        assert_eq!(next_queued(&e.jobs()).map(|i| e.jobs()[i].id), Some(ids[2]));
-        // While it runs nothing else starts.
-        let mut st = e.store.lock().unwrap();
-        st.get(ids[2]).unwrap().state = State::Running;
-        assert_eq!(next_queued(&st.jobs), None);
-        // Paused by hand, it stops holding the others.
-        st.get(ids[2]).unwrap().state = State::Paused;
-        assert_eq!(next_queued(&st.jobs).map(|i| st.jobs[i].id), Some(ids[0]));
-        st.get(ids[2]).unwrap().state = State::Done;
-        drop(st);
+        assert_eq!(state(&e, ids[2]), State::Queued);
+        e.update(ids[2], |j| j.state = State::Done);
         assert!(e.control(ids[2], "now").is_err());
-        // A paused job told to go now is queued again.
-        e.control(ids[1], "pause").unwrap();
-        e.control(ids[1], "now").unwrap();
-        let j = e.jobs().into_iter().find(|j| j.id == ids[1]).unwrap();
-        assert!(j.priority && j.state == State::Queued);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Job 1 as an expanded playlist with `n` items, as `process_with_http` leaves it.
+    fn playlist(e: &Engine, n: usize) -> (u64, Vec<u64>) {
+        let ids = submit(e, n + 1);
+        e.update(ids[0], |j| j.kind = Kind::Playlist);
+        ids[1..].iter().for_each(|&c| _ = e.update(c, |j| j.parent = Some(ids[0])));
+        (ids[0], ids[1..].to_vec())
+    }
+
+    #[test]
+    fn a_playlist_row_acts_on_its_items() {
+        use State::*;
+        let (d, e) = engine();
+        let (p, c) = playlist(&e, 5);
+        assert_eq!(state(&e, p), Queued);
+        assert!(next_queued(&e.jobs(), |_| false).is_some_and(|i| e.jobs()[i].id == c[0]), "the row itself never runs");
+        e.finalized(c[0], vec!["/x/1.mp4".into()], None);
+        e.finalized(c[1], vec![], Some("HTTP 404".into()));
+        let flags = start(&e, &c[2..3]);
+        e.control(p, "pause").unwrap();
+        assert_eq!(stopped(&flags), [true]);
+        assert_eq!(c.iter().map(|&i| state(&e, i)).collect::<Vec<_>>(), [Done, Failed, Paused, Paused, Paused]);
+        assert_eq!(state(&e, p), Paused);
+        e.cancels.lock().unwrap().clear(); // its worker returned
+        assert!(e.control(p, "pause").is_err());
+        e.control(p, "resume").unwrap();
+        assert_eq!(c.iter().map(|&i| state(&e, i)).collect::<Vec<_>>(), [Done, Failed, Queued, Queued, Queued]);
+        for &i in &c[2..] {
+            e.finalized(i, vec![format!("/x/{i}.mp4")], None);
+        }
+        assert_eq!(state(&e, p), Done);
+        e.control(p, "retry").unwrap();
+        assert_eq!(c.iter().map(|&i| state(&e, i)).collect::<Vec<_>>(), [Done, Queued, Done, Done, Done], "only the failed one");
+        // Items of a playlist in progress stay when the history is cleared.
+        e.clear_finished();
+        assert_eq!(e.jobs().len(), 6);
+        // Remove takes a running item along, and stops it.
+        let flags = start(&e, &c[1..2]);
+        e.control(p, "remove").unwrap();
+        assert!(e.jobs().is_empty() && stopped(&flags) == [true]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn several_links_are_taken_once_and_the_unusable_ones_named() {
+        let (d, e) = engine();
+        let text = "https://youtu.be/jNQXAC9IVRw\nhttps://youtu.be/jNQXAC9IVRw\nhttps://example.com/a ftp://x/y https://x.com/someone";
+        let r = e.stash(text, &Options::default(), None).unwrap();
+        assert_eq!(r.jobs.iter().map(|j| j.url.as_str()).collect::<Vec<_>>(), ["https://youtu.be/jNQXAC9IVRw", "https://example.com/a"]);
+        let skipped = |u: &str| Skipped { url: u.into(), reason: ErrorCode::Unsupported };
+        assert_eq!(r.skipped, [skipped("https://x.com/someone"), skipped("ftp://x/y")]);
+        let l = e.links(&format!("as audio {text}")).unwrap();
+        assert_eq!((l.links.len(), l.links[0].site, l.options.mode), (2, Some("youtube"), Mode::Audio), "what a paste would stash");
+        let r = e.stash("ftp://x/y", &Options::default(), None).unwrap();
+        assert!(r.jobs.is_empty() && r.skipped.len() == 1);
+        assert!(e.stash("no link", &Options::default(), None).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_stage_only_moves_forward_and_ends_with_the_job() {
+        let (d, e) = engine();
+        let id = submit(&e, 1)[0];
+        let stage = || e.jobs()[0].stage;
+        e.stage(id, Stage::Video);
+        assert_eq!(stage(), None, "not running yet");
+        e.update(id, |j| j.state = State::Running);
+        e.stage(id, Stage::Video);
+        e.stage(id, Stage::Details);
+        assert_eq!(stage(), Some(Stage::Video));
+        e.update(id, |j| j.state = State::Downloaded);
+        e.stage(id, Stage::Saving);
+        assert_eq!(stage(), Some(Stage::Saving));
+        e.finalized(id, vec![], Some("cannot write x: No space left on device".into()));
+        let j = e.jobs().remove(0);
+        assert_eq!((j.stage, j.error_code, j.attempts), (None, Some(ErrorCode::DiskFull), 1));
+        e.control(id, "retry").unwrap();
+        let j = e.jobs().remove(0);
+        assert_eq!((j.error, j.error_code, j.attempts), (None, None, 1));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -880,7 +1235,7 @@ mod priority_tests {
             ..Options::default()
         };
         let j = e
-            .submit("https://music.youtube.com/watch?v=abc", &audio)
+            .submit("https://music.youtube.com/watch?v=jNQXAC9IVRw", &audio)
             .unwrap()
             .remove(0);
         assert_eq!(j.folder.as_deref(), Some("YouTube Music"));

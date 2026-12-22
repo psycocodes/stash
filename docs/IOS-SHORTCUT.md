@@ -1,18 +1,16 @@
-# Send links from an iPhone to your computer
+# stash from an iPhone to your computer
 
-Share a link on the iPhone, tap **Save with Download**, and your own computer downloads it with the
-`download` command-line tool. Nothing runs on the phone except a Shortcut that sends the link; the
-media is saved on the computer.
+Share a link on the iPhone, tap **stash**, and your own computer downloads it with the `download`
+command-line tool. The phone only sends the link; the media is saved on the computer.
 
-> **Status.** The server side (`download serve`) is built and tested on Linux in this branch,
-> including a full download through the API. **The Shortcut has not been tested on an iPhone yet.**
-> The steps below follow Apple's current Shortcuts actions and Tailscale's current `serve` command,
-> but the first real run on a phone is still to do (see "Tested so far").
+> **Status.** The server side (`download serve`) is tested on Linux by sending it the same requests
+> the Shortcut sends. **The Shortcut has not been run on an iPhone yet**, so the action names and
+> what iOS shows are from Apple's Shortcuts, not from a test (see "Tested so far").
 
 ## How it works
 
 ```
-iPhone Shortcut ──HTTPS over your tailnet──▶ tailscale serve (on the computer)
+iPhone Shortcut "stash" ──HTTPS over your tailnet──▶ tailscale serve (on the computer)
                                                │ proxies to
                                                ▼
                                      download serve on 127.0.0.1:8765
@@ -44,22 +42,26 @@ On the computer:
 download serve --pair --out ~/Videos/Download
 ```
 
-The first lines on screen:
+In a terminal it shows:
 
 ```
-token 3f9c…(64 hex characters)…a1
-listening http://127.0.0.1:8765
-  shown once: put it in the Shortcut as the header  Authorization: Bearer <token>
-  `download serve --pair` makes a new one and the old one stops working
-  saving to /home/you/Videos/Download · Ctrl-C stops
+  Token, shown once. Paste it in the phone, the browser or the extension:
+
+3f9c…(64 hex characters)…a1
+
+  listening   http://127.0.0.1:8765
+  saving to   ~/Videos/Download
+  Ctrl-C stops it
 ```
 
-Copy the token now. It is shown once: the data folder keeps only its hash, in
-`~/.local/share/download/serve-token` (mode 0600).
+Copy the token now, and get it to the phone (Universal Clipboard, a password manager, or a message
+to yourself that you delete). It is shown once: the data folder keeps only its hash, in
+`~/.local/share/download/serve-token` (mode 0600). When the output is piped, the lines are
+`token <token>` and `listening http://…` instead.
 
 **Rotating the token.** Run `download serve --pair` again. A new token is printed and the old one
 stops working at once. Do this if the Shortcut was shared, or a phone is lost. Then paste the new
-token into the Shortcut (step 4, the Authorization header).
+token into the Shortcut (step 3, the Authorization header).
 
 Later runs need no `--pair`:
 
@@ -109,94 +111,83 @@ curl -s https://your-computer.your-tailnet.ts.net/v1/downloads \
   plain HTTP. Use this only on a network you trust.
 - Public addresses and `0.0.0.0` / `::` are always refused.
 
-## 3. What the phone sends
+## 3. Build the Shortcut on the iPhone
 
-One request per link:
+In the Shortcuts app, tap **+**, rename it **stash**, tap **ⓘ** and turn on **Show in Share Sheet**
+(share sheet types: URLs, Safari web pages, Text; if there is no input: **Get Clipboard**). Then add,
+in this order:
+
+| # | Action | Set it to |
+| --- | --- | --- |
+| 1 | **Text** | *Shortcut Input* |
+| 2 | **Get Contents of URL** | see below |
+| 3 | **Get Dictionary Value** | value for `error` in *Contents of URL* |
+| 4 | **If** | *Dictionary Value* **has any value** |
+| 5 | **Show Notification** (inside the If) | `Not stashed: ` *Dictionary Value* |
+| 6 | **Get Dictionary Value** (inside *Otherwise*) | value for `jobs` in *Contents of URL* |
+| 7 | **Count** (inside *Otherwise*) | *Items* in *Dictionary Value* |
+| 8 | **Show Notification** (inside *Otherwise*) | `Stashed ` *Count* |
+
+For action 2:
+
+- URL: `https://your-computer.your-tailnet.ts.net/v1/downloads`
+- Method: **POST**
+- Headers: `Authorization` with the value `Bearer <token>` (the word Bearer, a space, the token)
+- Request Body: **JSON**, one field: `text` (Text) = *Text*
+
+That is all. Quality and video or audio follow the computer's `download prefs`. To fix them in the
+Shortcut instead, add the fields `mode` (`video` or `audio`) and `max_height` (`1080`, or `best`).
+
+**Test it** from Safari on any video page: share button, **stash**. The first time, iOS asks to
+allow the Shortcut to connect to your computer.
+
+### Why it is built this way
+
+- The whole shared text goes in one request. The computer finds the links in it, takes each once and
+  leaves out the ones it does not support, so the Shortcut needs no loop.
+- Words around the links count as options, as in `download "… as audio 720p"`.
+- Text with no link at all gets the error "No link found in the text", which action 5 shows. `Stashed 0`
+  means there were links, but none that stash supports.
+
+### If something is wrong
+
+| You see | Cause and fix |
+| --- | --- |
+| `Not stashed: missing or wrong token …` | The header must be `Bearer`, a space, the token. After `--pair`, paste the new token |
+| `Not stashed: No link found in the text` | What was shared has no web address |
+| `Stashed 0` | stash does not support the shared link |
+| `Not stashed: not found` | The URL must end in `/v1/downloads` |
+| `Not stashed: the queue is full …` | 200 downloads are already waiting |
+| Shortcuts' own "could not connect" error | The computer is asleep, `download serve` is not running, or Tailscale is off on the phone |
+| `Stashed …`, but no file | The link was taken and then failed. `download history` on the computer says why |
+
+On the computer, the `download serve` terminal shows one line per request and per saved file:
 
 ```
-POST /v1/downloads
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{"url": "https://…", "mode": "video", "max_height": 1080}
+  09:14  phone     stashed 1   youtube.com/watch?v=dQw4w9WgXcQ
+  09:15  phone     refused     wrong token
+  09:21  saved     Never Gonna Give You Up.mp4
 ```
 
-Only `url` is required. Anything left out uses the computer's saved preferences (`download prefs`).
-
-## 4. Build the Shortcut on the iPhone
-
-In the Shortcuts app, tap **+** and build these actions in order. Names are as they appear in the
-Shortcuts action search.
-
-1. Tap the **ⓘ** (Details) and turn on **Show in Share Sheet**. Under share sheet types, keep
-   **URLs**, **Safari web pages** and **Text**. Name the Shortcut **Save with Download**.
-   Set "If there's no input" to **Get Clipboard**, so running it from the Shortcuts app uses a copied link.
-2. **Get URLs from Input** with *Shortcut Input*. This pulls the link out of shared text, such as a
-   post's caption.
-3. **Get Item from List**: *First Item* of *URLs*.
-4. **Get Contents of URL**:
-   - URL: `https://your-computer.your-tailnet.ts.net/v1/downloads`
-   - Method: **POST**
-   - Headers: add `Authorization` with the value `Bearer <token>` (the word Bearer, a space, the token)
-   - Request Body: **JSON**, with fields:
-     - `url` (Text): the *Item from List* variable
-     - `mode` (Text): `video` (or `audio`)
-     - `max_height` (Text or Number): `1080`, optional; `best` or leaving it out also works
-5. **Get Dictionary Value**: get the value for `error` in *Contents of URL*.
-6. **If** *Dictionary Value* **has any value**:
-   - **Show Notification**: `Not saved: ` then *Dictionary Value*
-7. **Otherwise**:
-   - **Get Dictionary Value**: value for `job` in *Contents of URL*
-   - **Get Dictionary Value**: value for `id` in that dictionary
-   - **Show Notification**: `Saving on your computer (#` *Dictionary Value* `)`
-8. **End If**.
-
-Optional: put a **Choose from Menu** with *Video* and *Music* before step 4 and set `mode` to
-`video` or `audio` in each branch, so the share sheet asks each time.
-
-The server answers every request, success or failure, with a small JSON object, so steps 5 to 8
-always have something to read.
-
-### What you see on the phone
-
-- Share a link, tap **Save with Download**: after a second or two a notification says
-  "Saving on your computer (#12)". The download itself happens on the computer; the phone can go back
-  to sleep.
-- If something is wrong you get "Not saved: …" with the reason, for example
-  "missing or wrong token (Authorization: Bearer <token>)" or "only http and https links are accepted".
-- If the computer is asleep or `download serve` is not running, Shortcuts shows its own error that
-  it could not connect.
-
-### What happens on the computer
-
-- The terminal running `download serve` prints one line per request and per finished job:
-  ```
-  100.101.102.103  201  POST /v1/downloads  queued #12 https://…
-  ```
-- The file is saved in the `--out` folder, named after the media title, exactly as
-  `download <link>` would save it. `download history` lists it.
-
-### A second Shortcut for status (optional)
-
-**Get Contents of URL** with GET, the same Authorization header, and the URL
-`https://your-computer.your-tailnet.ts.net/v1/downloads`, then **Show Result**. It lists the 20 newest
-jobs with their state, progress and saved file names (never folder paths).
+For a status Shortcut, **Get Contents of URL** with GET, the same header and URL, then **Show
+Result**: the 20 newest jobs with state, progress and saved file names (never folder paths).
 
 ## API reference
 
 | Request | Reply |
 |---|---|
-| `POST /v1/downloads` with `{"url", "mode", "max_height", "subtitles", "compat", "playlist"}` | `201 {"job": {…}}` |
+| `POST /v1/downloads` with `{"text" or "url", "mode", "max_height", "subtitles", "compat", "playlist", "folder"}` | `201 {"job": {…}, "jobs": [ … ], "skipped": [{"url", "reason"}]}`; `200` with `"job": null` when every link was skipped |
 | `GET /v1/downloads` | `200 {"jobs": [ …newest 20 ]}` |
 | `GET /v1/downloads/<id>` | `200 {"job": {…}}` |
 
-Fields: `url` http(s) only, at most 2048 characters. `mode` `"video"` or `"audio"`.
+Fields: `text` any text with links in it, or `url` one http(s) link of at most 2048 characters; one of
+the two. `folder` a path below the `--out` folder. `mode` `"video"` or `"audio"`.
 `max_height` a number such as `720`, text such as `"720"`/`"720p"`, or `"best"`. `subtitles`,
 `compat`, `playlist` booleans. Unknown fields are refused, so nothing from the network becomes a
 command-line flag or a path.
 
 A job: `id`, `state` (`queued`, `running`, `paused`, `done`, `failed`, `canceled`), `url`, `title`,
-`site`, `progress` (0 to 1), `bytes`, `live`, `error`, `files` (file names only), `options`,
+`site`, `progress` (0 to 1), `bytes`, `live`, `stage`, `error`, `error_code`, `attempts`, `thumbnail`, `files` (file names only), `options`,
 `created`, `updated`, and for playlists `items` `{total, saved, failed}`.
 
 Errors are `{"error": "…"}`:
@@ -209,7 +200,7 @@ Errors are `{"error": "…"}`:
 | 404 | no such job or path |
 | 405 | wrong method |
 | 408 | the request did not arrive within 5 seconds |
-| 411 / 413 / 415 / 431 | no length, body over 4 KiB, not JSON, headers over 8 KiB |
+| 411 / 413 / 415 / 431 | no length, body over 64 KiB, not JSON, headers over 8 KiB |
 | 429 | 200 jobs already waiting or running |
 
 ## Security
@@ -224,7 +215,7 @@ Errors are `{"error": "…"}`:
   computer. Do not share it after adding the token; if you did, run `download serve --pair`.
 - **No browser access.** Requests with `Origin` or `Sec-Fetch-*` headers are refused, so a web page
   open on the phone or computer cannot use the server.
-- **Small, typed input.** One link and typed options per request; sizes and time are capped.
+- **Small, typed input.** Links and typed options only; sizes and time are capped.
   Replies carry file names, never folder paths (error messages from tools such as ffprobe have local
   paths cut down to the file name).
 - **One owner of the data folder.** `download serve` holds the data-folder lock. Another
@@ -233,44 +224,33 @@ Errors are `{"error": "…"}`:
 
 ## Tested so far
 
-Run on Linux in the cloud workspace for this branch (`cargo test -p download-cli`, plus by hand):
+On Linux, against this build (`cargo test -p download-cli`, and `curl` sending what the Shortcut
+sends):
 
-- Pairing prints the token once; the stored file is a 64-character hash with mode 0600.
-- `--pair` again: the old token gets 401 and the new one 200.
-- Wrong or missing token 401, `Origin` header 403, `file://` link 400, unknown field 400,
-  body over 4 KiB 413, slow request 408.
-- A full download through `POST /v1/downloads` from a local test server: job `done`, `files`
-  `["clip.mp4"]`, file on disk in `--out`. A broken file fails with a reason and no local path in the reply.
-- `download pause|resume|cancel` from a second terminal reach the running server.
-- `--listen` refuses `0.0.0.0`, `::` and public addresses, and a LAN address without `--plain-http`.
+- A text with several links, one twice and one unsupported: 201, each taken once and the other in `skipped`.
+- One link as `url`, with and without `mode` and `max_height` (text or number): 201, and a real YouTube video
+  saved in `--out` with its captions.
+- A caption or two links in `url`: 400 "send one link, without spaces". Both `url` and `text`: 400.
+- Empty, `hello`, or a link without `https://`: 400 "not a link". `ftp://`: 400.
+- A page with no media: 201, and the job fails afterwards on the computer.
+- Wrong token, or the header without `Bearer`: 401. A wrong path: 404. A form body: 415.
+- `--pair` again: the old token gets 401. `--listen` refuses `0.0.0.0`, `::`, public addresses, and a
+  LAN address without `--plain-http`.
 
-Not tested yet:
+Not tested:
 
-- **The Shortcut on an iPhone**, including how Shortcuts shows the notification and errors.
-- `tailscale serve` itself (no tailnet in the cloud workspace). The command and its flags are from
-  Tailscale's current documentation.
-- Downloads from real sites through the server (the cloud workspace blocks most outside sites; the
-  same engine handles them as `download <link>` does).
+- **The Shortcut on an iPhone**: the action names, notifications, the connection error, and whether
+  *Shortcut Input* inside **Text** gives the address of a shared Safari page.
+- `tailscale serve` itself. The command and its flags are from Tailscale's documentation.
 
-## Why a Shortcut and not an app, for now
+## No ready-made Shortcut file
 
-| | Shortcut + `download serve` (this) | Android app / desktop app | Native iOS share extension (future) |
-|---|---|---|---|
-| Where the download runs | Your computer | The device itself | The phone, or hand-off to a computer |
-| Needs on the phone | Shortcuts (built in) and Tailscale | — | An App Store or TestFlight app |
-| Setup | Pair once, paste token, build 8 actions | Install | Install |
-| Works when the computer is off | No | Yes | Depends |
-| Limits | The computer must be on and reachable | — | Share extensions are short-lived and memory-limited, so long downloads would need a background transfer session or a server anyway ([Apple forums](https://developer.apple.com/forums/thread/76659)) |
+There is none, and it cannot be made here: iOS imports only signed `.shortcut` files, and signing is
+done by Apple's `shortcuts sign` tool on a Mac. It would also have to contain your computer's address
+and token. Once the Shortcut works on a phone, it can be shared from that phone as an iCloud link,
+with the token removed first.
 
-A native share extension would look nicer in the share sheet and could keep the token in the
-Keychain, but it needs an Apple developer account, signing and review, and for long or many downloads
-it ends up handing work to a host anyway. The Shortcut route gets the same "share, tap, saved" flow
-today with no app to ship.
-
-## An importable Shortcut file
-
-Not included. A `.shortcut` file that iOS will import has to be signed on a Mac
-(`shortcuts sign`), and it would have to carry your computer's address and your token, which should
-not be in this repository. The eight steps above build the same thing in a few minutes. Once it works
-on a phone, the Shortcut can be shared from the phone *without* the token as an iCloud link and the
-token added after import.
+A native share extension would look nicer and keep the token in the Keychain, but needs an Apple
+developer account, signing and review, and share extensions are too short-lived for long downloads
+([Apple forums](https://developer.apple.com/forums/thread/76659)), so it would still hand work to a
+host.

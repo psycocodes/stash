@@ -4,7 +4,7 @@
 //! validated [`Command`]. Words the parser does not understand are ignored; it never invents
 //! options. An LLM front end (v2) must produce the same typed [`Command`].
 
-use crate::links::extract_links;
+use crate::links::{extract_links, without_links};
 use crate::model::{Mode, Options};
 use regex::Regex;
 use serde::Serialize;
@@ -34,11 +34,7 @@ fn height_re() -> &'static Regex {
 pub fn parse(text: &str, base: &Options) -> Result<Command, String> {
     let urls = extract_links(text);
     // Only interpret the words outside links, so a URL path cannot toggle options.
-    let mut words = text.to_string();
-    for u in &urls {
-        words = words.replace(u.trim_start_matches("https://"), " ");
-    }
-    let t = words.to_lowercase();
+    let t = without_links(text).to_lowercase();
     let mut o = base.clone();
     let mut understood = Vec::new();
 
@@ -120,6 +116,8 @@ mod tests {
     fn url_words_do_not_toggle_options() {
         let c = parse("https://example.com/music/video/playlist", &Options::default()).unwrap();
         assert_eq!(c.options, Options::default());
+        let c = parse("https://www.youtube.com/playlist?list=PL1 http://youtube.com/playlist?list=PL1 ftp://x/audio", &Options::default()).unwrap();
+        assert_eq!((c.urls.len(), c.options), (1, Options::default()));
     }
 
     #[test]

@@ -147,7 +147,38 @@ pub struct Folder {
 pub struct Tree {
     pub next_id: u64,
     pub folders: Vec<Folder>,
+    /// What the last [`Tree::remove`] took and the subfolders it moved up, for [`Tree::restore_last`].
+    /// Undo does not outlive the process.
+    #[serde(skip)]
+    removed: (Vec<Folder>, Vec<u64>),
 }
+
+/// One line of the Rules page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RuleRow {
+    /// The folder it belongs to.
+    pub id: u64,
+    /// Its path below the base folder.
+    pub folder: String,
+    pub host: Option<String>,
+    #[serde(rename = "type")]
+    pub media: Option<MediaType>,
+    pub origin: Origin,
+    /// Why this rule never decides anything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<String>,
+}
+
+/// Where a download would go, and which rule says so. All `None` for the base folder.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Place {
+    pub folder: Option<String>,
+    pub id: Option<u64>,
+    pub rule: Option<Rule>,
+}
+
+/// Sorts rules in the order they win.
+type Rank = (std::cmp::Reverse<usize>, u8, std::cmp::Reverse<usize>, u64, u64);
 
 /// A rule's host and type, without its origin.
 type Predicate = (Option<String>, Option<MediaType>);
@@ -400,6 +431,43 @@ impl Tree {
         self.route_host(host.as_deref(), media)
     }
 
+    pub fn place(&self, source_url: &str, media: Option<MediaType>) -> Place {
+        let id = self.route(source_url, media);
+        Place {
+            folder: id.and_then(|i| self.path(i)),
+            id,
+            rule: id.and_then(|i| self.get(i)?.rule.clone()),
+        }
+    }
+
+    /// Every rule, in the order they win.
+    pub fn rules(&self) -> Vec<RuleRow> {
+        let mut rows: Vec<(Rank, RuleRow)> = self
+            .folders
+            .iter()
+            .filter_map(|f| {
+                let r = f.rule.as_ref()?;
+                let never = self.never_wins(f.id, r.host.as_deref(), r.media);
+                let row = RuleRow {
+                    id: f.id,
+                    folder: self.path(f.id)?,
+                    host: r.host.clone(),
+                    media: r.media,
+                    origin: r.origin,
+                    conflict: never.then(|| "Another rule always comes first".into()),
+                };
+                Some((self.rank(f, r), row))
+            })
+            .collect();
+        rows.sort_by_key(|(rank, _)| *rank);
+        rows.into_iter().map(|(_, row)| row).collect()
+    }
+
+    fn rank(&self, f: &Folder, r: &Rule) -> Rank {
+        use std::cmp::Reverse;
+        (Reverse(self.depth(f.id)), r.kind_rank(), Reverse(r.host.as_deref().map(labels).unwrap_or(0)), f.order, f.id)
+    }
+
     pub fn route_host(&self, host: Option<&str>, media: Option<MediaType>) -> Option<u64> {
         self.folders
             .iter()
@@ -409,16 +477,7 @@ impl Tree {
                     .filter(|r| r.matches(host, media))
                     .map(|r| (f, r))
             })
-            .min_by_key(|(f, r)| {
-                let host_labels = r.host.as_deref().map(labels).unwrap_or(0);
-                (
-                    std::cmp::Reverse(self.depth(f.id)),
-                    r.kind_rank(),
-                    std::cmp::Reverse(host_labels),
-                    f.order,
-                    f.id,
-                )
-            })
+            .min_by_key(|(f, r)| self.rank(f, r))
             .map(|(f, _)| f.id)
     }
 
@@ -649,6 +708,7 @@ impl Tree {
         } else {
             self.descendants(id)
         };
+        let mut moved = Vec::new();
         if keep_contents {
             let kids: Vec<(u64, String)> = self
                 .children(Some(id))
@@ -667,6 +727,7 @@ impl Tree {
             }
             for (kid, _) in kids {
                 self.get_mut(kid).unwrap().parent = parent;
+                moved.push(kid);
             }
         }
         let removed: Vec<Folder> = self
@@ -676,7 +737,27 @@ impl Tree {
             .cloned()
             .collect();
         self.folders.retain(|f| !gone.contains(&f.id));
+        self.removed = (removed.clone(), moved);
         Ok(removed)
+    }
+
+    /// Undo the last [`Tree::remove`], once: the folders come back, and the subfolders that moved up go
+    /// back in, unless they were moved again since. On an error the tree may be half changed; drop it.
+    pub fn restore_last(&mut self) -> Result<(), String> {
+        let (back, moved) = std::mem::take(&mut self.removed);
+        let inside = |f: &Folder| back.iter().any(|b| f.parent == Some(b.id));
+        let top = back.iter().find(|f| !inside(f)).ok_or("There is no removed folder to bring back")?.clone();
+        if let Some(p) = top.parent {
+            self.get(p).ok_or("The folder it was in is gone too")?;
+        }
+        for kid in moved {
+            if let Some(k) = self.get_mut(kid).filter(|k| k.parent == top.parent) {
+                k.parent = Some(top.id);
+            }
+        }
+        self.check_name(top.parent, &top.name, None)?;
+        self.restore(back);
+        Ok(())
     }
 
     /// Put back folders returned by [`Tree::remove`]; rules that would now duplicate another are dropped.
@@ -763,6 +844,28 @@ mod tests {
     fn name_of(t: &Tree, id: Option<u64>) -> String {
         id.map(|i| t.get(i).unwrap().name.clone())
             .unwrap_or_else(|| "Root".into())
+    }
+
+    #[test]
+    fn rules_are_listed_in_the_order_they_win() {
+        let mut t = Tree::default();
+        t.create(None, "Videos", &set(None, Some(Video)), None).unwrap();
+        let yt = t.create(None, "YouTube", &set(Some("youtube.com"), None), None).unwrap();
+        t.create(None, "Clips", &set(Some("youtube.com"), Some(Video)), None).unwrap();
+        t.create(Some(yt), "Songs", &set(Some("youtube.com"), Some(Audio)), None).unwrap();
+        t.create(None, "Plain", &RuleChoice::None, None).unwrap();
+        let rows = t.rules();
+        assert_eq!(rows[0].folder, "YouTube/Songs", "the deepest folder first");
+        assert_eq!(rows.len(), 4);
+        // The first row that matches is where the download goes.
+        for (url, media) in [("https://youtu.be/x", Video), ("https://youtu.be/x", Audio), ("https://youtu.be/x", Photo), ("https://vimeo.com/1", Video)] {
+            let host = canonical_host(url);
+            let first = rows.iter().find(|r| Rule { host: r.host.clone(), media: r.media, origin: r.origin }.matches(host.as_deref(), Some(media)));
+            let place = t.place(url, Some(media));
+            assert_eq!(first.map(|r| (Some(r.id), Some(r.folder.clone()))), Some((place.id, place.folder)), "{url} {media:?}");
+        }
+        assert_eq!(t.place("https://vimeo.com/1", Some(Audio)), Place::default());
+        assert_eq!(serde_json::to_value(&rows[0]).unwrap(), serde_json::json!({"id": 4, "folder": "YouTube/Songs", "host": "youtube.com", "type": "audio", "origin": "explicit"}));
     }
 
     #[test]
@@ -1106,10 +1209,17 @@ mod tests {
         let removed = t.remove(b, true).unwrap();
         assert_eq!(removed.len(), 1);
         assert_eq!(t.get(c).unwrap().parent, Some(a));
+        let mut undo = t.clone();
+        undo.restore_last().unwrap();
+        assert_eq!(undo.path(c).as_deref(), Some("Media/Videos/Old"), "what moved up goes back in");
         let removed = t.remove(a, false).unwrap();
         assert_eq!(removed.len(), 2);
         let before = t.folders.len();
+        let mut undo = t.clone();
         t.restore(removed);
+        undo.restore_last().unwrap();
+        assert_eq!(undo.folders, t.folders);
+        assert!(undo.restore_last().is_err(), "only once");
         assert_eq!(t.folders.len(), before + 2);
     }
 

@@ -66,7 +66,7 @@ internal object BridgeJson {
 
     val CONTROL_ACTIONS = setOf("pause", "resume", "retry", "cancel", "remove", "now", "stop")
 
-    /** Engine options from a submit call: `{url, mode?, max_height?, folder?}` over the saved prefs. */
+    /** Engine options from a submit call: `{mode?, max_height?, playlist?}` over `prefs`. */
     fun submitOptions(prefs: JSONObject, req: JSONObject): JSONObject {
         val o = JSONObject(prefs.toString())
         req.optString("mode").takeIf { it == "video" || it == "audio" }?.let { o.put("mode", it) }
@@ -78,15 +78,15 @@ internal object BridgeJson {
                 else -> throw CoreError("max_height must be a positive number")
             }
         }
+        (req.opt("playlist") as? Boolean)?.let { o.put("playlist", it) }
         return o
     }
 
     /**
-     * One engine job (`Core.jobs`/`Core.changes` JSON) in the host shape. `all` holds every job,
-     * for a playlist's item counts; `rel` turns a saved result (a content URI) into its path below the
-     * base folder, or null when it is not inside it.
+     * One engine job (`Core.jobs`/`Core.changes` JSON) in the host shape. `rel` turns a saved result (a
+     * content URI) into its path below the base folder, or null when it is not inside it.
      */
-    fun job(j: JSONObject, all: List<JSONObject>?, rel: (String) -> String?): JSONObject {
+    fun job(j: JSONObject, rel: (String) -> String?): JSONObject {
         val results = j.optJSONArray("results") ?: JSONArray()
         val paths = JSONArray()
         val files = JSONArray()
@@ -97,28 +97,25 @@ internal object BridgeJson {
             files.put((p ?: r).substringAfterLast('/').let(::decodeName))
         }
         val o = JSONObject()
-        for (key in listOf("id", "kind", "state", "url", "title", "site", "progress", "bytes", "error", "options",
-            "parent", "index", "created", "updated", "folder")) {
+        for (key in listOf("id", "kind", "state", "url", "title", "site", "progress", "bytes", "error", "error_code",
+            "stage", "thumbnail", "options", "parent", "index", "created", "updated", "folder")) {
             o.put(key, if (j.has(key)) j.get(key) else JSONObject.NULL)
         }
         if (!j.has("bytes")) o.put("bytes", 0)
+        o.put("attempts", j.optInt("attempts"))
+        o.put("missing_subtitles", j.optJSONArray("missing_subtitles") ?: JSONArray())
         o.put("live", j.optBoolean("live_radio", j.optBoolean("live", false)))
         o.put("priority", j.optBoolean("priority", false))
         o.put("files", files)
         o.put("paths", paths)
-        if (j.optString("kind") == "playlist" && all != null) {
-            val id = j.optLong("id")
-            val items = all.filter { it.has("parent") && !it.isNull("parent") && it.optLong("parent") == id }
-            fun count(state: String) = items.count { it.optString("state") == state }
-            o.put("items", JSONObject().put("total", items.size).put("saved", count("done")).put("failed", count("failed")))
-        }
+        j.optJSONObject("items")?.let { o.put("items", it) }
         return o
     }
 
     /** `Core.changes` → `{rev, full, jobs, removed}` in the host shape. */
-    fun changes(c: JSONObject, all: List<JSONObject>?, rel: (String) -> String?): JSONObject {
+    fun changes(c: JSONObject, rel: (String) -> String?): JSONObject {
         val jobs = JSONArray()
-        c.optJSONArray("jobs")?.let { a -> for (i in 0 until a.length()) jobs.put(job(a.getJSONObject(i), all, rel)) }
+        c.optJSONArray("jobs")?.let { a -> for (i in 0 until a.length()) jobs.put(job(a.getJSONObject(i), rel)) }
         return JSONObject()
             .put("rev", c.optLong("rev"))
             .put("full", c.optBoolean("full"))
