@@ -1,5 +1,5 @@
 // Home: the arrow, its dots and one bar. No name on this page.
-import { $, IC, esc, anim, toast, marble, EASE_IN } from './util.js';
+import { $, IC, esc, anim, toast, marble, site, EASE_IN } from './util.js';
 import { store } from './store.js';
 import { paint, homeDots } from './draw.js';
 import { goLabel, videoInList, shortLink } from './logic.js';
@@ -95,11 +95,11 @@ function preview() {
   const pv = $('.pv', root), l = raw && found?.length ? found : null;
   if (!l) { pv.hidden = true; return }
   pv.hidden = false;
-  if (l.length > 1) { pv.innerHTML = `<b>${l.length} links</b><ul>${l.map(x => `<li><b>${esc(x.site)}</b><span>${esc(shortLink(x.url))}</span></li>`).join('')}</ul>`; return }
-  const { url, site } = l[0];
+  if (l.length > 1) { pv.innerHTML = `<b>${l.length} links</b><ul>${l.map(x => `<li><b>${esc(site(x.url))}</b><span>${esc(shortLink(x.url))}</span></li>`).join('')}</ul>`; return }
+  const { url } = l[0];
   if (info?.url !== url) { info = { url }; choice = 'one'; look(info) }
   const list = videoInList(url), where = info.folder === undefined ? '' : `, goes to ${info.folder ?? ctx.info?.folder ?? 'Downloads/Stash'}`;
-  pv.innerHTML = `<div class="one"><span class="pic" style="background:${marble(url)}"></span><span class="tx"><b>${esc(info.title || shortLink(url))}</b><small>${info.kind === 'playlist' && !list ? 'Playlist, ' : ''}${esc(site)}${esc(where)}</small></span></div>${list ? `<div class="seg2" role="group" aria-label="What to stash"><button type="button" data-v="one" aria-pressed="${choice === 'one'}">Just this video</button><button type="button" data-v="all" aria-pressed="${choice === 'all'}">Whole playlist</button></div>` : ''}`;
+  pv.innerHTML = `<div class="one"><span class="pic" style="background:${marble(url)}"></span><span class="tx"><b>${esc(info.title || shortLink(url))}</b><small>${info.kind === 'playlist' && !list ? 'Playlist, ' : ''}${esc(site(url))}${esc(where)}</small></span></div>${list ? `<div class="seg2" role="group" aria-label="What to stash"><button type="button" data-v="one" aria-pressed="${choice === 'one'}">Just this video</button><button type="button" data-v="all" aria-pressed="${choice === 'all'}">Whole playlist</button></div>` : ''}`;
   if (info.thumbnail) {
     const img = Object.assign(new Image(), { className: 'pic', alt: '', referrerPolicy: 'no-referrer' });
     img.onload = () => pv.querySelector('span.pic')?.replaceWith(img); img.src = info.thumbnail;
