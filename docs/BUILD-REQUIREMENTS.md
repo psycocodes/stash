@@ -91,12 +91,17 @@ unchanged, and [web/app/HOST.md](../web/app/HOST.md) documents them. All new fie
 | `missing_subtitles` | caption languages that could not be saved |
 | `items` | playlist only: `{total, saved, failed}` |
 
+A playlist's `state` follows its items: `running` while any is running, `queued` while the rest wait, `paused` when all that
+are left are paused, and `done` once none is left to run. `done` with `items.failed` above 0 means partly saved. It is
+`failed` only when nothing was saved.
+
 **Host methods** (Android bridge name, then `/v1` route)
 
 | Method | Route | Result |
 | --- | --- | --- |
-| `submit({url \| text, mode?, max_height?, folder?, playlist?})` | `POST /downloads` | `{job, jobs, skipped}`. `text` may hold several links. `job` is the first. `skipped` is `[{url, reason}]` |
+| `submit({url \| text, mode?, max_height?, folder?, playlist?})` | `POST /downloads` | `{job, jobs, skipped}`. `text` may hold several links. `job` is the first. `skipped` is `[{url, reason}]`, with `reason` one of the `error_code` words |
 | `links(text)` | `POST /links` | `{links:[{url, site}], options}`: what a paste would stash. No network |
+| `probe(url)` | `GET /probe?url=` | `{title, site, thumbnail, duration, kind, count}` for the preview, read from the site. `kind` is `video`, `audio`, `photo`, `gif`, `file` or `playlist`, and `count` is a playlist's length. `thumbnail` is something the page can show, as with `thumb` |
 | `route(url, type?)` | `GET /route?url=&type=` | `{folder, id, rule}`, with `folder` null for the base folder |
 | `rules()` | `GET /rules` | `{rules:[{id, folder, host, type, origin, conflict?}]}` in the order they win |
 | `restoreFolder()` | `POST /folders/restore` | tree, with the last removed folder back. An error if there is none |
