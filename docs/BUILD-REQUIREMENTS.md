@@ -1,10 +1,10 @@
 # Build requirements
 
 Written 22 December 2026 from the owner's walk through the Android build and a read of the code. `duet/builds` is now part
-of `main`, so file paths below are on `main`. What is finished is in [Status](#status).
+of `main`, so file paths below are on `main`.
 
 - **Basis:** causes come from reading code and two screen recordings. Items marked *likely* are not proven yet.
-  "Today" describes the code before this work started. [Status](#status) says what has changed since.
+  "Today" describes the code before this work started.
 - **Look and motion** are picked. Values and rules are in [Decided look and motion](#decided-look-and-motion). An item
   marked **[picked]** follows that section. The owner closed the UI and UX round on 22 December 2026, so no look or motion pick is open.
 - **Priority:** P0 blocks a usable build. P1 is needed for the final version. P2 can follow it.
@@ -19,29 +19,6 @@ of `main`, so file paths below are on `main`. What is finished is in [Status](#s
 6. **iOS Shortcut** ([IOS-SHORTCUT.md](IOS-SHORTCUT.md)), through the host
 
 All of them use the one engine in `rust/engine`.
-
-## Status
-
-Update this table in the same commit as the work. "Tested" names what was run, and on what.
-
-| Item | State | Tested |
-| --- | --- | --- |
-| [Shared data contract](#shared-data-contract) | Done in the engine, `/v1`, the Android bridge and the web hosts. The CLI and the web bundle's screens use the new fields | Unit tests; `download serve` on Linux; the bridge called from the page on an Android 15 emulator |
-| N1 GIFs, X5 | Done. X marks its MP4s in a way that hid the video track from Android (repaired since 17 December); desktop and CLI never made the GIF. Without `ffmpeg` they keep the MP4 and say so | Three posts, one with four items, through `serve` and on the emulator; `ffprobe` read every GIF. Not on a real phone; not in the desktop window |
-| N2 playlists | Done in the engine and hosts | YouTube playlist, `watch?v=&list=` and Bandcamp through `serve`; `watch?v=&list=` on the emulator, with pause and resume. Remove and a failed item by engine tests only. Not on a real phone; not in the desktop window |
-| N3 several links | Done in the engine, `/v1`, the bridge and the CLI. The web, Android and desktop input bars are open | Unit tests, `serve`, emulator |
-| E1, E2, E3, E4, E6 | Done in the engine and hosts | Engine tests; E1 stages and E6 also through `serve` or the emulator |
-| Screens (`web/app`): decided look and motion, the page's part of A1 to A14, N2 to N4, E5 | Built. A first pass: the native parts listed in [web/app/HOST.md](../web/app/HOST.md) are open | Headless Chrome at five sizes against `web/dev/fake-host.js`, and the main flows against `download serve`; `node --test` in `web/`. Not on a phone or in an Android WebView, Firefox or Safari; no screen reader; sounds not heard |
-| N8 Browser extension | Built: popup, menus, several links, whole playlist, options. `node web/extension/build.mjs <dir>` makes the packages. Not signed or in a store | Headless Chromium 160 and Firefox 162 against `download serve`; `node --test web/extension`. Not in a normal window, branded Chrome or Firefox 115; no screen reader |
-| N9 Timing | Not started. The Android sheet's "Stop after" row has one choice and does nothing | |
-| R1 | Done in the engine. A save of several rows is one line in the log, so a kill keeps all of it or none; a part number cut short is dropped, not read as another part. Open: a kill between the final rename and the record can leave a second copy of a file | `tests/crash.rs`: 200 kills over five runs on Linux, no accepted link lost or doubled, no damaged file. Not a power cut; not on a phone |
-| R3 | Done in the engine: the download stops as "disk full", the saved bytes stay, and the queue still opens on the full disk | `tests/crash.rs`: a full 70 MB disk during a ranged and an HLS download, then retry. Not on a phone |
-| R5, X1 | Done in the engine. A 403 or 410 on a file, playlist, segment or key reads the page again once, with a fresh connection, and keeps the saved segments | `tests/expired.rs` against a local server. No live YouTube refusal was seen |
-| R6 | Peaks on Linux are under the 40 MiB target. Numbers in [BENCHMARK.md](BENCHMARK.md) | CLI process only, live and local. The Android app was not measured |
-| X2 | Done: several videos in a post or card, long videos, captions, ended broadcasts. Left out: Spaces, a quoted post's videos beside the post's own, and posts that need sign-in | Live: three card posts, captions on two, a 341 s video, an 858 s broadcast. A running broadcast was not tried |
-| X6 | The retry of R5 covers it. The refusal itself could not be reproduced | 28 live downloads of one video on 22 December 2026, no 403. The retry by local test only |
-| Site reports: silent X video, Coub, OK.ru, Tumblr | Silent X videos save. Coub takes Coub's own file with sound. OK.ru uses its embed page when the page lacks the player. Tumblr had no engine fault: the error belonged to a Rutube link in the same queue | Live, each file read by `ffprobe`; engine tests |
-| Everything else | Not started, or not recorded here | |
 
 ## Added by the owner on 22 December 2026
 

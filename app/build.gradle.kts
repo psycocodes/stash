@@ -36,6 +36,7 @@ android {
             jniLibs.directories.add(layout.buildDirectory.dir("rustJniLibs").get().asFile.path)
             // The in-app screens: web/app/ copied in by syncWebUi below, served from assets/ui/.
             assets.directories.add(layout.buildDirectory.dir("generated/webui").get().asFile.path)
+            res.directories.add(layout.buildDirectory.dir("generated/sounds/res").get().asFile.path)
         }
     }
 }
@@ -47,10 +48,21 @@ val syncWebUi = tasks.register<Sync>("syncWebUi") {
     from(webApp) {
         exclude("**/*.md")
         exclude("**/.*")
+        exclude("assets/sounds/**") // the app plays these itself, from res/raw
     }
     into(layout.buildDirectory.dir("generated/webui/ui"))
 }
 tasks.named("preBuild") { dependsOn(syncWebUi) }
+
+// The interface sounds (docs/UX-GUIDE.md 6): one copy in Git, under the web app.
+val syncSounds = tasks.register<Sync>("syncSounds") {
+    from(webApp.dir("assets/sounds")) {
+        include("*.wav")
+        rename { it.replace('-', '_') } // resource names allow no hyphen
+    }
+    into(layout.buildDirectory.dir("generated/sounds/res/raw"))
+}
+tasks.named("preBuild") { dependsOn(syncSounds) }
 
 // Build the shared Rust engine (rust/android) for each ABI with cargo-ndk.
 // Needs rustup targets aarch64-linux-android and x86_64-linux-android plus `cargo install cargo-ndk`.

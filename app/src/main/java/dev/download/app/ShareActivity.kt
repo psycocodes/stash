@@ -116,7 +116,7 @@ class ShareActivity : Activity() {
 
     private lateinit var flow: Flow
     private val ui = Handler(Looper.getMainLooper())
-    private val reduceMotion get() = !ValueAnimator.areAnimatorsEnabled()
+    private val reduceMotion get() = AppSettings.reducedMotion(this)
     private val isLandscape: Boolean
         get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
             resources.configuration.screenWidthDp >= 560
@@ -156,6 +156,9 @@ class ShareActivity : Activity() {
     private var pendingExpandOnLayout: View.OnLayoutChangeListener? = null
     private var pendingExpandPreDraw: ViewTreeObserver.OnPreDrawListener? = null
     private val morphEase = DecelerateInterpolator()
+    private var shownPageHeight = 0f
+    private var pageHeightTarget = 0f
+    private var heightAnimator: ValueAnimator? = null
     private var expandProgress = 0f
     private var dismissOffset = 0f
     private var stripOffset = 0f
@@ -279,10 +282,10 @@ class ShareActivity : Activity() {
         }
         footerRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(if (landscape) 28 else 48)
+            minimumHeight = dp(48)
             setPadding(dp(4), 0, dp(4), 0)
             addView(footer, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(customizeButton, LinearLayout.LayoutParams(-2, dp(if (landscape) 32 else 48)))
+            addView(customizeButton, LinearLayout.LayoutParams(-2, dp(48)))
         }
         actionBar = StashSplitActionBar(
             this,
@@ -305,7 +308,6 @@ class ShareActivity : Activity() {
             val cols = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(222)
                 clipChildren = false
                 clipToPadding = false
                 setPadding(dp(16), 0, dp(16), dp(16))
@@ -316,10 +318,9 @@ class ShareActivity : Activity() {
                 clipChildren = false
                 addView(stripFrame, LinearLayout.LayoutParams(-1, -2))
                 addView(footerRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-                addView(View(context), LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(View(context), LinearLayout.LayoutParams(-1, dp(52)))
+                addView(View(context), LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
             }
-            cols.addView(rightCol, LinearLayout.LayoutParams(dp(252), dp(222)).apply { marginStart = dp(16) })
+            cols.addView(rightCol, LinearLayout.LayoutParams(dp(252), -2).apply { marginStart = dp(16) })
             pane.addView(cols, LinearLayout.LayoutParams(-1, -2))
             actionSlot = FrameLayout(this).apply {
                 minimumHeight = dp(52)
@@ -410,7 +411,7 @@ class ShareActivity : Activity() {
             if (bottom - top != oldBottom - oldTop) updateCardMaxHeight()
             if (left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom) host.invalidate()
         }
-        host.addView(sheetShell, FrameLayout.LayoutParams(-1, if (landscape) dp(262) else -1, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
+        host.addView(sheetShell, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
         root.setOnApplyWindowInsetsListener { _, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -438,7 +439,6 @@ class ShareActivity : Activity() {
             }
             actionSlot.setPadding(dp(12), 0, dp(16), dp(16) + bottom)
             sheet.setPadding(0, 0, 0, bottom)
-            (sheetShell.layoutParams as? FrameLayout.LayoutParams)?.height = dp(262) + bottom
             landscapeT4?.setPadding(0, 0, 0, bottom)
         } else {
             host.setPadding(left, top, right, 0)
@@ -462,13 +462,14 @@ class ShareActivity : Activity() {
 
     private fun updateCardMaxHeight() {
         if (!::host.isInitialized || !::card.isInitialized) return
-        if (isLandscape) {
-            card.maxPictureHeight = (dp(222) - card.nonPictureHeight()).coerceAtLeast(dp(60))
-            return
-        }
         val hostH = if (host.height > 0) host.height else resources.displayMetrics.heightPixels
         val usable = (hostH - host.paddingTop - host.paddingBottom).coerceAtLeast(0)
         if (usable == 0) return
+        if (isLandscape) {
+            val fixed = dp(24) + dp(16) + bottomInset + card.nonPictureHeight()
+            card.maxPictureHeight = (usable - fixed).coerceAtLeast(dp(60))
+            return
+        }
         val stripH = if (stripFrame.visibility == View.VISIBLE) dp(72) else 0
         val footerH = if (footerRow.height > 0) footerRow.height else dp(48)
         val fixed = dp(34) + card.nonPictureHeight() + stripH + footerH + actionSlotHeight()
@@ -969,7 +970,7 @@ class ShareActivity : Activity() {
         stripFrame.visibility = View.GONE
         updateCardMaxHeight()
         actionBar.setState(
-            singleLabel = "Stash",
+            singleLabel = "stash",
             singleSize = null,
             singleEnabled = false,
             singleLive = false,
@@ -1021,7 +1022,7 @@ class ShareActivity : Activity() {
         formatRow.visibility = View.GONE
         stripFrame.visibility = View.GONE
         updateCardMaxHeight()
-        actionBar.setState("Stash", null, false, false, false, "", "", false, animate = false)
+        actionBar.setState("stash", null, false, false, false, "", "", false, animate = false)
         customizeButton.animate().cancel()
         customizeButton.text = "Customize ›"
         customizeButton.visibility = View.GONE
@@ -1460,7 +1461,7 @@ class ShareActivity : Activity() {
         val run = {
             if (!isLandscape) {
                 detail?.let { expanded ->
-                    val targetBottomPad = (sheetShell.height.toFloat() - expandedHeight()).roundToInt().coerceAtLeast(0)
+                    val targetBottomPad = (sheetShell.height.toFloat() - pageHeight()).roundToInt().coerceAtLeast(0)
                     if (expanded.body.paddingBottom != targetBottomPad) {
                         expanded.body.setPadding(0, 0, 0, targetBottomPad)
                     }
@@ -1635,8 +1636,18 @@ class ShareActivity : Activity() {
     private fun expandedHeight(): Float {
         val full = sheetShell.height.toFloat()
         if (full <= 0f) return 0f
-        if (isLandscape) return compactHeight().coerceAtLeast(full)
         val compact = compactHeight().roundToInt()
+        if (isLandscape) {
+            val t4 = landscapeT4 ?: return compact.toFloat()
+            val w = sheetShell.width.takeIf { it > 0 } ?: return full
+            val contentH = t4.contentHeight(w)
+            return computeLandscapeExpandedHeight(
+                sheetMaxHeight = full.roundToInt(),
+                compactHeight = compact,
+                contentHeight = contentH,
+                bottomPadding = t4.paddingBottom,
+            ).toFloat()
+        }
         val fullDetail = detail ?: return full
         val w = sheetShell.width.takeIf { it > 0 } ?: return maxOf(compact, (full * 0.94f).roundToInt()).toFloat()
         val headerH = fullDetail.header.height.takeIf { it > 0 } ?: dp(60)
@@ -1658,10 +1669,7 @@ class ShareActivity : Activity() {
                 )
                 inner.measuredHeight
             } ?: 0
-            Page.CHOOSER -> {
-                val itemCount = snapshot?.items?.size ?: 0
-                if (itemCount > 6) 0 else dp(120 + itemCount * 66) - headerH - bottomH - fullDetail.paddingBottom
-            }
+            Page.CHOOSER -> chooser?.contentHeight(w) ?: 0
             else -> 0
         }
         return computePortraitExpandedHeight(
@@ -1674,9 +1682,40 @@ class ShareActivity : Activity() {
         ).toFloat()
     }
 
+    /** [expandedHeight] as shown: it glides when a page changes or its content arrives. */
+    private fun pageHeight(): Float {
+        if (detail == null && landscapeT4 == null) {
+            heightAnimator?.cancel()
+            pageHeightTarget = 0f
+            return expandedHeight()
+        }
+        // Closing: the sheet falls from the height the last page had.
+        if (flow.page == Page.SHEET && pageHeightTarget != 0f) return shownPageHeight
+        val target = expandedHeight()
+        if (target == pageHeightTarget) return shownPageHeight
+        val from = if (pageHeightTarget == 0f) target else shownPageHeight
+        pageHeightTarget = target
+        heightAnimator?.cancel()
+        if (reduceMotion || expandProgress < 1f || from == target) {
+            shownPageHeight = target
+        } else {
+            shownPageHeight = from
+            heightAnimator = ValueAnimator.ofFloat(from, target).apply {
+                duration = 300
+                interpolator = stashEase
+                addUpdateListener {
+                    shownPageHeight = it.animatedValue as Float
+                    applyVisualState(syncAlpha = false)
+                }
+                start()
+            }
+        }
+        return shownPageHeight
+    }
+
     private fun visibleSheetHeight(): Float {
         val compact = compactHeight()
-        val expanded = expandedHeight()
+        val expanded = pageHeight()
         val frac = if (morphActive && dragMode == DragMode.IDLE) {
             ((expandProgress - 0.14f) / 0.68f).coerceIn(0f, 1f)
         } else {
@@ -1718,7 +1757,7 @@ class ShareActivity : Activity() {
         val endContainerRect = rectInShell(endContainer) ?: return false
         val endThumbRect = rectInShell(endThumb) ?: return false
         if (!isLandscape) {
-            val topAtRest = (sheetShell.height.toFloat() - expandedHeight()).coerceAtLeast(0f)
+            val topAtRest = (sheetShell.height.toFloat() - pageHeight()).coerceAtLeast(0f)
             val rise = detail?.header?.translationY ?: 0f
             val curTop = detail?.translationY ?: 0f
             val dy = topAtRest - curTop - rise
@@ -1802,7 +1841,7 @@ class ShareActivity : Activity() {
             }
             expanded.translationY = top
             expanded.bottomBar.translationY = -top
-            val targetBottomPad = (sheetShell.height.toFloat() - expandedHeight()).roundToInt().coerceAtLeast(0)
+            val targetBottomPad = (sheetShell.height.toFloat() - pageHeight()).roundToInt().coerceAtLeast(0)
             if (expanded.body.paddingBottom != targetBottomPad) {
                 expanded.body.setPadding(0, 0, 0, targetBottomPad)
             }
@@ -1825,6 +1864,12 @@ class ShareActivity : Activity() {
                     t4.errorStatus.alpha = 1f
                 }
                 t4.previewChip.alpha = 1f
+            }
+            t4.translationY = top
+            t4.bottomRow.translationY = -top
+            val targetBottomPad = (sheetShell.height.toFloat() - pageHeight()).roundToInt().coerceAtLeast(0)
+            if (t4.contentArea.paddingBottom != targetBottomPad) {
+                t4.contentArea.setPadding(0, 0, 0, targetBottomPad)
             }
         }
     }
@@ -1940,7 +1985,7 @@ class ShareActivity : Activity() {
         render()
         val action = if (channelBlocked) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
         val settings = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        if (channelBlocked) settings.putExtra(Settings.EXTRA_CHANNEL_ID, StashNotifications.ALERT_CHANNEL)
+        if (channelBlocked) settings.putExtra(Settings.EXTRA_CHANNEL_ID, StashNotifications.FINISHED_CHANNEL)
         startActivity(settings)
     }
 
@@ -1948,7 +1993,7 @@ class ShareActivity : Activity() {
         if (request == Action.NOTIFY) {
             StashNotifications.ensureChannels(this)
             val notifications = getSystemService(NotificationManager::class.java)
-            val blocked = notifications.getNotificationChannel(StashNotifications.ALERT_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+            val blocked = notifications.getNotificationChannel(StashNotifications.FINISHED_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
             if (!notifications.areNotificationsEnabled() || blocked) {
                 openNotificationSettings(channelBlocked = notifications.areNotificationsEnabled() && blocked)
                 return
@@ -1977,6 +2022,7 @@ class ShareActivity : Activity() {
                                 state.deferred = true
                                 state.update?.invoke()
                             } else {
+                                Feedback.stashed()
                                 val hold = if (reduceMotion) 0L else (450L - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
                                 mainHandler.postDelayed({
                                     state.busy = false
@@ -2007,6 +2053,7 @@ class ShareActivity : Activity() {
             mainHandler.post {
                 result.fold(
                     onSuccess = { receipt ->
+                        Feedback.stashed()
                         val addedText = if (data.kind == ShareKind.LIVE) "Recording" else "Added"
                         val hold = if (reduceMotion) 0L else (450L - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
                         mainHandler.postDelayed({
@@ -2076,7 +2123,7 @@ class ShareActivity : Activity() {
         val importFailed = attachments && receipt.failed > 0
         if (importFailed) {
             closeDetail(animate = false)
-            actionBar.setState("Stash", null, false, false, false, "", "", false, animate = false)
+            actionBar.setState("stash", null, false, false, false, "", "", false, animate = false)
         } else {
             actionBar.setAdded(addedLabel)
         }
@@ -2709,5 +2756,19 @@ internal fun computePortraitExpandedHeight(
     val maxPortraitH = maxOf(compactHeight, (sheetMaxHeight * maxRatio).roundToInt())
     if (contentHeight <= 0) return maxPortraitH
     val needed = headerHeight + contentHeight + bottomBarHeight + bottomPadding
-    return needed.coerceIn(compactHeight, maxPortraitH)
+    return needed.coerceAtMost(maxPortraitH)
+}
+
+internal fun computeLandscapeExpandedHeight(
+    sheetMaxHeight: Int,
+    compactHeight: Int,
+    contentHeight: Int,
+    bottomPadding: Int,
+    maxRatio: Float = 0.94f,
+): Int {
+    if (sheetMaxHeight <= 0) return 0
+    val maxLandscapeH = maxOf(compactHeight, (sheetMaxHeight * maxRatio).roundToInt())
+    if (contentHeight <= 0) return maxLandscapeH
+    val needed = contentHeight + bottomPadding
+    return needed.coerceAtMost(maxLandscapeH)
 }

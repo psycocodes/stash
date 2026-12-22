@@ -253,3 +253,12 @@ fn a_resumed_download_keeps_its_folder() {
         assert_eq!((count(to) - before, count(&elsewhere)), (1, 0), "{}", text(&o.stdout));
     }
 }
+
+#[test]
+fn an_unknown_option_is_refused_before_anything_is_queued() {
+    let d = scratch("unknown");
+    let o = Command::new(BIN).args(["-o", "x", "http://127.0.0.1:9/a.bin", "--data"]).arg(&d.0).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("unknown option -o"));
+    assert!(!d.0.join("jobs.log").exists() && !d.0.join("jobs.json").exists());
+}

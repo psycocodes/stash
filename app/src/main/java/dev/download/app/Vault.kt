@@ -27,6 +27,23 @@ object Vault {
         return BridgeJson.vault(rel, entries, folders, Core::safeName)
     }
 
+    /** Files seen by the last listings, so a grid of pictures does not walk the folder once per file. */
+    private val seen = object : LinkedHashMap<String, Pair<Uri, String>>(256, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Uri, String>>?) = size > 2000
+    }
+
+    private fun seenKey(tree: Uri?, dir: String, name: String) = "$tree\n" + if (dir.isEmpty()) name else "$dir/$name"
+
+    private fun remember(key: String, uri: Uri, size: Long, modified: Long) {
+        synchronized(seen) { seen[key] = uri to "$size $modified" }
+    }
+
+    /** A listed file's URI and a stamp that changes with its content, or null when it was not listed. */
+    fun listed(ctx: Context, rel: String): Pair<Uri, String>? {
+        val key = seenKey(Store.folder(ctx), rel.substringBeforeLast('/', ""), rel.substringAfterLast('/'))
+        return synchronized(seen) { seen[key] }
+    }
+
     /** The content URI of a file at `rel` below the base folder, or null when there is none. */
     fun uri(ctx: Context, rel: String): Uri? {
         val tree = Store.folder(ctx)
@@ -95,7 +112,10 @@ object Vault {
                     .filter { !it.name.startsWith(".") }
                 BridgeJson.RawEntry(d.name, true, inside.filter { it.mime != Document.MIME_TYPE_DIR }.sumOf { it.size },
                     d.modified, inside.size)
-            } else BridgeJson.RawEntry(d.name, false, d.size, d.modified)
+            } else {
+                remember(seenKey(tree, rel, d.name), DocumentsContract.buildDocumentUriUsingTree(tree, d.id), d.size, d.modified)
+                BridgeJson.RawEntry(d.name, false, d.size, d.modified)
+            }
         }
     }
 
@@ -107,22 +127,25 @@ object Vault {
 
     /** Files the app saved below Downloads/Stash, as MediaStore lists them (folders are implied by paths). */
     private fun mediaEntries(ctx: Context, rel: String): List<BridgeJson.RawEntry> {
-        data class Row(val dir: String, val name: String, val size: Long, val modified: Long)
+        data class Row(val dir: String, val name: String, val size: Long, val modified: Long, val id: Long)
         val rows = mutableListOf<Row>()
         ctx.contentResolver.query(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Downloads.RELATIVE_PATH, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.SIZE,
-                MediaStore.Downloads.DATE_MODIFIED),
+                MediaStore.Downloads.DATE_MODIFIED, MediaStore.Downloads._ID),
             "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.IS_PENDING} = 0",
             arrayOf("$DEFAULT_RELATIVE%"), null,
         )?.use { c ->
             while (c.moveToNext()) rows += Row(
                 c.getString(0).orEmpty().removePrefix(DEFAULT_RELATIVE).trim('/'), c.getString(1).orEmpty(),
-                if (c.isNull(2)) 0 else c.getLong(2), if (c.isNull(3)) 0 else c.getLong(3),
+                if (c.isNull(2)) 0 else c.getLong(2), if (c.isNull(3)) 0 else c.getLong(3), c.getLong(4),
             )
         }
         val out = mutableListOf<BridgeJson.RawEntry>()
-        rows.filter { it.dir.equals(rel, ignoreCase = true) }.forEach { out += BridgeJson.RawEntry(it.name, false, it.size, it.modified) }
+        rows.filter { it.dir.equals(rel, ignoreCase = true) }.forEach {
+            remember(seenKey(null, rel, it.name), ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, it.id), it.size, it.modified)
+            out += BridgeJson.RawEntry(it.name, false, it.size, it.modified)
+        }
         val prefix = if (rel.isEmpty()) "" else "$rel/"
         rows.filter { it.dir.startsWith(prefix, ignoreCase = true) && it.dir.length > prefix.length }
             .groupBy { it.dir.substring(prefix.length).substringBefore('/') }

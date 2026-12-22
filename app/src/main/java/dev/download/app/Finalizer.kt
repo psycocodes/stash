@@ -8,6 +8,8 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,21 +27,80 @@ object Finalizer {
     @Synchronized
     fun runAll(ctx: Context) {
         val jobs = Core.ok(Core.ready()).getJSONArray("jobs")
+        var asked = jobs.length() > 0 && askedForFolder()
         for (i in 0 until jobs.length()) {
             val job = jobs.getJSONObject(i)
             val id = job.getLong("id")
+            val recorded = Store.shareOutputForJob(ctx, job)
+            // The person was asked for the lost folder once: the rest wait, downloaded, until one is chosen.
+            if (asked && (recorded == null || recorded.tree != null) && folderGone(ctx, recorded?.tree ?: Store.folder(ctx))) continue
+            var destination: ShareOutput? = null
             val result = try {
                 // Without a chosen folder, files go to the default base folder, Downloads/Stash.
-                val destination = Store.shareOutputForJob(ctx, job) ?: Store.shareOutput(ctx)
-                JSONObject().put("files", JSONArray(finalize(ctx, id, job.getJSONObject("output"), destination)))
+                val to = recorded ?: Store.shareOutput(ctx)
+                destination = to
+                discardPublished(ctx, id) // left by a run that was killed while saving
+                JSONObject().put("files", JSONArray(finalize(ctx, id, job.getJSONObject("output"), to)))
             } catch (e: Exception) {
                 Log.w("Finalizer", "job $id failed", e)
-                JSONObject().put("error", e.message ?: e.javaClass.simpleName)
+                // The next try saves everything again, so nothing half saved stays, and no space is held for it.
+                discardPublished(ctx, id)
+                discardScratch(job.getJSONObject("output"))
+                val gone = folderGone(ctx, destination?.tree)
+                asked = asked || gone
+                JSONObject().put("error", finalizeError(e, gone, ctx.filesDir.usableSpace))
             }
             Core.ok(Core.finalized(id, result.toString()))
-            if (result.has("files")) Store.forgetShareOutput(ctx, id)
+            if (result.has("files")) {
+                Store.forgetShareOutput(ctx, id)
+                Store.takePublished(ctx, id)
+            }
         }
     }
+
+    /** The files that could not be saved because the folder was lost. */
+    internal fun folderLost(jobs: List<JSONObject>): List<Long> = jobs
+        .filter { it.optString("state") == "failed" && it.optString("error_code") == "folder_lost" && it.optString("kind") != "playlist" }
+        .map { it.getLong("id") }
+
+    private fun askedForFolder() = folderLost(Core.ok(Core.jobs()).getJSONArray("jobs").objects()).isNotEmpty()
+
+    /** The Queue waits: the chosen folder cannot be opened and the person has been asked for one. */
+    fun waitingForFolder(ctx: Context): Boolean = folderGone(ctx, Store.folder(ctx)) && askedForFolder()
+
+    private fun discardPublished(ctx: Context, id: Long) {
+        for (uri in Store.takePublished(ctx, id)) runCatching {
+            if (DocumentsContract.isDocumentUri(ctx, uri)) DocumentsContract.deleteDocument(ctx.contentResolver, uri)
+            else ctx.contentResolver.delete(uri, null, null)
+        }
+    }
+
+    /** What finalize made from the downloaded parts. The parts stay, to resume from. */
+    private fun discardScratch(out: JSONObject) {
+        val dir = out.optJSONArray("parts")?.optJSONObject(0)?.str("path")?.let { File(it).parentFile } ?: return
+        dir.listFiles()?.filter { it.name.substringBefore('.') in SCRATCH || it.name.startsWith("cover-") }?.forEach { it.delete() }
+    }
+
+    private val SCRATCH = setOf("merged", "extracted", "remux", "converted", "part")
+
+    /** The chosen folder can no longer be opened: the grant is gone, or the folder is. */
+    internal fun folderGone(ctx: Context, tree: Uri?): Boolean {
+        if (tree == null) return Store.needsShareFolder(ctx)
+        return !Store.hasWriteGrant(ctx, tree) || runCatching {
+            ctx.contentResolver.query(Saf.root(tree), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } != true
+        }.getOrDefault(true)
+    }
+
+    /** The text the engine reads the job's `error_code` from (rust/engine/src/errors.rs). */
+    internal fun finalizeError(e: Throwable, folderGone: Boolean, freeBytes: Long): String {
+        if (folderGone) return "Choose your output folder again and retry"
+        val message = e.message ?: e.javaClass.simpleName
+        return if (diskFull(e, freeBytes)) "Not enough free storage: $message" else message
+    }
+
+    /** MediaMuxer says nothing of the disk when it fills it, so a nearly full one counts too. */
+    private fun diskFull(e: Throwable, freeBytes: Long) = freeBytes < 16L shl 20 || generateSequence(e) { it.cause }
+        .any { c -> c.message.orEmpty().let { "ENOSPC" in it || "No space left" in it } }
 
     private class Part(val role: String, val file: File, val ext: String, val lang: String?, val starts: Double?)
 
@@ -95,6 +156,7 @@ object Finalizer {
             stem = destination.stem(defaultStem, ext)
             Core.ok(Core.stage(id, "saving"))
             fun write(source: File) = source.inputStream().use { destination.write(ctx, folder, stem, ext, Saf.mimeFor(ext), it) }
+                .also { Store.recordPublished(ctx, id, it) }
             val cover = destination.coverUrl
             if (cover == null || ext == "gif") {
                 results += write(file)
@@ -140,13 +202,24 @@ object Finalizer {
         } else if (media != null && out.str("convert") == "gif") {
             // No MediaExtractor check here: it misses the video track in X's iso5 MP4s; decoding below fails if there are no frames.
             val gif = File(media.file.parentFile, "converted.gif")
-            try {
+            val failure = try {
                 toGif(media.file, gif)
+                null
             } catch (e: Exception) {
-                gif.delete()
-                throw CoreError("Could not make the GIF on this device (${e.message ?: e.javaClass.simpleName})")
+                e
+            } catch (e: OutOfMemoryError) {
+                e
             }
-            publish(gif, "gif")
+            if (failure == null) {
+                publish(gif, "gif")
+            } else {
+                gif.delete()
+                // A full disk is for the person to fix; a video this phone cannot turn into a GIF is kept as it is.
+                if (diskFull(failure, ctx.filesDir.usableSpace)) throw failure
+                Log.w("Finalizer", "job $id: no GIF, keeping the MP4", failure)
+                publish(media.file, media.ext)
+                Store.recordKeptMp4(ctx, id)
+            }
         } else if (media != null) {
             var file = media.file
             var ext = media.ext
@@ -183,7 +256,7 @@ object Finalizer {
             }
             results += file.inputStream().use {
                 destination.write(ctx, folder, "$stem.${s.lang ?: "und"}", s.ext, Saf.mimeFor(s.ext), it)
-            }
+            }.also { Store.recordPublished(ctx, id, it) }
         }
         if (results.isEmpty()) throw CoreError("Nothing was downloaded")
         return results.map { it.toString() }

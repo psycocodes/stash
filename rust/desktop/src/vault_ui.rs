@@ -1,57 +1,100 @@
-//! Vault (artifact `vault` "final" and DESIGN.md "Vault (final)"): the real folders and files in
-//! the base folder, with each folder's rule and colour from the engine (`vault.json`). Folders are
-//! the classic shape: a Poster gradient sleeve (six palettes, grain, a slow flow that only moves and
-//! scales the colour blobs) behind a solid dark front with the Album label and the rules pill. Files
-//! are Line cards at folder size in their type colour. Hold a folder (480 ms) or right-click it for
-//! its menu: Add or Edit rule, Rename, Colour. The + makes a new folder. Wide windows show the
-//! folder list beside the grid.
+//! Vault, as the desktop mock-up draws it: the real folders and files in the base folder, with each
+//! folder's rule and colour from the engine (`vault.json`). Folders are the classic shape: a gradient
+//! sleeve with grain behind a solid dark front. Files are Line cards at folder size in their type
+//! colour, over their picture when they have one. Right-click opens a menu. From 980 wide the Vault
+//! sits on the left and the open folder on the right. Menus, dialogs and search are in
+//! `vault_sheets`; the Rules page is in `rules_ui`.
 
-use crate::field::{Field, Key};
+use crate::queue_ui::RAIL;
 use crate::theme::*;
-use crate::ui::{StashApp, icon, round, sec_label, short};
-use download_engine::rules::{Inferred, MediaType, Origin, Rule, RuleChoice, Tree, infer};
+use crate::ui::{StashApp, icon, picture, round, short};
+use download_engine::rules::{MediaType, Rule, Tree};
 use download_engine::vault::{FileEntry, FolderEntry, Listing};
 use gpui::{
-    Bounds, ClickEvent, Context, ContentMask, Div, FontWeight, KeyDownEvent, MouseButton, MouseDownEvent, ObjectFit, PathBuilder, Pixels, Point,
-    Stateful, Task, Window, canvas, div, fill, img, point, prelude::*, px, size,
+    Bounds, ClickEvent, ContentMask, Context, Div, FontWeight, Image, MouseButton, MouseDownEvent, ObjectFit, PathBuilder, Pixels, Stateful,
+    Window, canvas, div, fill, img, linear_color_stop, linear_gradient, point, prelude::*, px, size,
 };
-use std::time::{Duration, Instant};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
 
-/// The Poster gradient set: six palettes `c0..c4` (vault artifact `PAL`).
-pub const POSTER: [[u32; 5]; 6] = [
-    [0x5aa0e0, 0xeaf4ff, 0xb9a8ff, 0x2d6fd6, 0x9fd8ff],
-    [0x10304a, 0xd8b86a, 0xff5ab4, 0x0a1a2a, 0x3a8a7a],
-    [0xff5a1e, 0xffb02e, 0xff3a8c, 0x5a1a8a, 0xff8a3e],
-    [0xf0b030, 0xb8f06a, 0xff5a2e, 0x7fe0c0, 0xffd84a],
-    [0x5a5aff, 0xe8d8ff, 0xff7ae0, 0x2a2ab0, 0xa8c8ff],
-    [0xc03a2a, 0xffb08a, 0xff5ab4, 0x1a1410, 0xff3a2e],
+/// The four colour sets a folder can wear, five colours each (the mock-up's `GS`).
+pub const SETS: [[[u32; 5]; 6]; 4] = [
+    // Poster
+    [
+        [0x5aa0e0, 0xeaf4ff, 0xb9a8ff, 0x2d6fd6, 0x9fd8ff],
+        [0x10304a, 0xd8b86a, 0xff5ab4, 0x0a1a2a, 0x3a8a7a],
+        [0xff5a1e, 0xffb02e, 0xff3a8c, 0x5a1a8a, 0xff8a3e],
+        [0xf0b030, 0xb8f06a, 0xff5a2e, 0x7fe0c0, 0xffd84a],
+        [0x5a5aff, 0xe8d8ff, 0xff7ae0, 0x2a2ab0, 0xa8c8ff],
+        [0xc03a2a, 0xffb08a, 0xff5ab4, 0x1a1410, 0xff3a2e],
+    ],
+    // Mist
+    [
+        [0x8fa3b8, 0xdfe7ee, 0xc9c2dc, 0x7d93a8, 0xb8cdd8],
+        [0xa89a8c, 0xece2d6, 0xd8b8b0, 0x8f8274, 0xc8c0a8],
+        [0x9aa89a, 0xe2ebdf, 0xbcd0c4, 0x7f907f, 0xd4dcc0],
+        [0xa598b0, 0xebe4f0, 0xc8b4c8, 0x8a7d98, 0xb8c0d8],
+        [0xb0a090, 0xf0e6da, 0xd4c0a0, 0x948472, 0xc8b8b8],
+        [0x8aa0a8, 0xdde8ea, 0xb0c4c8, 0x728890, 0xc4ccd8],
+    ],
+    // Muted
+    [
+        [0x3e5468, 0x9fb4c6, 0x8e86ad, 0x2c3e52, 0x7a9cb0],
+        [0x2c3a44, 0xa8987a, 0xa07890, 0x1e2a32, 0x5a7a72],
+        [0x6a4a3e, 0xb89a72, 0xa87080, 0x3e2e38, 0x9a7a64],
+        [0x5a5a3e, 0x9aa884, 0xa8806a, 0x6a8a80, 0xb0a070],
+        [0x4a4a6a, 0xa8a0c0, 0xa08aa8, 0x34345a, 0x8a98b0],
+        [0x5a3a38, 0xb09080, 0xa07888, 0x2a2220, 0x8a5a50],
+    ],
+    // Deep
+    [
+        [0x14202e, 0x3a5a7a, 0x3e3a62, 0x0c141e, 0x2a4a5a],
+        [0x1a1e1a, 0x4a5a3e, 0x5a3a4a, 0x101210, 0x2e4a42],
+        [0x22161a, 0x6a4a32, 0x5a2e44, 0x140c10, 0x4a3a2a],
+        [0x141a22, 0x2e4a5a, 0x4a3a5a, 0x0a0e14, 0x3a5a52],
+        [0x1c1628, 0x4a3e6a, 0x5a3a5a, 0x100c18, 0x36486a],
+        [0x1e1414, 0x5a3a2e, 0x5a2e3a, 0x120c0c, 0x4a2e2a],
+    ],
 ];
-/// Where each colour blob sits in the blurred layer at rest (`--x1..--y4`) and its size.
+/// The names the sets are saved under, `poster-3` and so on.
+pub const SET_NAMES: [&str; 4] = ["poster", "mist", "muted", "deep"];
+/// The "Tinted" row of the colour picker.
+pub const TINTS: [u32; 6] = [0xff5a4e, 0x7fa8ff, 0xff7ad9, 0x5fd39a, 0xffc466, 0xb08cff];
+/// The sort menu: its label, and the word in "Sorted by …".
+pub const SORTS: [(&str, &str); 5] = [("Newest", "newest"), ("Oldest", "oldest"), ("Name A–Z", "name"), ("Largest", "largest"), ("Type", "type")];
+const ROOT_CHIPS: [&str; 5] = ["All", "Video", "Audio", "GIF", "Playlists"];
+const FOLDER_CHIPS: [&str; 4] = ["All", "Folders", "Video", "Audio"];
+
+/// Where each colour blob sits in the blurred layer (`--x1..--y4`) and its size.
 const BLOBS: [(f32, f32, f32, f32); 4] = [(0.28, 0.30, 0.45, 0.55), (0.74, 0.26, 0.50, 0.60), (0.70, 0.78, 0.55, 0.65), (0.22, 0.78, 0.45, 0.55)];
 /// Front starts at 28 % of the height; corners 30 at 155 px (front radius 18).
 const FRONT_TOP: f32 = 0.28;
 const CORNER: f32 = 30.;
 const GAP: f32 = 23.;
-const SIDE: f32 = 27.;
-/// From this window width the Vault shows its folder list beside the grid.
-pub const WIDE: f32 = 980.;
-const TREE_W: f32 = 232.;
-const HOLD: Duration = Duration::from_millis(480);
+pub const SIDE: f32 = 27.;
+pub const TOP: f32 = 22.;
+/// From this window width the open folder sits beside the Vault, which is then this wide.
+pub const SPLIT: f32 = 980.;
+pub const LIST_W: f32 = 420.;
 
 /// A file type: its line icon and colour (DESIGN.md type colours).
 pub fn type_of(ext: &str) -> (&'static str, u32) {
-    match MediaType::of_extension(ext) {
-        Some(MediaType::Video) => ("t-video", TYPE_VIDEO),
-        Some(MediaType::Audio) => ("t-audio", TYPE_AUDIO),
-        Some(MediaType::Photo) => ("t-photo", TYPE_PHOTO),
-        Some(MediaType::Gif) => ("t-gif", TYPE_GIF),
-        Some(MediaType::Playlist) => ("t-playlist", TYPE_PLAYLIST),
-        Some(MediaType::Captions) => ("t-captions", TYPE_CAPTIONS),
-        None => ("t-file", T2),
+    MediaType::of_extension(ext).map_or(("t-file", T2), media_look)
+}
+
+pub fn media_look(m: MediaType) -> (&'static str, u32) {
+    match m {
+        MediaType::Video => ("t-video", TYPE_VIDEO),
+        MediaType::Audio => ("t-audio", TYPE_AUDIO),
+        MediaType::Photo => ("t-photo", TYPE_PHOTO),
+        MediaType::Gif => ("t-gif", TYPE_GIF),
+        MediaType::Playlist => ("t-playlist", TYPE_PLAYLIST),
+        MediaType::Captions => ("t-captions", TYPE_CAPTIONS),
     }
 }
 
-fn type_word(m: Option<MediaType>) -> &'static str {
+pub fn type_word(m: Option<MediaType>) -> &'static str {
     match m {
         Some(MediaType::Video) => "Video",
         Some(MediaType::Audio) => "Audio",
@@ -63,24 +106,33 @@ fn type_word(m: Option<MediaType>) -> &'static str {
     }
 }
 
-/// The palette index for a folder: its stored colour (`poster-N`) or one taken from its name.
-pub fn palette(colour: Option<&str>, name: &str) -> usize {
-    if let Some(n) = colour.and_then(|c| c.strip_prefix("poster-")).and_then(|n| n.parse::<usize>().ok()) {
-        return n % 6;
-    }
-    (name.bytes().fold(7u32 * 977 + 1, |a, c| a.wrapping_mul(31).wrapping_add(c as u32)) % 6) as usize
-}
-
-fn name_hash(name: &str) -> u32 {
+pub fn name_hash(name: &str) -> u32 {
     name.bytes().fold(7u32 * 977 + 1, |a, c| a.wrapping_mul(31).wrapping_add(c as u32))
 }
 
-/// What a rule pill says: the site without `.com`, or the type.
-pub fn rule_pill(r: &Rule) -> String {
-    r.label()
+/// `b` moved `k` of the way to `a`.
+fn mix(b: u32, a: u32, k: f32) -> u32 {
+    let c = mix3(hex3(b), hex3(a), k);
+    c.iter().fold(0, |n, &v| n << 8 | (v.round() as u32).min(255))
 }
 
-/// The sentence the rule sheet and New folder show.
+/// A folder's five colours: the stored one (`poster-3`, `tint-ff5a4e`, `kind-video`), or a Poster
+/// set picked by its name.
+pub fn colours(colour: Option<&str>, name: &str) -> [u32; 5] {
+    let stored = colour.and_then(|c| c.split_once('-')).and_then(|(set, v)| match set {
+        "tint" => u32::from_str_radix(v, 16).ok().filter(|_| v.len() == 6).map(|t| {
+            [mix(0x1a1a1a, t, 0.45), mix(0xffffff, t, 0.55), mix(0x888888, t, 0.60), mix(0x000000, t, 0.50), mix(0xffffff, t, 0.75)]
+        }),
+        "kind" => MediaType::parse(v).map(|m| {
+            let c = media_look(m).1;
+            [mix(0x121212, c, 0.32), mix(0xffffff, c, 0.60), c, mix(0x000000, c, 0.55), mix(0xffb02e, c, 0.65)]
+        }),
+        _ => SET_NAMES.iter().position(|s| *s == set).map(|i| SETS[i][v.parse::<usize>().unwrap_or(0) % 6]),
+    });
+    stored.unwrap_or(SETS[0][(name_hash(name) % 6) as usize])
+}
+
+/// The sentence the rule dialog and New folder show.
 pub fn rule_sentence(r: Option<&Rule>, name: &str) -> String {
     match r {
         Some(Rule { host: Some(h), media: Some(m), .. }) => format!("Every {} from {h} saves here.", m.word()),
@@ -97,89 +149,62 @@ pub fn fmt_size(n: u64) -> (String, String) {
     (it.next().unwrap_or("0").to_string(), it.next().unwrap_or("").to_string())
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Filter {
-    All,
-    Video,
-    Audio,
-    Gif,
-    Playlist,
+/// One thing in the grid.
+pub enum Cell<'a> {
+    Folder(&'a FolderEntry),
+    File(&'a FileEntry),
 }
 
-#[derive(Clone)]
-pub enum Sheet {
-    Rule { id: u64, name: String, kind: u8, site: String, media: Option<MediaType> },
-    NewFolder { colour: Option<usize> },
-    Rename { id: u64, path: String },
-    Colour { id: u64, name: String, pick: usize },
-}
-
-pub struct Menu {
-    pub path: String,
-    pub name: String,
-    pub rule: Option<Rule>,
-    pub at: Point<Pixels>,
-    pub opened: Instant,
-}
-
-pub struct VaultUi {
-    /// The folder shown, below the base folder (`""` is the Vault itself).
-    pub rel: String,
-    pub listing: Result<Listing, String>,
-    pub root: Listing,
-    /// Kinds of file inside each folder ("Video · Audio"), by its path.
-    pub kinds: std::collections::HashMap<String, String>,
-    pub tree: Tree,
-    pub appear: Option<Instant>,
-    pub opened: Option<Instant>,
-    pub hover: Option<(String, Instant, bool)>,
-    pub press: Option<(String, Instant)>,
-    hold: Option<Task<()>>,
-    pub menu: Option<Menu>,
-    pub sheet: Option<(Sheet, Instant)>,
-    pub field: Option<Field>,
-    pub filter: Filter,
-}
-
-impl Default for VaultUi {
-    fn default() -> Self {
-        VaultUi {
-            rel: String::new(),
-            listing: Ok(Listing::default()),
-            root: Listing::default(),
-            kinds: Default::default(),
-            tree: Tree::default(),
-            appear: None,
-            opened: None,
-            hover: None,
-            press: None,
-            hold: None,
-            menu: None,
-            sheet: None,
-            field: None,
-            filter: Filter::All,
+impl Cell<'_> {
+    pub fn name(&self) -> &str {
+        match self {
+            Cell::Folder(f) => &f.name,
+            Cell::File(f) => &f.name,
         }
     }
 }
 
-impl VaultUi {
-    pub fn close_overlays(&mut self) {
-        self.menu = None;
-        self.sheet = None;
-        self.field = None;
-        self.press = None;
-        self.hold = None;
-    }
-
-    /// A folder's colour as one tint (its palette's `c2`), for small folder icons elsewhere.
-    pub fn folder_tint(&self, rel: &str) -> u32 {
-        if rel == "Vault" || rel.is_empty() {
-            return T2;
-        }
-        let f = self.tree.folders.iter().find(|f| self.tree.path(f.id).is_some_and(|p| p.eq_ignore_ascii_case(rel)));
-        let name = rel.rsplit('/').next().unwrap_or(rel);
-        POSTER[palette(f.and_then(|f| f.colour.as_deref()), name)][2]
-    }
+/// What the grid shows: filtered by the chip, then sorted. `kinds` says what each folder holds,
+/// `times` when it last changed.
+pub fn arrange<'a>(l: &'a Listing, chip: &str, sort: u8, folders_first: bool, kinds: &HashMap<String, String>, times: &HashMap<String, u64>) -> Vec<Cell<'a>> {
+    let want = match chip {
+        "Video" => Some(MediaType::Video),
+        "Audio" => Some(MediaType::Audio),
+        "GIF" => Some(MediaType::Gif),
+        "Playlists" => Some(MediaType::Playlist),
+        _ => None,
+    };
+    let folders = l.folders.iter().filter(|f| match want {
+        None => true,
+        Some(m) => f.rule.as_ref().and_then(|r| r.media) == Some(m) || kinds.get(&f.path).is_some_and(|k| k.contains(type_word(Some(m)))),
+    });
+    let files = l.files.iter().filter(|f| chip != "Folders" && (want.is_none() || f.media == want));
+    let mut out: Vec<Cell> = folders.map(Cell::Folder).chain(files.map(Cell::File)).collect();
+    let time = |c: &Cell| match c {
+        Cell::Folder(f) => times.get(&f.path).copied().unwrap_or(0),
+        Cell::File(f) => f.modified,
+    };
+    let bytes = |c: &Cell| match c {
+        Cell::Folder(f) => f.size,
+        Cell::File(f) => f.size,
+    };
+    let kind = |c: &Cell| match c {
+        Cell::Folder(_) => "",
+        Cell::File(f) => type_word(f.media),
+    };
+    let name = |c: &Cell| c.name().to_lowercase();
+    out.sort_by(|a, b| {
+        let first = if folders_first { matches!(b, Cell::Folder(_)).cmp(&matches!(a, Cell::Folder(_))) } else { std::cmp::Ordering::Equal };
+        first.then_with(|| match sort {
+            0 => time(b).cmp(&time(a)),
+            1 => time(a).cmp(&time(b)),
+            3 => bytes(b).cmp(&bytes(a)),
+            4 => kind(a).cmp(kind(b)),
+            _ => std::cmp::Ordering::Equal,
+        })
+        .then_with(|| name(a).cmp(&name(b)))
+    });
+    out
 }
 
 /// Kinds of file directly inside `dir`, most common first, at most two ("Video · Audio").
@@ -200,400 +225,357 @@ fn kinds_in(dir: &std::path::Path) -> String {
     n.iter().take(2).map(|(m, _)| type_word(Some(*m))).collect::<Vec<_>>().join(" · ")
 }
 
+pub struct VaultUi {
+    /// The folder shown, below the base folder (`""` is the Vault itself).
+    pub rel: String,
+    pub listing: Result<Listing, String>,
+    pub root: Listing,
+    /// Kinds of file inside each folder ("Video · Audio"), by its path.
+    pub kinds: HashMap<String, String>,
+    /// When each folder last changed, by its path.
+    pub times: HashMap<String, u64>,
+    /// Small pictures of files, by path and change time; `None` while it loads or when there is none.
+    pub thumbs: HashMap<(String, u64), Option<Arc<Image>>>,
+    pub tree: Tree,
+    pub appear: Option<Instant>,
+    /// When a folder was opened or left, and whether that was deeper.
+    pub opened: Option<(Instant, bool)>,
+    pub hover: Option<(String, Instant, bool)>,
+    pub press: Option<(String, Instant)>,
+    pub chip: &'static str,
+    pub root_chip: &'static str,
+    /// The empty Vault's drawing has been moving since this.
+    pub empty_since: Instant,
+    pub over: crate::vault_sheets::Over,
+    pub rules: Option<crate::rules_ui::RulesUi>,
+}
+
+impl Default for VaultUi {
+    fn default() -> Self {
+        VaultUi {
+            rel: String::new(),
+            listing: Ok(Listing::default()),
+            root: Listing::default(),
+            kinds: Default::default(),
+            times: Default::default(),
+            thumbs: Default::default(),
+            tree: Tree::default(),
+            appear: None,
+            opened: None,
+            hover: None,
+            press: None,
+            chip: "All",
+            root_chip: "All",
+            empty_since: Instant::now(),
+            over: Default::default(),
+            rules: None,
+        }
+    }
+}
+
+impl VaultUi {
+    pub fn close_overlays(&mut self) {
+        self.over.clear();
+        self.press = None;
+    }
+
+    /// Something on the page is still on its way.
+    fn moving(&self) -> bool {
+        let within = |t: Instant, s: f32| t.elapsed().as_secs_f32() < s;
+        self.appear.is_some_and(|t| within(t, 0.85))
+            || self.opened.is_some_and(|(t, _)| within(t, 0.36))
+            || self.press.as_ref().is_some_and(|(_, t)| within(*t, 0.36))
+            || self.hover.as_ref().is_some_and(|(_, t, _)| within(*t, 0.36))
+    }
+}
+
 impl StashApp {
     // shortcut: lists on the UI thread; move to background_spawn if very large folders stutter.
     pub fn refresh_vault(&mut self, cx: &mut Context<Self>) {
         let (Ok(core), Some(base)) = (self.core.clone(), self.out_dir()) else { return };
         let tree = core.engine.folders();
         let listing = download_engine::vault::list(&base, &self.vault.rel, &tree);
-        self.vault.root = download_engine::vault::list(&base, "", &tree).unwrap_or_default();
-        let mut kinds = std::collections::HashMap::new();
-        for f in self.vault.root.folders.iter().chain(listing.iter().flat_map(|l| l.folders.iter())) {
-            kinds.insert(f.path.clone(), kinds_in(&base.join(&f.path)));
-        }
-        self.vault.kinds = kinds;
         if listing.is_err() && !self.vault.rel.is_empty() {
             self.vault.rel.clear();
             return self.refresh_vault(cx);
         }
+        self.vault.root = download_engine::vault::list(&base, "", &tree).unwrap_or_default();
+        let (mut kinds, mut times, mut wanted) = (HashMap::new(), HashMap::new(), Vec::new());
+        let lists = std::iter::once(&self.vault.root).chain(listing.iter());
+        for l in lists {
+            for f in &l.folders {
+                let dir = base.join(&f.path);
+                kinds.insert(f.path.clone(), kinds_in(&dir));
+                let changed = std::fs::metadata(&dir).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+                times.insert(f.path.clone(), changed.map_or(0, |d| d.as_secs()));
+            }
+            for f in l.files.iter().filter(|f| f.media.is_some()) {
+                let key = (f.path.clone(), f.modified);
+                if !self.vault.thumbs.contains_key(&key) {
+                    self.vault.thumbs.insert(key.clone(), None);
+                    wanted.push(key);
+                }
+            }
+        }
+        (self.vault.kinds, self.vault.times) = (kinds, times);
         self.vault.listing = listing;
         self.vault.tree = tree;
+        if !wanted.is_empty() {
+            // One after another: a folder full of video would otherwise start an ffmpeg per file.
+            cx.spawn(async move |this, cx| {
+                for key in wanted {
+                    let (core, path) = (core.clone(), base.join(&key.0));
+                    let bytes = cx.background_spawn(async move { core.engine.thumb_file(&path, core.ffmpeg.as_deref()) }).await;
+                    let Some(i) = bytes.and_then(picture) else { continue };
+                    let kept = this.update(cx, |app, cx| {
+                        app.vault.thumbs.insert(key, Some(Arc::new(i)));
+                        cx.notify();
+                    });
+                    if kept.is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         cx.notify();
     }
 
-    fn open_folder(&mut self, rel: String, cx: &mut Context<Self>) {
+    pub fn open_folder(&mut self, rel: String, cx: &mut Context<Self>) {
+        let deeper = rel.len() > self.vault.rel.len();
         self.vault.rel = rel;
-        self.vault.opened = Some(Instant::now());
+        self.vault.chip = "All";
+        self.vault.opened = Some((Instant::now(), deeper));
         self.vault.appear = Some(Instant::now());
         self.vault.close_overlays();
         self.refresh_vault(cx);
     }
 
-    /// The `vault.json` folder for a directory, made (with its parents) when it has none yet, so a
-    /// folder made outside the app can still get a rule or a colour.
-    fn ensure_folder(&mut self, rel: &str) -> Result<u64, String> {
-        let Ok(core) = &self.core else { return Err("No engine".into()) };
-        core.engine.edit_folders(|t| {
-            let mut parent = None;
-            let mut path = String::new();
-            for part in rel.split('/').filter(|p| !p.is_empty()) {
-                path = if path.is_empty() { part.to_string() } else { format!("{path}/{part}") };
-                let found = t.folders.iter().find(|f| t.path(f.id).is_some_and(|p| p.eq_ignore_ascii_case(&path))).map(|f| f.id);
-                parent = Some(match found {
-                    Some(id) => id,
-                    None => t.create(parent, part, &RuleChoice::Auto, None)?,
-                });
-            }
-            parent.ok_or_else(|| "That is the Vault itself".to_string())
-        })
-    }
-
-    fn folder_mouse_down(&mut self, f: &FolderEntry, e: &MouseDownEvent, cx: &mut Context<Self>) {
-        let path = f.path.clone();
-        self.vault.press = Some((path.clone(), Instant::now()));
-        let entry = f.clone();
-        let at = e.position;
-        // Hold 480 ms: the front stays open and the menu pops in.
-        self.vault.hold = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HOLD).await;
-            let _ = this.update(cx, |app, cx| {
-                if app.vault.press.as_ref().is_some_and(|(p, _)| *p == path) {
-                    app.open_menu(&entry, at);
-                    cx.notify();
-                }
-            });
-        }));
-        cx.notify();
-    }
-
-    fn open_menu(&mut self, f: &FolderEntry, at: Point<Pixels>) {
-        self.vault.menu = Some(Menu { path: f.path.clone(), name: f.name.clone(), rule: f.rule.clone(), at, opened: Instant::now() });
-    }
-
-    fn open_sheet(&mut self, sheet: Sheet, field: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.vault.menu = None;
-        self.vault.press = None;
-        self.vault.field = field.map(|t| {
-            let mut f = Field::new(cx.focus_handle());
-            f.set(t);
-            f.focus.focus(window, cx);
-            f
-        });
-        self.vault.sheet = Some((sheet, Instant::now()));
-        cx.notify();
-    }
-
-    fn sheet_key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(f) = &mut self.vault.field else { return };
-        match f.key(e) {
-            Key::Submit => self.sheet_save(window, cx),
-            Key::Escape => {
-                self.vault.close_overlays();
-                cx.notify();
-            }
-            Key::Ignored => {}
-            _ => cx.notify(),
-        }
-    }
-
-    fn sheet_save(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let Some((sheet, _)) = self.vault.sheet.take() else { return };
-        let text = self.vault.field.as_ref().map(|f| f.text.trim().to_string()).unwrap_or_default();
-        let Ok(core) = self.core.clone() else { return };
-        let result: Result<String, String> = match sheet {
-            Sheet::Rule { id, kind, site, media, .. } => {
-                let site = if kind == 0 { if text.is_empty() { site } else { text.clone() } } else { String::new() };
-                let choice = match kind {
-                    0 if !site.is_empty() => RuleChoice::Set { site: Some(site), media: None },
-                    1 if media.is_some() => RuleChoice::Set { site: None, media },
-                    _ => RuleChoice::None,
-                };
-                core.engine.edit_folders(|t| t.set_rule(id, &choice)).map(|_| "Rule saved".into())
-            }
-            Sheet::NewFolder { colour } => {
-                if text.is_empty() {
-                    Err("A folder needs a name".into())
-                } else {
-                    let parent = if self.vault.rel.is_empty() { Ok(None) } else { self.ensure_folder(&self.vault.rel.clone()).map(Some) };
-                    let pick = colour.unwrap_or((name_hash(&text) as usize + Instant::now().elapsed().subsec_nanos() as usize) % 6);
-                    parent.and_then(|p| core.engine.edit_folders(|t| t.create(p, &text, &RuleChoice::Auto, Some(format!("poster-{pick}"))))).map(|_| format!("Made “{text}”"))
-                }
-            }
-            Sheet::Rename { id, path } => {
-                let base = self.out_dir().unwrap_or_default();
-                let old = base.join(&path);
-                let new_path = match path.rsplit_once('/') {
-                    Some((parent, _)) => format!("{parent}/{text}"),
-                    None => text.clone(),
-                };
-                core.engine.edit_folders(|t| t.rename(id, &text)).and_then(|_| {
-                    if old.is_dir() {
-                        std::fs::rename(&old, base.join(&new_path)).map_err(|e| format!("Renamed in stash, but the folder on disk could not be renamed: {e}"))?;
-                    }
-                    Ok(format!("Renamed to “{text}”"))
-                })
-            }
-            Sheet::Colour { id, pick, .. } => core.engine.edit_folders(|t| t.set_colour(id, Some(format!("poster-{pick}")))).map(|_| "Colour saved".into()),
-        };
-        self.vault.field = None;
-        match result {
-            Ok(m) => self.say(m, false),
-            Err(e) => self.say(e, true),
-        }
-        self.refresh_vault(cx);
-    }
-
     pub fn page_vault(&mut self, w: f32, h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if self.vault.rules.is_some() {
+            return self.page_rules(w, window, cx);
+        }
         let still = self.reduce_motion();
-        let wide = w >= WIDE;
-        let left = if wide { 80. + TREE_W + 12. } else { 72. };
-        let pane_w = w - left - 12.;
-        let inner = pane_w - 2. * SIDE;
-        let cols = ((inner + GAP) / (150. + GAP)).floor().clamp(2., 8.);
-        let fw = ((inner - (cols - 1.) * GAP) / cols).min(200.);
-        let listing = match &self.vault.listing {
-            Ok(l) => l.clone(),
-            Err(e) => return div().size_full().pl(px(left + SIDE)).pt(px(40.)).text_color(rgb(RED_SOFT)).child(e.clone()),
-        };
-        let files: Vec<FileEntry> = listing
-            .files
-            .iter()
-            .filter(|f| match self.vault.filter {
-                Filter::All => true,
-                Filter::Video => f.media == Some(MediaType::Video),
-                Filter::Audio => f.media == Some(MediaType::Audio),
-                Filter::Gif => f.media == Some(MediaType::Gif),
-                Filter::Playlist => f.media == Some(MediaType::Playlist),
-            })
-            .cloned()
-            .collect();
-        let total_items: usize = listing.folders.iter().map(|f| f.items).sum::<usize>() + listing.files.len();
-        let total_size: u64 = listing.folders.iter().map(|f| f.size).sum::<u64>() + listing.files.iter().map(|f| f.size).sum::<u64>();
+        if let Err(e) = &self.vault.listing {
+            return div().size_full().pl(px(RAIL + SIDE)).pt(px(40.)).text_color(rgb(RED_SOFT)).child(e.clone());
+        }
+        let empty = self.vault.root.folders.is_empty() && self.vault.root.files.is_empty() && self.vault.rel.is_empty();
+        if !still && (self.vault.moving() || (empty && window.is_visible())) {
+            window.request_animation_frame();
+        }
+        let area = w - RAIL;
+        if empty {
+            let header = self.vault_header(true, true, area, cx);
+            let glyph = crate::glyph::empty(crate::glyph::Glyph::Peek, self.vault.empty_since, still);
+            return div()
+                .size_full()
+                .relative()
+                .pl(px(RAIL))
+                .child(div().absolute().top_0().left(px(RAIL)).right_0().bottom_0().child(glyph))
+                .child(div().relative().px(px(SIDE)).pt(px(TOP)).child(header));
+        }
+        if w >= SPLIT {
+            let list = self.vault_pane(true, LIST_W, S1, w, cx);
+            let right = area - LIST_W;
+            let pane = div().flex_1().h_full().bg(rgb(PANE)).rounded_tl(px(22.));
+            let pane = match self.vault.rel.is_empty() {
+                true => pane.flex().items_center().justify_center().child(line("Pick a folder to see it here.")),
+                false => pane.child(self.vault_pane(false, right, PANE, w, cx)),
+            };
+            return div().size_full().flex().pl(px(RAIL)).child(div().w(px(LIST_W)).h_full().flex_none().child(list)).child(pane);
+        }
+        let _ = h;
+        let root = self.vault.rel.is_empty();
+        let page = self.vault_pane(root, area, S1, w, cx);
+        // One pane: a folder slides in from the right, and the way back from the left.
+        let (mut x, mut a) = (0., 1.);
+        if let Some((at, deeper)) = self.vault.opened.filter(|_| !still) {
+            let t = at.elapsed().as_secs_f32();
+            if deeper {
+                let k = (t / 0.34).min(1.);
+                (x, a) = (28. * (1. - ease_in(k)), ease_in(k));
+            } else {
+                let k = (t / 0.26).min(1.);
+                (x, a) = (-28. * (1. - leave(k)), leave(k));
+            }
+        }
+        div().size_full().pl(px(RAIL)).child(div().size_full().relative().left(px(x)).opacity(a).child(page))
+    }
+
+    /// The title and its round buttons: the Vault's own, or the open folder's.
+    fn vault_header(&mut self, root: bool, empty: bool, width: f32, cx: &mut Context<Self>) -> Div {
         let here = self.vault.rel.clone();
-        let title = if here.is_empty() { "Vault".to_string() } else { here.rsplit('/').next().unwrap_or(&here).to_string() };
+        // The right edge of this pane, where the sort menu hangs from.
+        let btn = |id: &'static str, ic: &str, label: &str| round(id, ic, label, 42.);
+        let right = move |this: &StashApp, window: &Window| {
+            let w = f32::from(window.viewport_size().width);
+            if this.vault.rel.is_empty() || w < SPLIT || !root { RAIL + width - SIDE + if !root && w >= SPLIT { LIST_W } else { 0. } } else { RAIL + LIST_W - SIDE }
+        };
+        let sort = btn(if root { "v-sort" } else { "f-sort" }, "sort", "Sort").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            let x = right(this, window);
+            this.open_sort_menu(x, cx);
+        }));
+        let search = btn(if root { "v-search" } else { "f-search" }, "search", "Search").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_search(window, cx)));
+        let bar = div().flex().items_center().gap(px(10.)).h(px(44.));
+        if root {
+            return bar
+                .child(div().flex_1().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("Vault"))
+                .child(btn("v-new", "plus", "New folder").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_dialog(None, window, cx))))
+                .child(btn("v-rules", "rules", "Rules").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_rules(window, cx))))
+                .when(!empty, |d| d.child(sort))
+                .child(search);
+        }
         let up = here.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default();
-        let header = div()
+        let crumb = up.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Vault").to_uppercase();
+        bar.child(btn("f-back", "back", "Back").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_folder(up.clone(), cx))))
+            .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.)).text_color(rgb(T3)).child(format!("{crumb} ›")))
+            .child(btn("f-more", "more", "Edit folder").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_folder_dialog(Some(here.clone()), window, cx))))
+            .child(sort)
+            .child(search)
+    }
+
+    /// One scrolling side: header, what it holds, chips and the grid.
+    fn vault_pane(&mut self, root: bool, width: f32, bg: u32, w: f32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let listing = match (root, &self.vault.listing) {
+            (false, Ok(l)) => l.clone(),
+            _ => self.vault.root.clone(),
+        };
+        let chip = if root { self.vault.root_chip } else { self.vault.chip };
+        let (sort, folders_first) = self.core.as_ref().map(|c| c.settings.lock().unwrap()).map(|s| (s.vault_sort.min(4), s.folders_first)).unwrap_or((0, true));
+        let header = self.vault_header(root, false, width, cx);
+        let items: usize = listing.folders.iter().map(|f| f.items).sum::<usize>() + listing.files.len();
+        let bytes: u64 = listing.folders.iter().map(|f| f.size).sum::<u64>() + listing.files.iter().map(|f| f.size).sum::<u64>();
+        let plural = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+        let here = self.vault.rel.clone();
+        let rule = (!root).then(|| self.vault.tree.folders.iter().find(|f| self.vault.tree.path(f.id).is_some_and(|p| p.eq_ignore_ascii_case(&here))).and_then(|f| f.rule.clone())).flatten();
+        let summary = if root {
+            format!("{} · {} · {}", plural(listing.folders.len(), "folder"), plural(items, "item"), crate::queue::bytes(bytes))
+        } else {
+            let how = match &rule {
+                Some(Rule { host: Some(h), .. }) => format!("auto · {h}"),
+                Some(Rule { media: Some(m), .. }) => format!("auto · every {}", m.word()),
+                _ => "moved by hand".into(),
+            };
+            format!("{} · {how}", plural(items, "item"))
+        };
+        let summary = div()
             .flex()
             .items_center()
-            .gap(px(10.))
-            .mt(px(4.))
-            .mb(px(12.))
-            .when(!here.is_empty(), |d| {
-                d.child(round("vault-up", "back", "Back", 40.).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_folder(up.clone(), cx))))
-            })
-            .child(
+            .gap(px(8.))
+            .font_family(MONO)
+            .text_color(rgb(T3))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(11.)).child(summary))
+            .child(div().flex_none().text_size(px(10.)).child(format!("Sorted by {}", SORTS[sort as usize].1)));
+        let title = (!root).then(|| div().mt(px(8.)).text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).truncate().child(here.rsplit('/').next().unwrap_or(&here).to_string()));
+        let names: &[&str] = if root { &ROOT_CHIPS } else { &FOLDER_CHIPS };
+        let bare = listing.folders.is_empty() && listing.files.is_empty();
+        let chips = (!bare).then(|| {
+            div().flex().gap(px(6.)).mt(px(12.)).children(names.iter().map(|&name| {
+                let on = chip == name;
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).truncate().child(title))
-                    .child(
-                        div()
-                            .font_family(MONO)
-                            .text_size(px(11.))
-                            .text_color(rgb(T3))
-                            .truncate()
-                            .child(format!("{} folders · {} items · {}", listing.folders.len(), total_items, crate::queue::bytes(total_size))),
-                    ),
-            )
-            .child(round("vault-new", "plus", "New folder", 40.).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_sheet(Sheet::NewFolder { colour: None }, Some(String::new()), window, cx))))
-            .child(round("vault-reveal", "open", "Show in the file manager", 40.).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                if let Some(base) = this.out_dir() {
-                    let p = base.join(&this.vault.rel);
-                    let _ = std::fs::create_dir_all(&p);
-                    cx.open_with_system(&p);
-                }
-            })));
-        let chips = div().flex().gap(px(6.)).mb(px(16.)).children(
-            [(Filter::All, "All"), (Filter::Video, "Video"), (Filter::Audio, "Audio"), (Filter::Gif, "GIF"), (Filter::Playlist, "Playlists")].into_iter().map(|(f, l)| {
-                let on = self.vault.filter == f;
-                div()
-                    .id(l)
+                    .id(SharedId::from(format!("chip-{}-{name}", root as u8)))
+                    .role(gpui::Role::Button)
+                    .h(px(30.))
                     .px(px(12.))
-                    .py(px(6.))
-                    .rounded(px(99.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(15.))
                     .bg(rgb(if on { TEXT } else { 0x1a1a1a }))
                     .text_color(rgb(if on { 0x111111 } else { T2 }))
                     .text_size(px(12.5))
                     .cursor_pointer()
-                    .child(l)
+                    .child(name)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.vault.filter = f;
+                        if root {
+                            this.vault.root_chip = name;
+                        } else {
+                            this.vault.chip = name;
+                        }
                         cx.notify();
                     }))
-            }),
-        );
+            }))
+        });
+        let cells = arrange(&listing, chip, sort, folders_first, &self.vault.kinds, &self.vault.times);
+        let cols = ((width - 2. * SIDE + GAP) / (155. + GAP)).floor().clamp(2., 6.);
+        let fw = ((width - 2. * SIDE - GAP * (cols - 1.)) / cols).floor();
+        let still = self.reduce_motion();
         let appear = self.vault.appear.map(|t| t.elapsed().as_secs_f32()).unwrap_or(9.);
-        let opened = self.vault.opened.map(|t| t.elapsed().as_secs_f32()).unwrap_or(9.);
-        if !still {
-            window.request_animation_frame(); // flow and the appear / press motion
-        }
-        let t = self.started_secs();
-        let mut grid = div().flex().flex_wrap().gap(px(GAP));
-        let mut i = 0usize;
-        let folders: Vec<FolderEntry> = listing.folders.clone();
-        for f in &folders {
-            let (a, dy) = if still { (1., 0.) } else { (ease_out_css(((appear - i as f32 * 0.05) / 0.5).clamp(0., 1.)), 12. * (1. - ease_in(((appear - i as f32 * 0.05) / 0.5).clamp(0., 1.)))) };
-            let cell = self.folder_cell(f, fw, t, still, cx);
-            grid = grid.child(div().w(px(fw)).mt(px(dy)).opacity(a).child(cell));
-            i += 1;
-        }
-        for f in &files {
-            let (a, dy) = if still { (1., 0.) } else { (ease_out_css(((appear - i as f32 * 0.05) / 0.5).clamp(0., 1.)), 12. * (1. - ease_in(((appear - i as f32 * 0.05) / 0.5).clamp(0., 1.)))) };
-            grid = grid.child(div().w(px(fw)).mt(px(dy)).opacity(a).child(self.file_card(f, fw, cx)));
-            i += 1;
-        }
-        let empty = folders.is_empty() && files.is_empty();
-        let content = if empty && here.is_empty() {
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_center()
-                .pt(px(44.))
-                .child(img(self.art.empty.clone()).w(px(172.)).h(px(192.)).opacity(0.82))
-                .child(div().mt(px(20.)).text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).child("Nothing stashed yet"))
-                .child(div().mt(px(6.)).max_w(px(250.)).text_size(px(13.5)).text_color(rgb(T2)).child("Paste a link on Home. It lands here, sorted by your rules."))
-                .child(crate::ui::white("vault-paste", "Paste a link", 40.).mt(px(22.)).text_size(px(14.)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    this.show(crate::ui::Tab::Home, window, cx);
-                    this.paste(window, cx);
-                })))
-        } else if empty {
-            let rule = self.vault.tree.folders.iter().find(|f| self.vault.tree.path(f.id).is_some_and(|p| p.eq_ignore_ascii_case(&here))).and_then(|f| f.rule.clone());
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .text_center()
-                .pt(px(36.))
-                .child(img(self.art.empty.clone()).w(px(104.)).h(px(116.)).opacity(0.82))
-                .child(div().mt(px(14.)).text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child("Empty"))
-                .child(div().mt(px(4.)).max_w(px(230.)).text_size(px(12.5)).text_color(rgb(T2)).child(match &rule {
-                    Some(r) => rule_sentence(Some(r), ""),
-                    None => "Files you save or drop here show up in this folder.".into(),
-                }))
+        let content = if bare {
+            div().pt(px(48.)).flex().justify_center().child(line("This folder is empty."))
+        } else if cells.is_empty() {
+            let what = match chip {
+                "Folders" => "folders",
+                "Video" => "video",
+                "Audio" => "audio",
+                "GIF" => "GIFs",
+                _ => "playlists",
+            };
+            div().pt(px(48.)).flex().justify_center().child(line(&format!("No {what} here.")))
         } else {
+            let mut grid = div().flex().flex_wrap().gap(px(GAP));
+            for (i, c) in cells.iter().enumerate() {
+                // Each comes 50 ms after the one before, at most six steps.
+                let k = if still { 1. } else { ((appear - i.min(6) as f32 * 0.05) / 0.5).clamp(0., 1.) };
+                let cell = match c {
+                    Cell::Folder(f) => self.folder_cell(f, fw, bg, cx),
+                    Cell::File(f) => self.file_card(f, fw, cx),
+                };
+                grid = grid.child(div().w(px(fw)).relative().top(px(12. * (1. - ease_in(k)))).opacity(ease_in(k)).child(cell));
+            }
             grid
         };
-        let (oa, ox) = if still || opened > 0.34 { (1., 0.) } else { (ease_out_css(opened / 0.34), 28. * (1. - ease_in(opened / 0.34))) };
-        let page = div()
-            .id("vault-scroll")
-            .h_full()
-            .w(px(pane_w))
+        let _ = w;
+        div()
+            .id(if root { "vault-root" } else { "vault-folder" })
+            .size_full()
             .overflow_y_scroll()
             .px(px(SIDE))
-            .pt(px(28. + 21.))
-            .pb(px(40. + 21.))
-            .child(div().ml(px(ox)).opacity(oa).child(header).child(chips).child(content));
-        let mut root = div().size_full().flex().pl(px(left));
-        if wide {
-            root = div().size_full().flex().pl(px(80.)).child(self.folder_tree(cx)).child(div().w(px(1.)).h_full().bg(rgb(0x1c1c1c)).mr(px(12.)));
-        }
-        let _ = h;
-        root.child(page)
+            .pt(px(TOP))
+            .pb(px(32.))
+            .child(header)
+            .children(title)
+            .child(summary.mt(px(if root { 10. } else { 2. })))
+            .children(chips)
+            .child(content.mt(px(14.)))
     }
 
-    fn started_secs(&self) -> f32 {
-        self.queue.started.elapsed().as_secs_f32()
-    }
-
-    /// The folder list beside the grid on wide windows: the Vault, its folders, and the open
-    /// folder's subfolders under it.
-    fn folder_tree(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let here = self.vault.rel.clone();
-        let item = |id: SharedId, name: String, rel: String, depth: usize, count: usize, swatch: Option<[u32; 5]>, on: bool, cx: &mut Context<Self>| {
-            let target = rel.clone();
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .h(px(40.))
-                .pl(px(10. + depth as f32 * 18.))
-                .pr(px(10.))
-                .rounded(px(14.))
-                .cursor_pointer()
-                .when(on, |d| d.bg(rgb(0x1a1a1a)))
-                .hover(|s| s.bg(rgb(0x161616)))
-                .child(match swatch {
-                    Some(p) => div()
-                        .size(px(20.))
-                        .rounded(px(10.))
-                        .flex_none()
-                        .bg(gpui::linear_gradient(135., gpui::linear_color_stop(rgb(p[1]), 0.), gpui::linear_color_stop(rgb(p[2]), 1.)))
-                        .shadow(vec![hairline(rgba_a(0xffffff, 0.08))]),
-                    None => div().size(px(20.)).flex().items_center().justify_center().child(icon("vault", 16., T2)),
-                })
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(if on { TEXT } else { T2 })).child(name))
-                .child(div().font_family(MONO).text_size(px(10.5)).text_color(rgb(T3)).child(count.to_string()))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_folder(target.clone(), cx)))
-        };
-        let root_items: usize = self.vault.root.folders.len() + self.vault.root.files.len();
-        let mut list = div().flex().flex_col().gap(px(2.)).child(item(SharedId::from("tree-root"), "Vault".into(), String::new(), 0, root_items, None, here.is_empty(), cx));
-        let folders = self.vault.root.folders.clone();
-        let subs: Vec<FolderEntry> = self.vault.listing.as_ref().map(|l| l.folders.clone()).unwrap_or_default();
-        for (i, f) in folders.iter().enumerate() {
-            let p = POSTER[palette(f.colour.as_deref(), &f.name)];
-            let on = here.eq_ignore_ascii_case(&f.path);
-            list = list.child(item(SharedId::from(format!("tree-{i}")), f.name.clone(), f.path.clone(), 1, f.items, Some(p), on, cx));
-            let inside = here.eq_ignore_ascii_case(&f.path) || here.to_lowercase().starts_with(&format!("{}/", f.path.to_lowercase()));
-            if inside && !here.is_empty() {
-                for (k, s) in subs.iter().enumerate() {
-                    let ps = POSTER[palette(s.colour.as_deref(), &s.name)];
-                    list = list.child(item(SharedId::from(format!("tree-{i}-{k}")), s.name.clone(), s.path.clone(), 2, s.items, Some(ps), false, cx));
-                }
-            }
-        }
-        div()
-            .id("vault-tree")
-            .w(px(TREE_W))
-            .h_full()
-            .flex_none()
-            .overflow_y_scroll()
-            .pt(px(28. + 21. + 10.))
-            .pr(px(8.))
-            .child(div().mb(px(10.)).ml(px(10.)).child(sec_label("Folders")))
-            .child(list)
-    }
-
-    fn folder_cell(&mut self, f: &FolderEntry, fw: f32, t: f32, still: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A folder as it looks: the sleeve, the front and its words. The New folder dialog shows one too.
+    pub fn folder_face(&mut self, f: &FolderEntry, fw: f32, bg: u32) -> Div {
         let k = fw / 155.;
         let fh = (fw * 0.86).round();
-        let pal = POSTER[palette(f.colour.as_deref(), &f.name)];
+        let pal = colours(f.colour.as_deref(), &f.name);
         let blobs: Vec<_> = pal[1..].iter().map(|c| self.art.blob(*c)).collect();
         let grain = self.art.grain.clone();
         let path = f.path.clone();
-        let held = self.vault.menu.as_ref().is_some_and(|m| m.path == path);
-        // Press, hover or hold: the front swings open 16° on its bottom edge and the card rises 4 px (350 ms).
+        let held = self.vault.over.menu_on(&path);
+        let still = self.reduce_motion();
+        // Press, hover or menu: the front swings open 16° on its bottom edge and the card rises 4 px (350 ms).
         let swing = {
             let pressed = self.vault.press.as_ref().filter(|(p, _)| *p == path).map(|(_, at)| at.elapsed().as_secs_f32());
             let hover = self.vault.hover.as_ref().filter(|(p, _, _)| *p == path).map(|(_, at, on)| (at.elapsed().as_secs_f32(), *on));
-            let k = match (pressed, hover) {
+            match (pressed, hover) {
+                _ if still => (held || pressed.is_some()) as u8 as f32,
                 _ if held => 1.,
                 (Some(e), _) => ease_in((e / 0.35).min(1.)),
                 (None, Some((e, true))) => ease_in((e / 0.35).min(1.)),
                 (None, Some((e, false))) => 1. - ease_in((e / 0.35).min(1.)),
                 _ => 0.,
-            };
-            if still { if pressed.is_some() || held { 1. } else { 0. } } else { k }
+            }
         };
         let hash = name_hash(&f.name);
-        let base_angle = (hash % 360) as f32;
-        let delay = (hash % 16) as f32;
-        let flow_t = if still { 0. } else { t + delay };
-        let art = canvas(
-            move |_, _, _| (),
-            move |b, _, window, _| paint_folder(b, k, &pal, &blobs, &grain, base_angle, flow_t, swing, window),
-        )
-        .absolute().top_0().left_0()
-        .size_full();
+        let (angle, phase) = ((hash % 360) as f32, (hash % 16) as f32);
+        let art = canvas(move |_, _, _| (), move |b, _, window, _| paint_folder(b, k, &pal, &blobs, &grain, angle, phase, swing, bg, window))
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full();
         let ft = fh * FRONT_TOP;
-        let px_ = 12. * k;
+        let side = 12. * k;
         let fs = |v: f32| px(v * k);
         let kind = self.vault.kinds.get(&f.path).cloned().filter(|s| !s.is_empty()).unwrap_or_else(|| match f.rule.as_ref().and_then(|r| r.media) {
             Some(m) => type_word(Some(m)).to_string(),
             None => "Folder".into(),
         });
-        let (num, _) = (format!("{:02}", f.items), ());
         let lift = swing * 2.; // the label rides with the swinging front a little
         let pill = f.rule.as_ref().map(|r| {
             div()
@@ -613,97 +595,100 @@ impl StashApp {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(rgb(0xb5b5b0))
                 .child(icon("auto", 8.5 * k, 0xb5b5b0))
-                .child(div().truncate().child(rule_pill(r)))
+                .child(div().truncate().child(r.label()))
         });
-        let entry = f.clone();
-        let entry2 = f.clone();
-        let open = f.path.clone();
-        let hover_path = f.path.clone();
         div()
-            .id(SharedId::from(format!("folder-{}", f.path)))
             .relative()
             .w(px(fw))
             .h(px(fh))
-            .cursor_pointer()
             .child(art)
-            .child(div().absolute().left(px(px_)).top(px(ft + 8. * k - lift)).max_w(px(fw * 0.62)).truncate().text_size(fs(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xecebe6)).child(f.name.clone()))
-            .child(div().absolute().left(px(px_)).top(px(ft + 24. * k - lift)).max_w(px(fw * 0.62)).truncate().text_size(fs(9.)).text_color(rgb(0x9a9a96)).child(kind))
+            .child(div().absolute().left(px(side)).top(px(ft + 8. * k - lift)).max_w(px(fw * 0.62)).truncate().text_size(fs(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xecebe6)).child(f.name.clone()))
+            .child(div().absolute().left(px(side)).top(px(ft + 24. * k - lift)).max_w(px(fw * 0.62)).truncate().text_size(fs(9.)).text_color(rgb(0x9a9a96)).child(kind))
             .child(
                 div()
                     .absolute()
-                    .left(px(px_))
+                    .left(px(side))
                     .bottom(px(10. * k))
                     .flex()
                     .items_end()
                     .gap(px(3. * k))
-                    .child(div().text_size(fs(20.)).line_height(fs(22.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(num))
+                    .child(div().text_size(fs(20.)).line_height(fs(22.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(format!("{:02}", f.items)))
                     .child(div().text_size(fs(9.)).mb(px(3. * k)).text_color(rgb(0xb5b5b0)).child("items")),
             )
-            .child(div().absolute().right(px(px_)).bottom(px(12. * k)).font_family(MONO).text_size(fs(9.)).font_weight(FontWeight::MEDIUM).text_color(rgb(0xb5b5b0)).child(crate::queue::bytes(f.size)))
+            .child(div().absolute().right(px(side)).bottom(px(12. * k)).font_family(MONO).text_size(fs(9.)).font_weight(FontWeight::MEDIUM).text_color(rgb(0xb5b5b0)).child(crate::queue::bytes(f.size)))
             .children(pill)
-            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                this.vault.hover = Some((hover_path.clone(), Instant::now(), *on));
-                cx.notify();
-            }))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.folder_mouse_down(&entry, e, cx)))
-            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                this.vault.press = Some((entry2.path.clone(), Instant::now()));
-                this.open_menu(&entry2, e.position);
-                cx.notify();
-            }))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let held = this.vault.menu.is_some();
-                this.vault.hold = None;
-                if !held {
-                    this.vault.press = None;
-                    this.open_folder(open.clone(), cx);
-                }
-            }))
     }
 
-    /// A file as a Line card at folder size; a photo shows itself.
+    pub fn folder_cell(&mut self, f: &FolderEntry, fw: f32, bg: u32, cx: &mut Context<Self>) -> Stateful<Div> {
+        let entry = f.clone();
+        let (pressed, open, hovered) = (f.path.clone(), f.path.clone(), f.path.clone());
+        self.folder_face(f, fw, bg)
+            .id(SharedId::from(format!("folder-{}", f.path)))
+            .role(gpui::Role::Button)
+            .aria_label(format!("{}, folder, {} items", f.name, f.items))
+            .cursor_pointer()
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                this.vault.hover = Some((hovered.clone(), Instant::now(), *on));
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                this.vault.press = Some((pressed.clone(), Instant::now()));
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_folder_menu(&entry, e.position, cx)))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_folder(open.clone(), cx)))
+    }
+
+    /// A file as a Line card at folder size, over its picture when it has one.
     fn file_card(&mut self, f: &FileEntry, fw: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let k = fw / 155.;
         let fh = (fw * 0.86).round();
         let fs = |v: f32| px(v * k);
-        let r = CORNER * k * 0.6;
+        let r = px(CORNER * k * 0.6);
         let (glyph, tc) = type_of(&f.ext);
         let (n, unit) = fmt_size(f.size);
-        let base = self.out_dir().unwrap_or_default();
-        let full = base.join(&f.path);
-        let photo = matches!(f.media, Some(MediaType::Photo) | Some(MediaType::Gif)) && matches!(f.ext.as_str(), "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp");
-        let px_ = 12. * k;
+        let full = self.out_dir().unwrap_or_default().join(&f.path);
+        let thumb = self.vault.thumbs.get(&(f.path.clone(), f.modified)).cloned().flatten();
+        let side = 12. * k;
         let mut card = div()
             .id(SharedId::from(format!("file-{}", f.path)))
+            .role(gpui::Role::Button)
+            .aria_label(f.name.clone())
             .relative()
             .w(px(fw))
             .h(px(fh))
-            .rounded(px(r))
+            .rounded(r)
             .overflow_hidden()
             .cursor_pointer()
-            .bg(gpui::linear_gradient(180., gpui::linear_color_stop(rgb(0x1d1d1d), 0.), gpui::linear_color_stop(rgb(0x161616), 1.)))
+            .bg(linear_gradient(180., linear_color_stop(rgb(0x1d1d1d), 0.), linear_color_stop(rgb(0x161616), 1.)))
             .shadow(vec![hairline(rgba_a(0xffffff, 0.07))]);
-        if photo {
-            card = card.child(img(full.clone()).absolute().top_0().left_0().size_full().rounded(px(r)).object_fit(ObjectFit::Cover)).child(
-                div().absolute().top_0().left_0().size_full().rounded(px(r)).bg(gpui::linear_gradient(180., gpui::linear_color_stop(rgba_a(0, 0.55), 0.), gpui::linear_color_stop(rgba_a(0, 0.), 0.45))),
-            );
+        let pictured = thumb.is_some();
+        if let Some(t) = thumb {
+            // Dark at the top and the bottom, so the words read on any picture.
+            let shade = |from: f32, to: f32| linear_gradient(180., linear_color_stop(rgba_a(0, from), 0.), linear_color_stop(rgba_a(0, to), 1.));
+            // Whole pixels, or a bright line shows where the two halves meet.
+            let half = (fh / 2.).round();
+            card = card
+                .child(img(t).absolute().top_0().left_0().size_full().rounded(r).object_fit(ObjectFit::Cover))
+                .child(div().absolute().top_0().left_0().w_full().h(px(half)).rounded_t(r).bg(shade(0.87, 0.27)))
+                .child(div().absolute().bottom_0().left_0().w_full().h(px(fh.round() - half)).rounded_b(r).bg(shade(0.27, 0.87)));
         }
         card = card
-            .child(div().absolute().top(px(0.)).left(px(fw * 0.24)).right(px(fw * 0.24)).h(px(2.)).rounded_b(px(2.)).bg(rgba_a(tc, 0.85)))
+            .child(div().absolute().top_0().left(px(fw * 0.24)).right(px(fw * 0.24)).h(px(2.)).rounded_b(px(2.)).bg(rgba_a(tc, 0.85)))
             .child(
                 div()
                     .absolute()
-                    .left(px(px_))
+                    .left(px(side))
                     .top(px(12. * k))
                     .right(px(44. * k))
                     .child(div().text_size(fs(12.5)).font_weight(FontWeight::MEDIUM).truncate().child(f.name.clone()))
-                    .child(div().text_size(fs(9.)).text_color(rgb(0x9a9a96)).child(type_word(f.media))),
+                    .when(!pictured, |d| d.child(div().text_size(fs(9.)).text_color(rgb(0x9a9a96)).child(type_word(f.media)))),
             )
-            .child(div().absolute().right(px(px_)).top(px(12. * k)).child(icon(glyph, 22. * k, tc)))
+            .child(div().absolute().right(px(side)).top(px(12. * k)).child(icon(glyph, 22. * k, tc)))
             .child(
                 div()
                     .absolute()
-                    .left(px(px_))
+                    .left(px(side))
                     .bottom(px(10. * k))
                     .flex()
                     .items_end()
@@ -711,328 +696,34 @@ impl StashApp {
                     .child(div().text_size(fs(20.)).line_height(fs(22.)).font_weight(FontWeight::SEMIBOLD).child(n))
                     .child(div().text_size(fs(9.)).mb(px(3. * k)).text_color(rgb(0xb5b5b0)).child(unit)),
             )
-            .child(div().absolute().right(px(px_)).bottom(px(12. * k)).font_family(MONO).text_size(fs(9.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba_a(tc, 0.9)).child(short(&f.ext.to_uppercase(), 5)));
-        card.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            if full.exists() {
-                cx.open_with_system(&full)
-            } else {
-                this.say("The file is no longer there", true)
-            }
-        }))
+            .child(div().absolute().right(px(side)).bottom(px(12. * k)).font_family(MONO).text_size(fs(9.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba_a(tc, 0.9)).child(short(&f.ext.to_uppercase(), 5)));
+        let (rel, name) = (f.path.clone(), f.name.clone());
+        card.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_file_menu(rel.clone(), name.clone(), e.position, cx)))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_file(&full, cx)))
     }
 
-    /// The hold menu and the sheets, over a dim, above everything else.
-    pub fn vault_overlay(&mut self, w: f32, h: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        if self.tab != crate::ui::Tab::Vault {
-            return None;
+    pub fn open_file(&mut self, full: &std::path::Path, cx: &mut Context<Self>) {
+        if full.exists() {
+            cx.open_with_system(full)
+        } else {
+            self.say("The file is no longer there", true)
         }
-        let still = self.reduce_motion();
-        if let Some(m) = &self.vault.menu {
-            let e = if still { 1. } else { (m.opened.elapsed().as_secs_f32() / 0.24).min(1.) };
-            let (mx, my) = ((f32::from(m.at.x) - 20.).clamp(12., w - 212.), (f32::from(m.at.y) + 12.).min(h - 200.));
-            let has_rule = m.rule.is_some();
-            let rule_sub = m.rule.as_ref().map(|r| if r.host.is_some() { rule_pill(r) } else { format!("every {}", rule_pill(r)) }).unwrap_or_else(|| "Let it fill itself".into());
-            let path = m.path.clone();
-            let name = m.name.clone();
-            let (p1, p2, p3) = (path.clone(), path.clone(), path.clone());
-            let (n1, n3) = (name.clone(), name.clone());
-            let rule0 = m.rule.clone();
-            let item = |id: &'static str, ic: &str, label: &str, sub: Option<String>| {
-                div()
-                    .id(id)
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .p(px(10.))
-                    .rounded(px(12.))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgba_a(0xffffff, 0.05)))
-                    .child(icon(ic, 16., T2))
-                    .child(div().text_size(px(13.5)).child(label.to_string()).children(sub.map(|s| div().text_size(px(11.)).text_color(rgb(T3)).child(s))))
-            };
-            let menu = div()
-                .absolute()
-                .left(px(mx))
-                .top(px(my))
-                .w(px(200.))
-                .p(px(6.))
-                .rounded(px(18.))
-                .bg(rgb(0x1b1b1b))
-                .border_1()
-                .border_color(rgb(0x2a2a2a))
-                .shadow(vec![drop_shadow(rgba_a(0, 0.67), 20., 40., 0.)])
-                .opacity(ease_out_css(e))
-                .child(item("m-rule", "auto", if has_rule { "Edit rule" } else { "Add rule" }, Some(rule_sub)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    match this.ensure_folder(&p1) {
-                        Ok(id) => {
-                            let (kind, site, media) = match &rule0 {
-                                Some(Rule { host: Some(h), .. }) => (0, h.clone(), None),
-                                Some(Rule { media: Some(m), .. }) => (1, String::new(), Some(*m)),
-                                _ => (0, String::new(), None),
-                            };
-                            let field = if kind == 0 { Some(site.clone()) } else { None };
-                            this.open_sheet(Sheet::Rule { id, name: n1.clone(), kind, site, media }, field, window, cx);
-                        }
-                        Err(e) => this.say(e, true),
-                    }
-                })))
-                .child(item("m-rename", "pencil", "Rename", None).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match this.ensure_folder(&p2) {
-                    Ok(id) => {
-                        let current = p2.rsplit('/').next().unwrap_or(&p2).to_string();
-                        this.open_sheet(Sheet::Rename { id, path: p2.clone() }, Some(current), window, cx)
-                    }
-                    Err(e) => this.say(e, true),
-                })))
-                .child(item("m-colour", "palette", "Colour", None).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match this.ensure_folder(&p3) {
-                    Ok(id) => {
-                        let current = this.vault.tree.get(id).and_then(|f| f.colour.clone());
-                        let pick = palette(current.as_deref(), &n3);
-                        this.open_sheet(Sheet::Colour { id, name: n3.clone(), pick }, None, window, cx)
-                    }
-                    Err(e) => this.say(e, true),
-                })));
-            return Some(
-                div()
-                    .id("menu-dim")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .bg(rgba_a(0, 0.53 * ease_out_css(e)))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.vault.menu = None;
-                        this.vault.press = None;
-                        cx.notify();
-                    }))
-                    .child(menu.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())),
-            );
-        }
-        let (sheet, opened) = self.vault.sheet.as_ref().map(|(s, o)| (s.clone(), *o))?;
-        let e = if still { 1. } else { (opened.elapsed().as_secs_f32() / 0.34).min(1.) };
-        let dim = if still { 1. } else { (opened.elapsed().as_secs_f32() / 0.22).min(1.) };
-        if e < 1. {
-            window.request_animation_frame();
-        }
-        let focused = self.vault.field.as_ref().is_some_and(|f| f.focus.is_focused(window));
-        let field_text = self.vault.field.as_ref().map(|f| f.text.clone()).unwrap_or_default();
-        let field_view = |this: &StashApp, placeholder: &str, cx: &mut Context<StashApp>| -> Option<Stateful<Div>> {
-            let f = this.vault.field.as_ref()?;
-            Some(
-                div()
-                    .id("sheet-field")
-                    .track_focus(&f.focus)
-                    .on_key_down(cx.listener(Self::sheet_key))
-                    .h(px(40.))
-                    .px(px(11.))
-                    .rounded(px(12.))
-                    .bg(rgb(0x0e0e0e))
-                    .border_1()
-                    .border_color(rgb(if focused { 0x555555 } else { 0x2a2a2a }))
-                    .flex()
-                    .items_center()
-                    .cursor_text()
-                    .child(f.view(focused, placeholder, |d| d.text_size(px(15.)).font_weight(FontWeight::MEDIUM), |d| d.text_size(px(15.)).text_color(rgb(T3)), rgb(TEXT))),
-            )
-        };
-        let (title, body): (&str, Div) = match &sheet {
-            Sheet::Rule { name, kind, site, media, .. } => {
-                let kind = *kind;
-                let site_now = if field_text.is_empty() { site.clone() } else { field_text.clone() };
-                let preview = match kind {
-                    0 if !site_now.trim().is_empty() => download_engine::rules::canonical_host(site_now.trim()).map(|h| Rule { host: Some(h), media: None, origin: Origin::Explicit }),
-                    1 => media.map(|m| Rule { host: None, media: Some(m), origin: Origin::Explicit }),
-                    _ => None,
-                };
-                let seg = div().flex().gap(px(6.)).mb(px(12.)).children(["From a site", "By type", "No rule"].into_iter().enumerate().map(|(i, l)| {
-                    let on = kind == i as u8;
-                    chip(("seg", i), l, on).flex_1().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        if let Some((Sheet::Rule { kind, .. }, _)) = &mut this.vault.sheet {
-                            *kind = i as u8;
-                        }
-                        if i == 0 && this.vault.field.is_none() {
-                            let f = Field::new(cx.focus_handle());
-                            f.focus.focus(window, cx);
-                            this.vault.field = Some(f);
-                        }
-                        cx.notify();
-                    }))
-                }));
-                let mut b = div().child(div().mb(px(14.)).text_size(px(12.5)).text_color(rgb(T2)).child(format!("Downloads that match go straight into {name}."))).child(seg);
-                if kind == 0 {
-                    b = b.children(field_view(self, "example.com", cx)).child(div().flex().flex_wrap().gap(px(6.)).mt(px(10.)).mb(px(14.)).children(
-                        ["youtube.com", "x.com", "instagram.com", "reddit.com", "tiktok.com", "soundcloud.com"].into_iter().enumerate().map(|(i, s)| {
-                            chip(("site", i), s, site_now == s).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                if let Some(f) = &mut this.vault.field {
-                                    f.set(s);
-                                }
-                                cx.notify();
-                            }))
-                        }),
-                    ));
-                } else if kind == 1 {
-                    b = b.child(div().flex().flex_wrap().gap(px(6.)).mb(px(14.)).children(MediaType::ALL.into_iter().enumerate().map(|(i, m)| {
-                        chip(("type", i), type_word(Some(m)), *media == Some(m)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            if let Some((Sheet::Rule { media, .. }, _)) = &mut this.vault.sheet {
-                                *media = Some(m);
-                            }
-                            cx.notify();
-                        }))
-                    })));
-                }
-                ("Rule", b.child(sentence(&rule_sentence(preview.as_ref(), if kind == 2 { "x" } else { "" }), preview.is_some(), "Set by hand: it stays when you rename the folder.")))
-            }
-            Sheet::NewFolder { colour } => {
-                let name = field_text.trim().to_string();
-                let inferred = match infer(&name) {
-                    Inferred::Rule { host, media } => Some(Rule { host, media, origin: Origin::Inferred }),
-                    _ => None,
-                };
-                let pick = colour.unwrap_or((name_hash(&name) % 6) as usize);
-                let preview = FolderEntry { name: if name.is_empty() { "New folder".into() } else { name.clone() }, path: String::new(), items: 0, size: 0, id: None, rule: inferred.clone(), colour: Some(format!("poster-{pick}")) };
-                let t = self.started_secs();
-                let cell = self.folder_cell(&preview, 128., t, still, cx);
-                let c = *colour;
-                let b = div()
-                    .child(div().flex().justify_center().mb(px(4.)).child(cell))
-                    .child(field_label("NAME"))
-                    .children(field_view(self, "Folder name", cx))
-                    .child(field_label("RULE"))
-                    .child(sentence(&rule_sentence(inferred.as_ref(), &name), inferred.is_some(), if inferred.is_some() { "Set by the name. Hold the folder later to change it." } else { "Name it after a site or a type, or hold the folder later to add one." }))
-                    .child(field_label("COLOUR"))
-                    .child(swatches(c, cx, |this, i| {
-                        if let Some((Sheet::NewFolder { colour }, _)) = &mut this.vault.sheet {
-                            *colour = i;
-                        }
-                    }));
-                ("New folder", b)
-            }
-            Sheet::Rename { path, .. } => {
-                let old = path.rsplit('/').next().unwrap_or(path).to_string();
-                ("Rename", div().child(div().mb(px(12.)).text_size(px(12.5)).text_color(rgb(T2)).child(format!("Rename “{old}”. A rule read from the name follows the new name; a rule set by hand stays."))).children(field_view(self, "Folder name", cx)))
-            }
-            Sheet::Colour { name, pick, .. } => {
-                let p = *pick;
-                ("Colour", div().child(div().mb(px(12.)).text_size(px(12.5)).text_color(rgb(T2)).child(format!("A Poster colour for {name}."))).child(swatches(Some(p), cx, |this, i| {
-                    if let (Some((Sheet::Colour { pick, .. }, _)), Some(i)) = (&mut this.vault.sheet, i) {
-                        *pick = i;
-                    }
-                })))
-            }
-        };
-        let sheet_w = 480f32.min(w - 120.);
-        let panel = div()
-            .id("sheet")
-            .w(px(sheet_w))
-            .mt(px(30. * (1. - ease_in(e))))
-            .opacity(ease_out_css(e))
-            .p(px(18.))
-            .pt(px(10.))
-            .rounded(px(30.))
-            .bg(rgb(0x151515))
-            .shadow(vec![hairline(rgba_a(0xffffff, 0.07)), drop_shadow(rgba_a(0, 0.6), 30., 60., 0.)])
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().w(px(36.)).h(px(4.)).rounded(px(2.)).bg(rgb(0x333333)).mx_auto().mb(px(12.)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .mb(px(14.))
-                    .child(chip("sheet-cancel", "Cancel", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.vault.close_overlays();
-                        cx.notify();
-                    })))
-                    .child(div().flex_1().text_center().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(chip("sheet-save", if title == "New folder" { "Make" } else { "Save" }, true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.sheet_save(window, cx)))),
-            )
-            .child(body);
-        Some(
-            div()
-                .id("sheet-dim")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .bg(rgba_a(0, 0.67 * ease_out_css(dim)))
-                .flex()
-                .items_center()
-                .justify_center()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.vault.close_overlays();
-                    cx.notify();
-                }))
-                .child(panel),
-        )
-    }
-}
-
-type SharedId = gpui::SharedString;
-
-fn chip(id: impl Into<gpui::ElementId>, label: &str, on: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .px(px(12.))
-        .py(px(6.))
-        .rounded(px(99.))
-        .border_1()
-        .border_color(rgb(if on { TEXT } else { 0x262626 }))
-        .bg(rgb(if on { TEXT } else { 0x161616 }))
-        .text_color(rgb(if on { 0x111111 } else { TEXT }))
-        .text_size(px(12.5))
-        .flex()
-        .justify_center()
-        .cursor_pointer()
-        .child(label.to_string())
-}
-
-fn field_label(s: &str) -> Div {
-    div().mt(px(16.)).mb(px(7.)).font_family(MONO).text_size(px(9.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(T3)).child(s.to_string())
-}
-
-fn sentence(text: &str, on: bool, small: &str) -> Div {
-    div()
-        .flex()
-        .gap(px(10.))
-        .items_center()
-        .px(px(12.))
-        .py(px(10.))
-        .rounded(px(12.))
-        .bg(rgb(0x0e0e0e))
-        .border_1()
-        .border_color(rgb(0x232323))
-        .child(div().size(px(26.)).flex_none().rounded(px(8.)).bg(rgba_a(0xffffff, 0.07)).flex().items_center().justify_center().opacity(if on { 1. } else { 0.35 }).child(icon("auto", 12., TEXT)))
-        .child(div().text_size(px(12.5)).text_color(rgb(T2)).child(text.to_string()).child(div().mt(px(2.)).text_size(px(10.5)).text_color(rgb(T3)).child(small.to_string())))
-}
-
-fn swatches(pick: Option<usize>, cx: &mut Context<StashApp>, set: fn(&mut StashApp, Option<usize>)) -> Div {
-    let mut row = div().flex().items_center().gap(px(7.));
-    row = row.child(chip("sw-random", "Random", pick.is_none()).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-        set(this, None);
         cx.notify();
-    })));
-    for (i, p) in POSTER.iter().enumerate() {
-        let on = pick == Some(i);
-        row = row.child(
-            div()
-                .id(("sw", i))
-                .size(px(28.))
-                .rounded(px(14.))
-                .bg(gpui::linear_gradient(135., gpui::linear_color_stop(rgb(p[1]), 0.), gpui::linear_color_stop(rgb(p[2]), 0.6)))
-                .when(on, |d| d.shadow(vec![drop_shadow(rgb(0x151515), 0., 0., 2.), drop_shadow(rgb(TEXT), 0., 0., 3.5)]))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    set(this, Some(i));
-                    cx.notify();
-                })),
-        );
     }
-    row
 }
 
-/// One folder: the Poster sleeve (clipped to the classic back shape), grain, and the solid front.
+pub type SharedId = gpui::SharedString;
+
+/// A one-line note in the middle of an empty space.
+pub fn line(text: &str) -> Div {
+    div().text_size(px(14.)).text_color(rgb(T3)).child(text.to_string())
+}
+
+/// One folder: the sleeve (clipped to the classic back shape), grain, and the solid front.
 /// `swing` 0..1 opens the front 16° on its bottom edge (perspective 420 px) and lifts the card 4 px.
+/// `phase` places the colours; they do not drift, so an idle Vault asks for no frames.
 #[allow(clippy::too_many_arguments)]
-fn paint_folder(b: Bounds<Pixels>, k: f32, pal: &[u32; 5], blobs: &[std::sync::Arc<gpui::RenderImage>], grain: &std::sync::Arc<gpui::RenderImage>, angle0: f32, t: f32, swing: f32, window: &mut Window) {
+fn paint_folder(b: Bounds<Pixels>, k: f32, pal: &[u32; 5], blobs: &[Arc<gpui::RenderImage>], grain: &Arc<gpui::RenderImage>, angle0: f32, phase: f32, swing: f32, behind: u32, window: &mut Window) {
     let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
     let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
     let r = CORNER * k * 0.6;
@@ -1044,33 +735,25 @@ fn paint_folder(b: Bounds<Pixels>, k: f32, pal: &[u32; 5], blobs: &[std::sync::A
     let back = Bounds { origin: point(px(x0), px(by)), size: size(px(w), px(back_h)) };
     window.with_content_mask(Some(ContentMask { bounds: back }), |window| {
         window.paint_quad(fill(back, rgb(pal[0])));
-        // Flow: the blurred layer turns 0 → 60°, scales 1 → 1.16 and drifts, 16 s ÷ 3, back and forth.
-        let dur = 16. / 3.;
-        let ph = (t / dur).rem_euclid(2.);
-        let u = if ph > 1. { 2. - ph } else { ph };
-        let u = 0.5 - 0.5 * (u * std::f32::consts::PI).cos();
-        let (rot, sc, dx, dy) = if u < 0.5 {
-            let v = u * 2.;
-            (30. * v, 1. + 0.16 * v, 0.05 * v, -0.04 * v)
-        } else {
-            let v = (u - 0.5) * 2.;
-            (30. + 30. * v, 1.16 - 0.1 * v, 0.05 - 0.09 * v, -0.04 + 0.09 * v)
-        };
+        // The blurred layer, turned, scaled and nudged by the folder's own phase.
+        let u = (phase / (16. / 3.)).rem_euclid(2.);
+        let u = if u > 1. { 2. - u } else { u };
+        let (rot, sc, dx, dy) = (60. * u, 1. + 0.16 * (1. - (2. * u - 1.).abs()), 0.05 - 0.09 * u, -0.04 + 0.09 * u);
         let ang = (angle0 + rot).to_radians();
         // The layer is the card inset by −25 % on every side.
         let (lw, lh) = (w * 1.5 * sc, h * 1.5 * sc);
         let (lcx, lcy) = (x0 + w / 2. + dx * w, by + h / 2. + dy * h);
         for (i, (bx, byy, rx, ry)) in BLOBS.iter().enumerate() {
-            let Some(img_) = blobs.get(i) else { continue };
+            let Some(blob) = blobs.get(i) else { continue };
             let (ox, oy) = ((bx - 0.5) * lw, (byy - 0.5) * lh);
             let (cx, cy) = (lcx + ox * ang.cos() - oy * ang.sin(), lcy + ox * ang.sin() + oy * ang.cos());
             // blur(7k) softens the blob edge a little further.
             let (ex, ey) = (rx * lw + 7. * k, ry * lh + 7. * k);
             let bb = Bounds { origin: point(px(cx - ex), px(cy - ey)), size: size(px(ex * 2.), px(ey * 2.)) };
-            let _ = window.paint_image(bb, bb, Default::default(), img_.clone(), 0, false);
+            let _ = window.paint_image(bb, bb, Default::default(), blob.clone(), 0, false);
         }
-        // Grain at 80 %, tiled at 140 px.
-        let gs = 140. * k;
+        // Grain: the 140 px tile at half size, for the mock-up's fine specks.
+        let gs = 70. * k;
         let mut gy = by;
         while gy < by + back_h {
             let mut gx = x0;
@@ -1082,7 +765,7 @@ fn paint_folder(b: Bounds<Pixels>, k: f32, pal: &[u32; 5], blobs: &[std::sync::A
             gy += gs;
         }
         // Cut the back to its classic shape: round top-left corner, the tab, the step, the top-right corner.
-        let bg = rgb(S1);
+        let bg = rgb(behind);
         let p = |x: f32, y: f32| point(px(x0 + x), px(by + y));
         let mut corner = PathBuilder::fill();
         corner.move_to(p(-1., -1.));
@@ -1142,20 +825,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn palettes_come_from_the_stored_colour_or_the_name() {
-        assert_eq!(palette(Some("poster-4"), "x"), 4);
-        assert_eq!(palette(Some("poster-10"), "x"), 4);
-        assert_eq!(palette(None, "YouTube"), palette(None, "YouTube"));
-        assert!(palette(None, "Music") < 6);
+    fn colours_come_from_the_stored_name_or_the_folder() {
+        assert_eq!(colours(Some("poster-4"), "x"), SETS[0][4]);
+        assert_eq!(colours(Some("deep-10"), "x"), SETS[3][4]);
+        assert_eq!(colours(Some("tint-ff0000"), "x")[0], mix(0x1a1a1a, 0xff0000, 0.45));
+        assert_eq!(colours(Some("kind-audio"), "x")[2], TYPE_AUDIO);
+        assert_eq!(colours(Some("nonsense-1"), "Music"), colours(None, "Music"));
+        assert_eq!(mix(0x000000, 0xffffff, 0.5), 0x808080);
     }
 
     #[test]
-    fn rule_sentences_read_like_the_sheet() {
+    fn rule_sentences_read_like_the_dialog() {
+        use download_engine::rules::Origin;
         let site = Rule { host: Some("youtube.com".into()), media: None, origin: Origin::Inferred };
         assert_eq!(rule_sentence(Some(&site), ""), "Links from youtube.com save here.");
         let ty = Rule { host: None, media: Some(MediaType::Audio), origin: Origin::Explicit };
         assert_eq!(rule_sentence(Some(&ty), ""), "Every audio download saves here.");
-        assert_eq!(rule_pill(&site), "youtube");
         assert!(rule_sentence(None, "").starts_with("Type a name"));
     }
 
@@ -1166,6 +851,22 @@ mod tests {
         assert_eq!(type_of("srt").1, TYPE_CAPTIONS);
         assert_eq!(type_of("pdf").0, "t-file");
         assert_eq!(fmt_size(47_300_000), ("47.3".into(), "MB".into()));
+    }
+
+    #[test]
+    fn the_grid_filters_and_sorts() {
+        let folder = |name: &str, size| FolderEntry { name: name.into(), path: name.into(), items: 1, size, id: None, rule: None, colour: None };
+        let file = |name: &str, ext: &str, size, modified| FileEntry { name: name.into(), path: name.into(), ext: ext.into(), media: MediaType::of_extension(ext), size, modified };
+        let l = Listing { path: String::new(), folders: vec![folder("Tunes", 5), folder("art", 9)], files: vec![file("b.mp4", "mp4", 7, 20), file("a.m4a", "m4a", 3, 30)] };
+        let kinds = HashMap::from([("Tunes".to_string(), "Audio".to_string())]);
+        let times = HashMap::from([("Tunes".to_string(), 1u64), ("art".to_string(), 40)]);
+        let names = |chip, sort, first| arrange(&l, chip, sort, first, &kinds, &times).iter().map(|c| c.name().to_string()).collect::<Vec<_>>();
+        assert_eq!(names("All", 0, true), ["art", "Tunes", "a.m4a", "b.mp4"]);
+        assert_eq!(names("All", 0, false), ["art", "a.m4a", "b.mp4", "Tunes"]);
+        assert_eq!(names("All", 2, false), ["a.m4a", "art", "b.mp4", "Tunes"]);
+        assert_eq!(names("All", 3, false), ["art", "b.mp4", "Tunes", "a.m4a"]);
+        assert_eq!(names("Audio", 0, true), ["Tunes", "a.m4a"]);
+        assert_eq!(names("Folders", 1, true), ["Tunes", "art"]);
     }
 
     #[test]

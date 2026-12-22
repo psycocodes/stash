@@ -81,13 +81,13 @@ internal class StashLandscapeStrip(ctx: Context, private val menus: StashMenus) 
     }
 }
 
-/** Landscape Customize T4 (520x262dp): top tabs, 2x2 tiles / 2-col Items / One-Item, bottom-left preview chip. */
+/** Landscape Customize T4: content-sized top tabs, 2x2 tiles / 2-col Items / One-Item, bottom-left preview chip. */
 internal class StashLandscapeT4(
     ctx: Context,
     private val menus: StashMenus,
     private val onBack: () -> Unit,
     private val onTabChange: (Tab) -> Unit,
-) : FrameLayout(ctx) {
+) : LinearLayout(ctx) {
     enum class Tab { DOWNLOAD, SAVING, ITEMS }
 
     val topBar = LinearLayout(ctx).apply {
@@ -96,16 +96,16 @@ internal class StashLandscapeT4(
     private val backButton = FrameLayout(ctx).apply {
         contentDescription = "Back"
         isFocusable = true
-        background = Ui.ripple(ctx, Ui.rounded(ctx, ctx.getColor(R.color.surface), 18), 18)
+        background = Ui.ripple(ctx, Ui.rounded(ctx, ctx.getColor(R.color.surface), 24), 24)
         setOnClickListener { onBack() }
-        addView(StashGlyph(ctx, StashGlyph.Kind.BACK, R.color.text), LayoutParams(ctx.dp(18), ctx.dp(18), Gravity.CENTER))
+        addView(StashGlyph(ctx, StashGlyph.Kind.BACK, R.color.text), FrameLayout.LayoutParams(ctx.dp(18), ctx.dp(18), Gravity.CENTER))
     }
     private val tabsBar = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = Ui.rounded(ctx, ctx.getColor(R.color.surface), 12)
+        background = Ui.rounded(ctx, ctx.getColor(R.color.surface), 14)
         val p = ctx.dp(3)
-        setPadding(p, p, p, p)
+        setPadding(p, 0, p, 0)
     }
     private val tabViews = mutableMapOf<Tab, TextView>()
     private val oneItemTitle = stashText(ctx, "", 16, weight = 600).apply {
@@ -118,8 +118,13 @@ internal class StashLandscapeT4(
     }
 
     val contentArea = FrameLayout(ctx)
+    private var contentScroll: ScrollView? = null
 
-    // Bottom-left preview chip (206x52dp) for M2 card-shrinks-into-preview motion
+    val bottomRow = FrameLayout(ctx).apply {
+        setBackgroundColor(ctx.getColor(R.color.bg))
+    }
+
+    // Bottom-left preview chip (220x52dp) for M2 card-shrinks-into-preview motion
     val chipCover = ImageView(ctx).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         background = Ui.rounded(ctx, 0xFF26262A.toInt(), 20)
@@ -159,7 +164,7 @@ internal class StashLandscapeT4(
     }
     val errorStatus = stashText(ctx, "", 11.5f.toInt(), R.color.error).apply {
         textSize = 11.5f
-        maxLines = 1
+        maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         visibility = GONE
     }
@@ -170,9 +175,10 @@ internal class StashLandscapeT4(
     private var loadedOneItemUrl: String? = null
 
     init {
+        orientation = VERTICAL
         isClickable = true
-        topBar.addView(backButton, LinearLayout.LayoutParams(ctx.dp(36), ctx.dp(36)))
-        topBar.addView(tabsBar, LinearLayout.LayoutParams(0, ctx.dp(36), 1f).apply { marginStart = ctx.dp(12) })
+        topBar.addView(backButton, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
+        topBar.addView(tabsBar, LinearLayout.LayoutParams(0, ctx.dp(48), 1f).apply { marginStart = ctx.dp(10) })
         topBar.addView(oneItemTitle, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(12); marginEnd = ctx.dp(8) })
         topBar.addView(oneItemCount, LinearLayout.LayoutParams(-2, -2))
 
@@ -182,32 +188,43 @@ internal class StashLandscapeT4(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 isFocusable = true
+                setPadding(ctx.dp(6), 0, ctx.dp(6), 0)
                 setOnClickListener { onTabChange(tab) }
             }
             tabViews[tab] = tv
-            tabsBar.addView(tv, LinearLayout.LayoutParams(0, ctx.dp(30), 1f))
+            tabsBar.addView(tv, LinearLayout.LayoutParams(0, ctx.dp(48), 1f))
         }
 
-        addView(topBar, LayoutParams(ctx.dp(488), ctx.dp(36)).apply {
-            leftMargin = ctx.dp(16)
-            topMargin = ctx.dp(12)
+        addView(topBar, LayoutParams(-1, -2).apply {
+            setMargins(ctx.dp(16), ctx.dp(10), ctx.dp(16), ctx.dp(8))
         })
-        addView(contentArea, LayoutParams(ctx.dp(488), ctx.dp(128)).apply {
-            leftMargin = ctx.dp(16)
-            topMargin = ctx.dp(58)
+        addView(contentArea, LayoutParams(-1, 0, 1f).apply {
+            setMargins(ctx.dp(16), 0, ctx.dp(16), 0)
         })
-        addView(previewChip, LayoutParams(ctx.dp(220), ctx.dp(52)).apply {
-            leftMargin = ctx.dp(16)
-            topMargin = ctx.dp(194)
+        bottomRow.addView(errorStatus, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        bottomRow.addView(previewChip, FrameLayout.LayoutParams(ctx.dp(220), ctx.dp(52), Gravity.BOTTOM or Gravity.START))
+        bottomRow.addView(oneItemReset, FrameLayout.LayoutParams(ctx.dp(220), ctx.dp(52), Gravity.BOTTOM or Gravity.START))
+        addView(bottomRow, LayoutParams(-1, -2).apply {
+            setMargins(ctx.dp(16), ctx.dp(8), ctx.dp(16), ctx.dp(16))
         })
-        addView(oneItemReset, LayoutParams(ctx.dp(220), ctx.dp(52)).apply {
-            leftMargin = ctx.dp(16)
-            topMargin = ctx.dp(194)
-        })
-        addView(errorStatus, LayoutParams(ctx.dp(488), -2).apply {
-            leftMargin = ctx.dp(16)
-            topMargin = ctx.dp(178)
-        })
+    }
+
+    /** Total height needed to display every control without scrolling. */
+    fun contentHeight(width: Int): Int {
+        val innerW = (width - context.dp(32)).coerceAtLeast(1)
+        val exact = MeasureSpec.makeMeasureSpec(innerW, MeasureSpec.EXACTLY)
+        topBar.measure(exact, MeasureSpec.UNSPECIFIED)
+        val topH = topBar.measuredHeight + context.dp(18)
+        val bodyH = contentScroll?.getChildAt(0)?.let { inner ->
+            inner.measure(exact, MeasureSpec.UNSPECIFIED)
+            inner.measuredHeight
+        } ?: 0
+        errorStatus.measure(exact, MeasureSpec.UNSPECIFIED)
+        val errH = if (errorStatus.visibility == VISIBLE) errorStatus.measuredHeight + context.dp(6) else 0
+        val bottomLp = bottomRow.layoutParams as MarginLayoutParams
+        val bottomH = maxOf(context.dp(52), if (errorStatus.visibility == VISIBLE) context.dp(52) + errH else 0) +
+            bottomLp.topMargin + bottomLp.bottomMargin
+        return topH + bodyH + bottomH
     }
 
     fun setPreview(title: String, meta: String, bitmap: Bitmap?) {
@@ -282,8 +299,8 @@ internal class StashLandscapeT4(
             }, LinearLayout.LayoutParams(0, -2, 1f))
             val allOn = availableIndices.isNotEmpty() && selected == availableIndices.toSet()
             val noneOn = selected.isEmpty()
-            addView(compactChip("All", allOn) { onChoose(availableIndices.toSet()) }, LinearLayout.LayoutParams(-2, context.dp(24)).apply { marginStart = context.dp(6) })
-            addView(compactChip("None", noneOn) { onChoose(emptySet()) }, LinearLayout.LayoutParams(-2, context.dp(24)).apply { marginStart = context.dp(4) })
+            addView(compactChip("All", allOn) { onChoose(availableIndices.toSet()) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(6) })
+            addView(compactChip("None", noneOn) { onChoose(emptySet()) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = context.dp(4) })
         }
         rootCol.addView(topHint, LinearLayout.LayoutParams(-1, -2))
 
@@ -304,7 +321,8 @@ internal class StashLandscapeT4(
             i += 2
         }
         scroll.addView(rootCol)
-        contentArea.addView(scroll, LayoutParams(-1, -1))
+        contentScroll = scroll
+        contentArea.addView(scroll, FrameLayout.LayoutParams(-1, -1))
     }
 
     fun bindOneItem(
@@ -363,19 +381,26 @@ internal class StashLandscapeT4(
         val group = StashLandscapeStrip(context, menus).apply {
             setSettings(settings)
         }
-        row.addView(group, LinearLayout.LayoutParams(context.dp(252), -2).apply { marginStart = context.dp(16) })
-        contentArea.addView(row, LayoutParams(-1, -1))
+        row.addView(group, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = context.dp(16) })
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(row, LayoutParams(-1, -2))
+        }
+        contentScroll = scroll
+        contentArea.addView(scroll, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun compactChip(label: String, on: Boolean, onClick: () -> Unit) =
         stashText(context, label, 11, if (on) R.color.on_accent else R.color.text_2, if (on) 600 else 400).apply {
             gravity = Gravity.CENTER
-            setPadding(context.dp(10), 0, context.dp(10), 0)
+            minWidth = context.dp(48)
+            minHeight = context.dp(48)
+            setPadding(context.dp(12), 0, context.dp(12), 0)
             background = Ui.ripple(
                 context,
-                if (on) Ui.rounded(context, context.getColor(R.color.accent), 12)
-                else Ui.rounded(context, context.getColor(R.color.bg), 12, context.getColor(R.color.outline)),
-                12,
+                if (on) Ui.rounded(context, context.getColor(R.color.accent), 18)
+                else Ui.rounded(context, context.getColor(R.color.bg), 18, context.getColor(R.color.outline)),
+                18,
             )
             setOnClickListener { onClick() }
         }
@@ -392,8 +417,8 @@ internal class StashLandscapeT4(
         val ctx = context
         val row = LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = ctx.dp(44)
-            setPadding(0, ctx.dp(4), 0, ctx.dp(4))
+            minimumHeight = ctx.dp(48)
+            setPadding(0, ctx.dp(2), 0, ctx.dp(2))
             background = Ui.ripple(ctx, null, 10)
             isEnabled = item.available
         }
@@ -403,7 +428,7 @@ internal class StashLandscapeT4(
         }
         val markHit = FrameLayout(ctx).apply {
             isEnabled = item.available
-            addView(mark, LayoutParams(ctx.dp(18), ctx.dp(18), Gravity.CENTER))
+            addView(mark, FrameLayout.LayoutParams(ctx.dp(18), ctx.dp(18), Gravity.CENTER))
             setOnClickListener {
                 if (item.available) onChoose(if (index in selected) selected - index else selected + index)
             }
@@ -445,7 +470,7 @@ internal class StashLandscapeT4(
         val chev = StashGlyph(ctx, StashGlyph.Kind.CHEVRON, R.color.muted).apply {
             visibility = if (item.available) VISIBLE else GONE
         }
-        row.addView(markHit, LinearLayout.LayoutParams(ctx.dp(28), ctx.dp(36)))
+        row.addView(markHit, LinearLayout.LayoutParams(ctx.dp(48), ctx.dp(48)))
         row.addView(thumb, LinearLayout.LayoutParams(ctx.dp(52), ctx.dp(30)).apply { marginStart = ctx.dp(4) })
         row.addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -500,7 +525,12 @@ internal class StashLandscapeT4(
                 },
             )
         }
-        contentArea.addView(container, LayoutParams(-1, -2))
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(container, LayoutParams(-1, -2))
+        }
+        contentScroll = scroll
+        contentArea.addView(scroll, FrameLayout.LayoutParams(-1, -1))
     }
 
     private fun createTileView(spec: TileSpec): LinearLayout {
