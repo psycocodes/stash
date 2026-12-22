@@ -23,6 +23,56 @@ The [180 measurements](../rust/bench/round3-28258f9.jsonl) use the same case, to
 
 **Metadata only.** Across the eight cases with five successful probes per tool, median yt-dlp time divided by median Rust time ranged from 2.06× to 4.56×. Median peak RSS ranged from 9.9 to 11.9 MiB for Rust and 77.1 to 119.8 MiB for yt-dlp. The probes request different metadata and the comparison includes process startup. The Kick clip's median downloader RSS during transfer was 18.4 MiB, down from 59.6 MiB in round 2. These RSS measurements exclude external media tools. Android memory and battery use remain unmeasured.
 
+## Engine before and after · 2026-12-22
+
+`7564cdc` ("before") against the merged engine branch ("after"), both release builds of the CLI on one shared Linux machine.
+Not a comparison with yt-dlp. Each case ran in a fresh folder, with the two builds alternating. Values are median (min–max).
+Peak is the process's own `VmHWM`.
+
+### Local server, five runs each
+
+`rust/bench/local.py` serves the files with 20 ms of latency, so the network does not vary. No `ffmpeg` step. Load average 12–21.
+The first two cases ran with the line capped at 25 MB/s, the others without a cap.
+
+| case | wall s before | wall s after | peak MiB before | peak MiB after | CPU s before / after |
+|---|---|---|---|---|---|
+| direct file, 200 MiB, 25 MB/s | 12.58 (12.11–13.49) | 8.75 (8.55–9.70) | 14.5 | 13.0 | 0.83 / 0.86 |
+| playlist, 20 × 6 MiB, 4 at once, 25 MB/s | 7.07 (5.67–8.31) | 6.78 (5.56–7.92) | 22.2 | 18.9 | 0.84 / 0.80 |
+| small file | 0.45 (0.44–0.48) | 0.33 (0.25–0.34) | 13.2 | 11.9 | 0.06 / 0.06 |
+| HLS, 256 MiB | 1.70 (1.05–1.87) | 1.45 (1.05–3.07) | 25.9 | 24.6 | 1.47 / 1.42 |
+| DASH, 300 segments | 1.15 (1.15–1.37) | 1.14 (1.03–1.14) | 15.1 | 12.8 | 0.34 / 0.30 |
+
+Request counts did not change. The direct and small files are faster. The playlist, HLS and DASH times overlap: treat them as equal.
+The direct file gains because its parts start going to disk while the rest downloads, so the final sync has less to wait for.
+When the disk is slower than the line, there is no gain.
+
+### Queue of 2,000 jobs
+
+`rust/engine/tests/store_cost.rs`, five paired rounds, load about 24. Before is `7564cdc`, after is `c7bd07a`.
+
+| step | before ms | after ms |
+|---|---|---|
+| add one link and save | 27.2 | 2.0 |
+| add 500 links at once | 10,072 | 54.5 |
+| read the words of a command | 33.2 | 0.032 |
+
+The cause was regular expressions compiled again on every call.
+
+### Live sites, three runs each
+
+Load 6–12. All 30 runs succeeded. The saved sizes matched between the builds, compared on the last run of each case.
+
+| case | wall s before | wall s after | peak MiB before | peak MiB after |
+|---|---|---|---|---|
+| YouTube 1080p, 139.6 MiB | 50.5 (47.9–52.2) | 59.9 (42.2–64.1) | 18.1 | 15.8 |
+| YouTube audio, 9.6 MiB | 5.3 (4.8–8.1) | 4.9 (4.6–5.9) | 16.3 | 14.3 |
+| Dailymotion (HLS), 1.0 MiB | 4.0 (3.4–5.3) | 3.6 (2.8–5.9) | 19.7 | 15.6 |
+| X video, 1.3 MiB | 2.0 (1.6–3.0) | 2.2 (1.7–3.6) | 15.6 | 14.6 |
+| YouTube, details only | 0.5 (0.4–1.3) | 0.7 (0.6–0.8) | 11.2 | 10.5 |
+
+No live speed gain is shown: every range overlaps, and the YouTube 1080p median is higher after. Peak memory is lower in every case.
+The peak is the engine's process; `ffmpeg` is not in it. Not measured: a phone, or a line faster than this one.
+
 ## Original method for rounds 1 and 2
 
 - **Harness.** [`rust/bench/bench.py`](../rust/bench/bench.py) runs each case with each tool. Tools alternate order on every round, and each run gets fresh output and state directories, so nothing resumes or caches between runs. yt-dlp keeps its own on-disk cache, as a normal user's would.
