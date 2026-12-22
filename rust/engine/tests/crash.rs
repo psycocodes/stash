@@ -132,11 +132,14 @@ fn killed_at_any_moment() {
     for round in 0..40u64 {
         *server.kept.lock().unwrap() = on_disk(&dir);
         let mut c = child("kill_child").env("CRASH_DIR", &dir).env("CRASH_ADDR", &server.addr).env("CRASH_ROUND", round.to_string()).stdout(Stdio::piped()).spawn().unwrap();
-        // From before the store is open to well into the downloads, in no order.
-        std::thread::sleep(Duration::from_millis(10 + round * 97 % 40 * 8));
-        c.kill().unwrap(); // SIGKILL
+        let mut stdout = BufReader::new(c.stdout.take().unwrap());
         let mut out = String::new();
-        c.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        // Up to 310 ms, in no order, after one of: its start, its store opening, its first accepted link.
+        let mark = ["", "opened\n", " saved\n", " saved\n"][round as usize % 4];
+        while !out.contains(mark) && stdout.read_line(&mut out).unwrap() > 0 {}
+        std::thread::sleep(Duration::from_millis(round * 97 % 40 * 8));
+        c.kill().unwrap(); // SIGKILL
+        stdout.read_to_string(&mut out).unwrap();
         c.wait().unwrap();
         for line in out.lines().filter(|l| l.ends_with(" saved")) {
             let mut words = line.rsplit(' ').skip(1);
@@ -180,6 +183,7 @@ fn killed_at_any_moment() {
 fn kill_child() {
     let (Ok(dir), Ok(addr), Ok(round)) = (std::env::var("CRASH_DIR"), std::env::var("CRASH_ADDR"), std::env::var("CRASH_ROUND")) else { return };
     let engine = Engine::open(Path::new(&dir), Caps::default()).unwrap();
+    println!("opened");
     std::thread::scope(|s| {
         s.spawn(|| {
             let first = ["big.bin", "index.m3u8", "feed.xml"].map(|n| n.replace(".bin", &format!("{round}.bin")));
