@@ -81,7 +81,9 @@ function draw() {
     slot.innerHTML = many ? `<span class="inl multi"><span>${n} links</span><button type="button" data-a="clear" aria-label="Clear">${IC.x}</button></span>`
       : chip ? `<button type="button" class="inl" data-a="copied">${IC.link}<span>${n > 1 ? n + ' copied links' : esc(shortLink(copied.links[0].url))}</span></button>` : '';
   }
+  const typing = document.activeElement === inp;
   inp.hidden = many;
+  if (many && typing) $('.go', root).focus({ preventScroll: true }); // Enter still stashes
   inp.placeholder = !raw && copied ? 'or type a link' : 'Paste a link';
   $('.go', root).textContent = goLabel(n);
   preview();
