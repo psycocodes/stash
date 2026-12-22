@@ -1098,7 +1098,7 @@ class ShareActivity : Activity() {
         val n = selected.size
         val (label, detail) = when {
             flow.busy -> "Stashing…" to null
-            partActive -> "Stash this part" to stashSize(estimatePartBytes(fullBytes, settings.start, settings.end, data.duration))
+            partActive -> "stash this part" to stashSize(estimatePartBytes(fullBytes, settings.start, settings.end, data.duration))
             data.kind == ShareKind.LIVE -> "Record live" to StopPreset.fromSettings(settings).buttonDetail
             else -> stashActionLabel(
                 kind = data.kind,

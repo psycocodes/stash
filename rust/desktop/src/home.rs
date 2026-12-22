@@ -1055,12 +1055,29 @@ impl StashApp {
             Some(i) => tile.child(img(i.clone()).size_full().rounded(px(14.)).object_fit(ObjectFit::Cover)),
             None => tile.flex().items_center().justify_center().child(icon("link", 22., T3)),
         };
-        let tile = tile.when_some(length.clone(), |d, l| {
-            let badge = match &chosen_part {
-                Some(range) => format!("{range} \u{00b7} {l}"),
-                None => l,
-            };
-            d.child(div().absolute().right(px(6.)).bottom(px(6.)).px(px(6.)).py(px(1.)).rounded(px(6.)).bg(rgba_a(0x000000, 0.66)).font_family(MONO).text_size(px(11.)).child(badge))
+        let tile = tile.when_some(length.clone(), |d, l| match &chosen_part {
+            Some(range) => {
+                let range_size = if range.len() > 11 { 9.5 } else { 10.5 };
+                d.child(
+                    div()
+                        .absolute()
+                        .right(px(6.))
+                        .bottom(px(6.))
+                        .max_w(px(116.))
+                        .px(px(6.))
+                        .py(px(3.))
+                        .rounded(px(6.))
+                        .bg(rgba_a(0x000000, 0.72))
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .gap(px(0.5))
+                        .child(div().font_family(MONO).text_size(px(8.)).text_color(rgba_a(0xffffff, 0.68)).child("PART"))
+                        .child(div().font_family(MONO).text_size(px(range_size)).font_weight(FontWeight::MEDIUM).whitespace_nowrap().text_color(rgb(0xffffff)).child(range.clone()))
+                        .child(div().font_family(MONO).text_size(px(9.)).whitespace_nowrap().text_color(rgba_a(0xffffff, 0.68)).child(format!("of {l}"))),
+                )
+            }
+            None => d.child(div().absolute().right(px(6.)).bottom(px(6.)).px(px(6.)).py(px(1.)).rounded(px(6.)).bg(rgba_a(0x000000, 0.66)).font_family(MONO).text_size(px(11.)).child(l)),
         });
         let tile = tile.when(kind == Some("live"), |d| {
             d.child(div().absolute().right(px(6.)).top(px(6.)).px(px(6.)).py(px(1.)).rounded(px(6.)).bg(rgba_a(RED, 0.9)).font_family(MONO).text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).child("LIVE"))
@@ -1382,7 +1399,7 @@ impl StashApp {
         } else if part_active {
             let est = estimate_part_bytes(probe_size, self.home.part_start, self.home.part_end, probe_dur)
                 .map(fmt_bytes_short);
-            ("Stash this part".into(), est)
+            ("stash this part".into(), est)
         } else {
             (button_label(count), None)
         };
@@ -1546,6 +1563,6 @@ mod tests {
         assert!(!video_in_list("https://www.youtube.com/playlist?list=b"));
         assert_eq!(host_of("https://www.youtube.com/watch?v=1"), "youtube.com");
         assert_eq!(bare("https://www.youtu.be/dQw4"), "youtu.be/dQw4");
-        assert_eq!(base_name(std::path::Path::new("/home/a/Downloads/Stash")), "Downloads/Stash");
+        assert_eq!(base_name(std::path::Path::new("/home/a/Downloads/stash")), "Downloads/stash");
     }
 }

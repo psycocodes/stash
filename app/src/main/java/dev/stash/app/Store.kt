@@ -77,7 +77,7 @@ object Store {
     fun needsShareFolder(ctx: Context): Boolean = prefs(ctx).contains("tree") && folder(ctx) == null
 
     fun shareFolderName(ctx: Context): String = folderName(ctx)
-        ?: if (needsShareFolder(ctx)) "Choose a folder" else "Downloads/${Vault.DEFAULT_FOLDER}"
+        ?: if (needsShareFolder(ctx)) "Choose a folder" else "Downloads/${Vault.activeFolder(ctx)}"
 
     fun useDownloads(ctx: Context) {
         // Existing Stash jobs retain their captured tree, so leave its persisted grant alone.
@@ -180,8 +180,8 @@ internal data class ShareOutput(
         }
 
         val name = if (ext.isEmpty()) stem else "$stem.$ext"
-        // The default base folder is Downloads/Stash; Vault rules route into folders below it.
-        val path = listOfNotNull(Environment.DIRECTORY_DOWNLOADS, Vault.DEFAULT_FOLDER, folder).joinToString("/")
+        // The default base folder is Downloads/stash (or existing Downloads/Stash); Vault rules route into folders below it.
+        val path = listOfNotNull(Environment.DIRECTORY_DOWNLOADS, Vault.activeFolder(ctx), folder).joinToString("/")
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, mime)

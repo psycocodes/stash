@@ -34,10 +34,29 @@ pub fn data_dir() -> PathBuf {
     return env_path("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local").join("share")).join("stash");
 }
 
-/// Default output folder (Downloads/Stash), created on first use. Onboarding offers it first.
+/// Default output folder (`Downloads/stash` for new installs; keeps an existing `Downloads/Stash`).
+/// Onboarding offers it first.
 // shortcut: ignores a localised XDG_DOWNLOAD_DIR / Windows known folder; read user-dirs.dirs or SHGetKnownFolderPath if users ask.
 pub fn default_out_dir() -> PathBuf {
-    home().join("Downloads").join("Stash")
+    default_out_dir_in(&home(), cfg!(any(target_os = "macos", target_os = "windows")))
+}
+
+fn default_out_dir_in(home: &Path, case_insensitive: bool) -> PathBuf {
+    let downloads = home.join("Downloads");
+    if case_insensitive {
+        if let Ok(entries) = std::fs::read_dir(&downloads) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str()
+                    && name.eq_ignore_ascii_case("stash")
+                {
+                    return downloads.join(name);
+                }
+            }
+        }
+    } else if downloads.join("Stash").exists() {
+        return downloads.join("Stash");
+    }
+    downloads.join("stash")
 }
 
 /// Holds the data folder for this process. A second window on the same store would clobber `jobs.json`.
@@ -287,6 +306,20 @@ mod tests {
         assert_eq!(jobs.len(), 3);
         assert_eq!(jobs.iter().filter(|j| j.state == State::Done).count(), 2);
         assert!(jobs.iter().any(|j| j.state == State::Failed && j.error.as_deref().is_some_and(|e| e.contains("not a file"))));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn existing_stash_folder_is_kept() {
+        let d = temp("default-out");
+        let downloads = d.join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        assert_eq!(default_out_dir_in(&d, false), downloads.join("stash"));
+        assert_eq!(default_out_dir_in(&d, true), downloads.join("stash"));
+        let legacy = downloads.join("Stash");
+        std::fs::create_dir_all(&legacy).unwrap();
+        assert_eq!(default_out_dir_in(&d, false), legacy);
+        assert_eq!(default_out_dir_in(&d, true), legacy);
         std::fs::remove_dir_all(&d).unwrap();
     }
 

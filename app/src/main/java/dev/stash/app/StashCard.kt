@@ -242,22 +242,8 @@ class StashCard(context: Context) : FrameLayout(context) {
     }
 
     private fun applyRenderedNumber(number: String) {
-        val unit = if (fileSize) number.lastIndexOf(' ') else -1
         val range = partRange?.takeIf { !fileSize && number.isNotBlank() }
-        ready.number.text = when {
-            unit > 0 -> SpannableString(number).apply {
-                setSpan(RelativeSizeSpan(14f / 30f), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(TypefaceSpan(Ui.font(context, 500)), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(ForegroundColorSpan(0xc7ffffff.toInt()), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            range != null -> SpannableString("$number\u2002$range").apply {
-                val start = number.length + 1
-                setSpan(RelativeSizeSpan(13f / 30f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(TypefaceSpan(Ui.font(context, 500, mono = true)), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(ForegroundColorSpan(0xd1ffffff.toInt()), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            else -> number
-        }
+        ready.setStat(number, range, fileSize)
         ready.stat.visibility = if (number.isBlank()) GONE else VISIBLE
     }
 
@@ -454,6 +440,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             letterSpacing = 0.08f
             maxLines = 1
             ellipsize = null
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         val number = Ui.text(context, "heading").apply {
             textSize = 30f
@@ -462,14 +449,30 @@ class StashCard(context: Context) : FrameLayout(context) {
             ellipsize = null
             fontFeatureSettings = "'tnum'"
             setShadowLayer(Ui.dp(context, 10).toFloat(), 0f, 1f, 0x55000000)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+        private val subNumber = Ui.text(context, "mono").apply {
+            textSize = 12f
+            setTextColor(0xb3ffffff.toInt())
+            maxLines = 1
+            ellipsize = null
+            fontFeatureSettings = "'tnum'"
+            setShadowLayer(Ui.dp(context, 8).toFloat(), 0f, 1f, 0x55000000)
+            visibility = GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        private var keyLabelText = ""
         val stat = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             addView(label, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = Ui.dp(context, 2)
             })
             addView(number, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+            addView(subNumber, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = Ui.dp(context, 1)
+            })
         }
         private val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -537,8 +540,33 @@ class StashCard(context: Context) : FrameLayout(context) {
         }
 
         fun setKeyLabel(key: String, file: Boolean) {
+            keyLabelText = key
             label.text = key.uppercase(Locale.ROOT)
             label.visibility = if (file || key.isBlank()) GONE else VISIBLE
+        }
+
+        fun setStat(fullValue: String, range: String?, file: Boolean) {
+            val unit = if (file) fullValue.lastIndexOf(' ') else -1
+            if (range != null) {
+                label.text = "PART"
+                label.visibility = VISIBLE
+                number.text = range
+                subNumber.text = "of $fullValue"
+                subNumber.visibility = VISIBLE
+                stat.contentDescription = "Part $range of $fullValue"
+            } else {
+                label.text = keyLabelText.uppercase(Locale.ROOT)
+                label.visibility = if (file || keyLabelText.isBlank()) GONE else VISIBLE
+                number.text = if (unit > 0) SpannableString(fullValue).apply {
+                    setSpan(RelativeSizeSpan(14f / 30f), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(TypefaceSpan(Ui.font(context, 500)), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(ForegroundColorSpan(0xc7ffffff.toInt()), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else fullValue
+                subNumber.visibility = GONE
+                stat.contentDescription = listOf(keyLabelText, fullValue).filter { it.isNotBlank() }.joinToString(" ").ifBlank { null }
+            }
+            if (width > 0) fitNumber(width)
+            requestLayout()
         }
 
         fun applyMetrics() {
@@ -551,6 +579,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             val lh = if (compactLandscape) 18.75 else 23.75
             title.setLineHeight(Ui.sp(context, lh).toInt())
             title.minHeight = 0
+            subNumber.textSize = if (compactLandscape) 11f else 12f
             picture.layoutParams = (picture.layoutParams as LayoutParams).apply { height = pictureHeight }
             body.layoutParams = (body.layoutParams as LayoutParams).apply { topMargin = flapOffset }
             stat.layoutParams = (stat.layoutParams as LayoutParams).apply {
@@ -573,15 +602,16 @@ class StashCard(context: Context) : FrameLayout(context) {
         private fun fitNumber(cardW: Int) {
             val content = number.text
             if (content.isNullOrEmpty() || cardW <= 0) return
+            val padH = if (compactLandscape) Ui.dp(context, 14) else inset
             val baseSp = if (compactLandscape) 25f else 30f
-            val maxWidth = (cardW - 2 * inset).coerceAtLeast(Ui.dp(context, 96)).toFloat()
+            val maxWidth = (cardW - 2 * padH).coerceAtLeast(Ui.dp(context, 96)).toFloat()
             number.setTextSize(TypedValue.COMPLEX_UNIT_SP, baseSp)
             val drawableWidth = number.compoundDrawables.firstOrNull()?.bounds?.width()?.let {
                 it + number.compoundDrawablePadding
             } ?: 0
             val desired = Layout.getDesiredWidth(content, number.paint) + drawableWidth
             if (desired > maxWidth && desired > 0f) {
-                val scaled = (baseSp * (maxWidth / desired)).coerceIn(16f, baseSp)
+                val scaled = (baseSp * (maxWidth / desired)).coerceIn(13f, baseSp)
                 number.setTextSize(TypedValue.COMPLEX_UNIT_SP, scaled)
             }
         }
@@ -590,6 +620,7 @@ class StashCard(context: Context) : FrameLayout(context) {
             source.text = sourceName
             meta.text = detail
             title.text = name
+            keyLabelText = key
             label.text = key.uppercase(Locale.ROOT)
             label.visibility = if (file || key.isBlank()) GONE else VISIBLE
             val hint = "$sourceName $detail".lowercase(Locale.ROOT)

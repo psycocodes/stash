@@ -15,10 +15,61 @@ import org.json.JSONObject
  * through MediaStore and can list without a storage permission (it sees the files it saved).
  */
 object Vault {
+    const val DEFAULT_FOLDER = "stash"
+    const val LEGACY_FOLDER = "Stash"
+
     /** Relative path of the default base folder in shared storage, with MediaStore's trailing slash. */
     val DEFAULT_RELATIVE: String = "${Environment.DIRECTORY_DOWNLOADS}/$DEFAULT_FOLDER/"
 
-    fun baseName(ctx: Context): String = Store.folderName(ctx) ?: "Downloads/$DEFAULT_FOLDER"
+    @Volatile
+    private var cachedDefaultFolder: String? = null
+
+    /**
+     * Picks the default folder name under [downloadsDir], keeping an existing `Stash` folder
+     * without moving or renaming anyone's files.
+     */
+    internal fun resolveDefaultFolder(downloadsDir: String, existingRelativePaths: Sequence<String>): String {
+        val legacyPrefix = "$downloadsDir/$LEGACY_FOLDER/"
+        val currentPrefix = "$downloadsDir/$DEFAULT_FOLDER/"
+        for (raw in existingRelativePaths) {
+            if (raw.startsWith(legacyPrefix, ignoreCase = false)) return LEGACY_FOLDER
+            if (raw.startsWith(currentPrefix, ignoreCase = false)) return DEFAULT_FOLDER
+        }
+        return DEFAULT_FOLDER
+    }
+
+    /** Active default folder name: `Stash` if it already exists in shared storage, else `stash`. */
+    fun activeFolder(ctx: Context): String {
+        cachedDefaultFolder?.let { return it }
+        val downloads = Environment.DIRECTORY_DOWNLOADS
+        val existing = mutableListOf<String>()
+        runCatching {
+            ctx.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads.RELATIVE_PATH),
+                "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                arrayOf("$downloads/$DEFAULT_FOLDER/%"),
+                null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    c.getString(0)?.let(existing::add)
+                }
+            }
+        }
+        if (existing.isEmpty()) {
+            runCatching {
+                val parent = Environment.getExternalStoragePublicDirectory(downloads)
+                parent.list()?.firstOrNull { it.equals(LEGACY_FOLDER, ignoreCase = true) }?.let {
+                    existing.add("$downloads/$it/")
+                }
+            }
+        }
+        return resolveDefaultFolder(downloads, existing.asSequence()).also { cachedDefaultFolder = it }
+    }
+
+    fun activeRelative(ctx: Context): String = "${Environment.DIRECTORY_DOWNLOADS}/${activeFolder(ctx)}/"
+
+    fun baseName(ctx: Context): String = Store.folderName(ctx) ?: "Downloads/${activeFolder(ctx)}"
 
     fun list(ctx: Context, rel: String): JSONObject {
         val tree = Store.folder(ctx)
@@ -50,7 +101,7 @@ object Vault {
         if (tree != null) return safFind(ctx, tree, rel)
         val dir = rel.substringBeforeLast('/', "")
         val name = rel.substringAfterLast('/')
-        val relative = DEFAULT_RELATIVE + if (dir.isEmpty()) "" else "$dir/"
+        val relative = activeRelative(ctx) + if (dir.isEmpty()) "" else "$dir/"
         ctx.contentResolver.query(
             MediaStore.Downloads.EXTERNAL_CONTENT_URI,
             arrayOf(MediaStore.Downloads._ID),
@@ -70,8 +121,8 @@ object Vault {
             ctx.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (!c.moveToFirst()) return null
                 val relative = c.getString(0).orEmpty()
-                if (!relative.startsWith(DEFAULT_RELATIVE)) return null
-                (relative.removePrefix(DEFAULT_RELATIVE) + c.getString(1).orEmpty()).trim('/')
+                if (!relative.startsWith(DEFAULT_RELATIVE, ignoreCase = true)) return null
+                (relative.substring(DEFAULT_RELATIVE.length) + c.getString(1).orEmpty()).trim('/')
             }
         }.getOrNull()
     }
@@ -125,7 +176,7 @@ object Vault {
         return DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
     }
 
-    /** Files the app saved below Downloads/Stash, as MediaStore lists them (folders are implied by paths). */
+    /** Files the app saved below Downloads/stash (or an existing Downloads/Stash), as MediaStore lists them. */
     private fun mediaEntries(ctx: Context, rel: String): List<BridgeJson.RawEntry> {
         data class Row(val dir: String, val name: String, val size: Long, val modified: Long, val id: Long)
         val rows = mutableListOf<Row>()
@@ -136,10 +187,14 @@ object Vault {
             "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.IS_PENDING} = 0",
             arrayOf("$DEFAULT_RELATIVE%"), null,
         )?.use { c ->
-            while (c.moveToNext()) rows += Row(
-                c.getString(0).orEmpty().removePrefix(DEFAULT_RELATIVE).trim('/'), c.getString(1).orEmpty(),
-                if (c.isNull(2)) 0 else c.getLong(2), if (c.isNull(3)) 0 else c.getLong(3), c.getLong(4),
-            )
+            while (c.moveToNext()) {
+                val raw = c.getString(0).orEmpty()
+                val tail = if (raw.startsWith(DEFAULT_RELATIVE, ignoreCase = true)) raw.substring(DEFAULT_RELATIVE.length) else raw
+                rows += Row(
+                    tail.trim('/'), c.getString(1).orEmpty(),
+                    if (c.isNull(2)) 0 else c.getLong(2), if (c.isNull(3)) 0 else c.getLong(3), c.getLong(4),
+                )
+            }
         }
         val out = mutableListOf<BridgeJson.RawEntry>()
         rows.filter { it.dir.equals(rel, ignoreCase = true) }.forEach {
@@ -158,6 +213,4 @@ object Vault {
             }
         return out
     }
-
-    const val DEFAULT_FOLDER = "Stash"
 }

@@ -10,7 +10,7 @@ let root, ctx, done, step, land, geo, tapAt, pressAt, slide, folder, granted, bu
 
 export function mount(el, c, onDone) {
   root = el; ctx = c; done = onDone; step = 1; tapAt = pressAt = 0; slide = null; busy = false; alive = true;
-  folder = c.info?.folder || 'Downloads/Stash'; granted = { notifications: false, storage: false };
+  folder = c.info?.folder || 'Downloads/stash'; granted = { notifications: false, storage: false };
   el.classList.add('s-first');
   el.innerHTML = '<canvas class="bgc" aria-hidden="true"></canvas><button class="btc" type="button"><canvas aria-hidden="true"></canvas></button><div class="dots" role="img"><i></i><i></i></div><div class="ob"></div>';
   paint($('.bgc', el), background);
@@ -53,7 +53,7 @@ function body() {
   };
   return {
     top: '<h3>Where should saves go?</h3><p>stash sorts everything inside this folder.</p>',
-    bottom: `<p class="pd">${sv(FOLD, 1.8, 18)}<span>Default: <b>${esc(folder.replace('Downloads/Stash', 'Download / stash'))}</b></span></p><div class="bts"><button class="gb wh" type="button" data-a="finish">Use this folder</button>${ctx.host.kind === 'android' ? '<button class="gb ln" type="button" data-a="choose">Choose another folder</button>' : ''}</div>`,
+    bottom: `<p class="pd">${sv(FOLD, 1.8, 18)}<span>Default: <b>${esc(folder)}</b></span></p><div class="bts"><button class="gb wh" type="button" data-a="finish">Use this folder</button>${ctx.host.kind === 'android' ? '<button class="gb ln" type="button" data-a="choose">Choose another folder</button>' : ''}</div>`,
   };
 }
 /** Puts the words, the buttons and the coin where this window wants them. */

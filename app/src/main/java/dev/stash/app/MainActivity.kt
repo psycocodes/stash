@@ -128,7 +128,7 @@ class MainActivity : Activity() {
         val prefs = Core.ok(Core.jobs()).getJSONObject("prefs")
         options = OptionsView(ctx, prefs, menus) { o -> runCatching { Core.ok(Core.setPrefs(o.toString())) } }
 
-        stash = Ui.primary(ctx, "Stash").apply {
+        stash = Ui.primary(ctx, "stash").apply {
             isEnabled = false
             alpha = 0.35f
             setOnClickListener { submit() }

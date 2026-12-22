@@ -69,12 +69,12 @@ and Firefox from the same source.
 
 ### N9. Timing: part of a video, and when a recording stops (P1)
 
-Agreed on 17 December in "Stash: screens, round 3" (F4 and F10), and left out of this file until 22 December. It lives in
+Agreed on 17 December in "stash: screens, round 3" (F4 and F10), and left out of this file until 22 December. It lives in
 **Customize** only, not on the sheet's strip, because few people use it.
 
 - **Video and audio:** a "Part" row, "Whole" until changed. It opens "Part of the video": Start and End to type into, a bar with two
   handles, "5:35 of 42:10 will be saved", "Find the time on YouTube", and "Use the whole video". The main button becomes
-  "Stash this part" with the new size. The length is read ahead, so the bar is ready when the page opens.
+  "stash this part" with the new size. The length is read ahead, so the bar is ready when the page opens.
 - **Live:** a "Stop after" row: when I stop it, after 30 minutes, 1 hour, 2 hours, or at 23:00. It can still be stopped by hand,
   and what was recorded is kept.
 - **Playlists:** no Part for the whole list.
@@ -85,7 +85,7 @@ Agreed on 17 December in "Stash: screens, round 3" (F4 and F10), and left out of
 - **Height (owner, 22 December):** every page of the popup is only as tall as its content: the sheet, Customize, Part and Stop after.
   The mock-ups leave a large gap above the button; do not copy it. The sheet's height moves smoothly between pages, and only a
   page too tall for the screen scrolls, with the button pinned.
-- **On the closed sheet:** a chosen part shows next to the length, as "12:30–18:05".
+- **On the closed sheet:** when a part is chosen, the card shows three right-aligned lines: `PART`, the range (e.g. `12:30–18:05`), and `of 42:10` small and muted below. With no part chosen it stays `LENGTH` over `42:10`.
 
 ## Shared data contract
 

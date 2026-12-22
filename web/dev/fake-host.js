@@ -64,7 +64,7 @@
   const host = window.stashHost = {
     kind: o.kind,
     paired: () => true,
-    info: async () => ({ app: 'stash', version: 'dev', folder: 'Downloads/Stash' }),
+    info: async () => ({ app: 'stash', version: 'dev', folder: 'Downloads/stash' }),
     changes: async (since, ms) => { if (since >= rev) await wait(Math.min(ms, o.kind === 'android' ? 0 : 400)); return { full: !since, rev, jobs: structuredClone(jobs), removed: [...gone] } },
     async submit({ url, text, mode, playlist }) {
       const found = linksIn(text || url), skipped = [], made = [];

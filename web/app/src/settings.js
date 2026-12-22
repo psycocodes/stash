@@ -35,7 +35,7 @@ const toggle = (icon, k, title, sub) => [icon, title, sub, sw(k, title)];
 function groups() {
   const android = ctx.host.kind === 'android', system = android && !!ctx.host.openSystem;
   const q = QUAL.find(x => x[0] == (prefs.max_height ?? null)) || [prefs.max_height, prefs.max_height + 'p', `Best, up to ${prefs.max_height}p`];
-  const a = AUD.find(x => x[0] === !!prefs.compat), folder = esc(ctx.info?.folder || 'Downloads/Stash'), where = android ? 'on this phone' : 'on your computer';
+  const a = AUD.find(x => x[0] === !!prefs.compat), folder = esc(ctx.info?.folder || 'Downloads/stash'), where = android ? 'on this phone' : 'on your computer';
   return [['DOWNLOADS', [android && [IC.dl, 'At once', 'How many download at the same time', onceCtl(), 'once'],
     android && toggle(IC.wifi, 'wifiOnly', 'Wi-Fi only', 'Wait for Wi-Fi before starting'),
     [IC.q, 'Video quality', q[2], chev, 'qual'], [IC.mu, 'Audio only saves as', a[0] ? 'M4A' : 'Original format', chev, 'aud'],
@@ -95,7 +95,7 @@ function pick(title, note, opts) {
   $$('[data-i]', d).forEach(e => e.onclick = () => { d.close(); opts[+e.dataset.i][3]() });
 }
 function baseSheet() {
-  const android = ctx.host.kind === 'android', folder = esc(ctx.info?.folder || 'Downloads/Stash');
+  const android = ctx.host.kind === 'android', folder = esc(ctx.info?.folder || 'Downloads/stash');
   const d = sheet('Base folder', `<h2>Base folder</h2><p>Everything stash saves goes in here. Folder rules sort it into folders inside.</p>
  <div class="opts"><div class="opt" aria-pressed="true"><span>${folder}<small>${android ? 'On this phone' : 'On your computer · set with stash serve --out'}</small></span><em aria-hidden="true">✓</em></div></div>
  ${android ? '<button type="button" class="main" data-c>Choose another folder</button>' : ''}<p class="fine">Changing it only affects new downloads. What you already have stays where it is.</p>`);

@@ -595,7 +595,7 @@ internal object StashNotifications {
         val uri = saved?.optJSONArray("results")?.optString(0)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
         val rel = uri?.let { runCatching { Vault.relOf(ctx, it.toString()) }.getOrNull() }
         val folder = (rel?.substringBeforeLast('/', "") ?: job.str("folder").orEmpty()).substringAfterLast('/')
-            .ifEmpty { Store.folderName(ctx) ?: Vault.DEFAULT_FOLDER }
+            .ifEmpty { Store.folderName(ctx) ?: Vault.activeFolder(ctx) }
         val title = job.str("title")
             ?: uri?.let { runCatching { Saf.name(ctx.contentResolver, it) }.getOrNull() }
             ?: job.str("url") ?: "Download"

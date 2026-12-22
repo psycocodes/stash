@@ -21,7 +21,7 @@ export function mount(el, arg, c) {
 export function unmount() { alive = false; clearTimeout(timer) }
 
 const pathOf = f => { const up = folders.find(x => x.id === f.parent); return up ? pathOf(up) + '/' + f.name : f.name };
-const base = () => ctx.info?.folder || 'Downloads/Stash';
+const base = () => ctx.info?.folder || 'Downloads/stash';
 
 async function load() {
   try {

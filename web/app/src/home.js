@@ -98,7 +98,7 @@ function preview() {
   if (l.length > 1) { pv.innerHTML = `<b>${l.length} links</b><ul>${l.map(x => `<li><b>${esc(site(x.url))}</b><span>${esc(shortLink(x.url))}</span></li>`).join('')}</ul>`; return }
   const { url } = l[0];
   if (info?.url !== url) { info = { url }; choice = 'one'; look(info) }
-  const list = videoInList(url), where = info.folder === undefined ? '' : `, goes to ${info.folder ?? ctx.info?.folder ?? 'Downloads/Stash'}`;
+  const list = videoInList(url), where = info.folder === undefined ? '' : `, goes to ${info.folder ?? ctx.info?.folder ?? 'Downloads/stash'}`;
   pv.innerHTML = `<div class="one"><span class="pic" style="background:${marble(url)}"></span><span class="tx"><b>${esc(info.title || shortLink(url))}</b><small>${info.kind === 'playlist' && !list ? 'Playlist, ' : ''}${esc(site(url))}${esc(where)}</small></span></div>${list ? `<div class="seg2" role="group" aria-label="What to stash"><button type="button" data-v="one" aria-pressed="${choice === 'one'}">Just this video</button><button type="button" data-v="all" aria-pressed="${choice === 'all'}">Whole playlist</button></div>` : ''}`;
   if (info.thumbnail) {
     const img = Object.assign(new Image(), { className: 'pic', alt: '', referrerPolicy: 'no-referrer' });
