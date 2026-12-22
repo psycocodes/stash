@@ -313,8 +313,9 @@ function draw(dt){t+=dt;travel+=dt*(.22+p*.9);
     const r=.78,[px,py]=proj(c.th,c.z,r,t),s=F/c.z;const sc=s*(small?.0021:.0016);
     const k=(c.z-Z0)/(Z1-Z0);const al=Math.min(1,(c.z-.75)*2.2)*Math.max(0,1-Math.pow(k,1.4)*1.15);if(al<=.01)continue;
     const dx=px-cx,dy=py-cy,ang=Math.atan2(dy,dx);const fs=.42+.25*(1-k);
-    const ux=Math.sin(ang),uy=-Math.cos(ang),vx=Math.cos(ang),vy=Math.sin(ang);const sw=sprites[c.s];if(!sw)continue;
-    x.globalAlpha=al;x.setTransform(DPR*ux*sc,DPR*uy*sc,DPR*vx*sc*fs,DPR*vy*sc*fs,DPR*px,DPR*py);x.drawImage(sw,-110,-135);x.setTransform(DPR,0,0,DPR,0,0);x.globalAlpha=1}
+    let ux=Math.sin(ang),uy=-Math.cos(ang),vx=Math.cos(ang),vy=Math.sin(ang);if(vy<0){ux=-ux;uy=-uy;vx=-vx;vy=-vy}
+    const inText=small?py>H*.6:(px<W*.46&&py>H*.48);const al2=inText?al*.18:al;const sw=sprites[c.s];if(!sw)continue;
+    x.globalAlpha=al2;x.setTransform(DPR*ux*sc,DPR*uy*sc,DPR*vx*sc*fs,DPR*vy*sc*fs,DPR*px,DPR*py);x.drawImage(sw,-110,-135);x.setTransform(DPR,0,0,DPR,0,0);x.globalAlpha=1}
   flash*=.92;
   // the stash mark at the centre
   const ms=(small?3.6:4.2)*(1+p*1.2);x.fillStyle='#9FF0E4';x.shadowColor='rgba(159,240,228,.8)';x.shadowBlur=16+flash*20;
