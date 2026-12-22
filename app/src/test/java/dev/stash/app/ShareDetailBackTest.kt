@@ -15,6 +15,8 @@ class ShareDetailBackTest {
         assertEquals(customize, nextDetailBackPage(chooser, customize, chooser))
         assertEquals(sheet, nextDetailBackPage(chooser, sheet, chooser))
         assertEquals(sheet, nextDetailBackPage(customize, sheet, chooser))
+        assertEquals(customize, nextDetailBackPage(ShareSheetPage.PART, sheet, chooser))
+        assertEquals(customize, nextDetailBackPage(ShareSheetPage.STOP_AFTER, sheet, chooser))
         assertEquals(sheet, nextDetailBackPage(sheet, sheet, chooser))
     }
 }

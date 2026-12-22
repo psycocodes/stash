@@ -449,6 +449,7 @@ object ShareProbe {
             val opts = row.options(itemSettings, automatic, allowClosest).engineOptions(
                 if (row.kind == ShareKind.PLAYLIST) true else if (snapshot.kind == ShareKind.PLAYLIST) false
                 else row.data.optJSONObject("options")?.let { if (it.isNull("playlist")) null else it.getBoolean("playlist") },
+                includeTiming = snapshot.kind != ShareKind.PLAYLIST && row.kind != ShareKind.PLAYLIST,
             )
             url to opts.toString()
         }

@@ -390,6 +390,20 @@ internal class StashLandscapeT4(
         contentArea.addView(scroll, FrameLayout.LayoutParams(-1, -1))
     }
 
+    fun bindCustomView(title: String, view: View) {
+        tabsBar.visibility = GONE
+        oneItemTitle.visibility = VISIBLE
+        oneItemTitle.text = title
+        oneItemCount.visibility = GONE
+        previewChip.visibility = VISIBLE
+        oneItemReset.visibility = GONE
+        if (view.parent !== contentArea) {
+            contentArea.removeAllViews()
+            contentArea.addView(view, FrameLayout.LayoutParams(-1, -1))
+        }
+        contentScroll = view as? ScrollView
+    }
+
     private fun compactChip(label: String, on: Boolean, onClick: () -> Unit) =
         stashText(context, label, 11, if (on) R.color.on_accent else R.color.text_2, if (on) 600 else 400).apply {
             gravity = Gravity.CENTER

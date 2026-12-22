@@ -82,6 +82,7 @@ class StashCard(context: Context) : FrameLayout(context) {
     private var skeletonShown = false
     private var fileSize = false
     private var targetNumber = ""
+    private var partRange: String? = null
     private var statTickActive = false
     private var dissolve: ValueAnimator? = null
     private var reducedFade: Runnable? = null
@@ -181,6 +182,7 @@ class StashCard(context: Context) : FrameLayout(context) {
         skeletonShown = false
         fileSize = false
         targetNumber = ""
+        partRange = null
         ready.visibility = INVISIBLE
         ready.alpha = 1f
         skeleton.visibility = VISIBLE
@@ -233,13 +235,29 @@ class StashCard(context: Context) : FrameLayout(context) {
         applyRenderedNumber(number)
     }
 
+    fun updatePartRange(range: String?) {
+        if (partRange == range) return
+        partRange = range
+        if (revealed && !statTickActive) applyRenderedNumber(targetNumber)
+    }
+
     private fun applyRenderedNumber(number: String) {
         val unit = if (fileSize) number.lastIndexOf(' ') else -1
-        ready.number.text = if (unit > 0) SpannableString(number).apply {
-            setSpan(RelativeSizeSpan(14f / 30f), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(TypefaceSpan(Ui.font(context, 500)), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(ForegroundColorSpan(0xc7ffffff.toInt()), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        } else number
+        val range = partRange?.takeIf { !fileSize && number.isNotBlank() }
+        ready.number.text = when {
+            unit > 0 -> SpannableString(number).apply {
+                setSpan(RelativeSizeSpan(14f / 30f), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(TypefaceSpan(Ui.font(context, 500)), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(0xc7ffffff.toInt()), unit + 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            range != null -> SpannableString("$number\u2002$range").apply {
+                val start = number.length + 1
+                setSpan(RelativeSizeSpan(13f / 30f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(TypefaceSpan(Ui.font(context, 500, mono = true)), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(0xd1ffffff.toInt()), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            else -> number
+        }
         ready.stat.visibility = if (number.isBlank()) GONE else VISIBLE
     }
 

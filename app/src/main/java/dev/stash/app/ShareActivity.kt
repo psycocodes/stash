@@ -55,7 +55,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /** Share entry point, with a single card from the first frame through queue hand-off. */
-internal enum class ShareSheetPage { SHEET, CUSTOMIZE, CHOOSER, ONE_ITEM }
+internal enum class ShareSheetPage { SHEET, CUSTOMIZE, CHOOSER, ONE_ITEM, PART, STOP_AFTER }
 
 private typealias Page = ShareSheetPage
 
@@ -144,6 +144,8 @@ class ShareActivity : Activity() {
     private var chooser: StashChooser? = null
     private var customize: StashCustomize? = null
     private var oneItem: StashOneItem? = null
+    private var partView: StashPartView? = null
+    private var stopAfterView: StashStopAfterView? = null
     private var landscapeT4: StashLandscapeT4? = null
     private var morphActive = false
     private var expandAnimator: ValueAnimator? = null
@@ -691,7 +693,14 @@ class ShareActivity : Activity() {
         when (data.kind) {
             ShareKind.PLAYLIST -> card.updateNumber(cardNumber(data), data.playlistLabels(selected).cardLabel)
             ShareKind.LINKS -> card.updateNumber(cardNumber(data))
-            else -> Unit
+            ShareKind.VIDEO -> {
+                if (canChoosePart(data)) {
+                    card.updatePartRange(formatPartRange(settings.start, settings.end, data.duration))
+                } else {
+                    card.updatePartRange(null)
+                }
+            }
+            else -> card.updatePartRange(null)
         }
         footer.text = flow.error ?: if (Store.needsShareFolder(this)) "Choose a folder" else "Saves to ${Store.shareFolderName(this)}"
         footer.setTextColor(getColor(if (flow.error == null) R.color.muted else R.color.error))
@@ -733,7 +742,7 @@ class ShareActivity : Activity() {
         val totalCount = if (data.kind == ShareKind.PLAYLIST) data.selected.size else data.items.size
         val hasItems = data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS
         val mixed = data.hasMixedMedia(selected)
-        val download = downloadSettings(data)
+        val download = customizeDownloadSettings(data)
         val embed = when {
             data.canEmbedThumbnail(settings) -> StashToggle("Embed thumbnail", settings.embedThumbnail) {
                 setSettings(settings.copy(embedThumbnail = it))
@@ -778,6 +787,16 @@ class ShareActivity : Activity() {
                         settings = oneItemSettings(data, idx),
                         customized = isItemCustomized(idx, settings, flow.itemOverrides),
                     )
+                }
+                Page.PART -> {
+                    expanded.titleView.text = "Part of the video"
+                    expanded.count.text = ""
+                    partView?.bind(title(data), miniMeta(data), drawnThumbnail, settings.start, settings.end)
+                }
+                Page.STOP_AFTER -> {
+                    expanded.titleView.text = "Stop after"
+                    expanded.count.text = ""
+                    stopAfterView?.bind(StopPreset.fromSettings(settings))
                 }
                 else -> {
                     expanded.titleView.text = "Customize"
@@ -831,6 +850,18 @@ class ShareActivity : Activity() {
                     )
                     return@let
                 }
+            }
+            if (flow.page == Page.PART) {
+                val pv = partView ?: createPartView(data, compact = true).also { partView = it }
+                pv.bind(title(data), miniMeta(data), drawnThumbnail, settings.start, settings.end)
+                t4.bindCustomView("Part of the video", pv)
+                return@let
+            }
+            if (flow.page == Page.STOP_AFTER) {
+                val sv = stopAfterView ?: createStopAfterView(compact = true).also { stopAfterView = it }
+                sv.bind(StopPreset.fromSettings(settings))
+                t4.bindCustomView("Stop after", sv)
+                return@let
             }
             val downloadTiles = buildList {
                 if (mixed) {
@@ -901,6 +932,7 @@ class ShareActivity : Activity() {
         }
         drawnThumbnail = flow.thumbnail
         card.deck = data.kind == ShareKind.PLAYLIST || data.kind == ShareKind.LINKS
+        card.updatePartRange(if (canChoosePart(data)) formatPartRange(settings.start, settings.end, data.duration) else null)
         card.reveal(source(data), meta(data), title(data), label, number, drawnThumbnail,
             live = data.kind == ShareKind.LIVE, file = data.kind == ShareKind.FILE, links = data.kind == ShareKind.LINKS, animate = animateReady)
         syncDraft()
@@ -1061,21 +1093,23 @@ class ShareActivity : Activity() {
     private fun cardNumber(data: ShareSnapshot) = if (selected == data.selected) "${data.items.size}" else "${selected.size}/${data.items.size}"
 
     private fun updateAction(button: StashActionButton, data: ShareSnapshot, enabled: Boolean) {
-        val size = stashSize(data.bytes(settings, flow.itemOverrides, selected))
+        val fullBytes = data.bytes(settings, flow.itemOverrides, selected)
+        val partActive = canChoosePart(data) && isPartActive(settings.start, settings.end, data.duration)
         val n = selected.size
-        val label = if (flow.busy) {
-            "Stashing…"
-        } else {
-            stashActionLabel(
+        val (label, detail) = when {
+            flow.busy -> "Stashing…" to null
+            partActive -> "Stash this part" to stashSize(estimatePartBytes(fullBytes, settings.start, settings.end, data.duration))
+            data.kind == ShareKind.LIVE -> "Record live" to StopPreset.fromSettings(settings).buttonDetail
+            else -> stashActionLabel(
                 kind = data.kind,
                 allKinds = data.rows.map { it.mediaKind },
                 selectedKinds = selected.sorted().mapNotNull { data.rows.getOrNull(it)?.mediaKind },
                 selectedCount = n,
                 hasAttachments = flow.request.hasAttachments,
                 isGif = data.isGif,
-            )
+            ) to stashSize(fullBytes)
         }
-        button.setLabel(label, size.takeUnless { flow.busy }, enabled && n > 0, live = data.kind == ShareKind.LIVE && !flow.busy)
+        button.setLabel(label, detail, enabled && n > 0, live = data.kind == ShareKind.LIVE && !flow.busy)
     }
 
     private fun stripSettings(data: ShareSnapshot): List<StashSetting> = when (data.kind) {
@@ -1100,7 +1134,6 @@ class ShareActivity : Activity() {
 
     private fun downloadSettings(data: ShareSnapshot): List<StashSetting> = when (data.kind) {
         ShareKind.LIVE -> listOf(
-            StashSetting("Stop after", "I stop it", listOf(StashChoice("I stop it", null, true) {})),
             StashSetting("Format", data.liveFormat?.uppercase()?.let { "$it · as aired" } ?: "As aired"),
         )
         ShareKind.FILE -> emptyList()
@@ -1110,6 +1143,82 @@ class ShareActivity : Activity() {
             else -> emptyList()
         }
     }
+
+    private fun customizeDownloadSettings(data: ShareSnapshot): List<StashSetting> = when (data.kind) {
+        ShareKind.LIVE -> listOf(
+            StashSetting("Stop after", StopPreset.fromSettings(settings).customizeValue, open = {
+                openStopAfter()
+            }),
+            StashSetting("Format", data.liveFormat?.uppercase()?.let { "$it · as aired" } ?: "As aired"),
+        )
+        else -> {
+            val base = downloadSettings(data)
+            if (canChoosePart(data)) {
+                val partLabel = formatPartRange(settings.start, settings.end, data.duration) ?: "Whole"
+                base + StashSetting("Part", partLabel, open = { openPart() })
+            } else {
+                base
+            }
+        }
+    }
+
+    private fun openPart() {
+        val data = snapshot ?: return
+        if (!canChoosePart(data) || flow.busy) return
+        if (isLandscape) {
+            flow.page = Page.PART
+            render()
+        } else {
+            showDetail(Page.PART, animate = false)
+        }
+    }
+
+    private fun openStopAfter() {
+        val data = snapshot ?: return
+        if (data.kind != ShareKind.LIVE || flow.busy) return
+        if (isLandscape) {
+            flow.page = Page.STOP_AFTER
+            render()
+        } else {
+            showDetail(Page.STOP_AFTER, animate = false)
+        }
+    }
+
+    private fun createPartView(data: ShareSnapshot, compact: Boolean): StashPartView {
+        val duration = data.duration ?: 1L
+        val url = data.data.str("url")
+        val yt = isYouTubeUrl(url, data.host)
+        return StashPartView(
+            this,
+            durationSeconds = duration,
+            showYouTubeLink = yt && url != null,
+            compact = compact,
+            onRangeChange = { start, end ->
+                setSettings(settings.copy(start = start, end = end))
+            },
+            onFindOnYouTube = { startSec ->
+                val targetUrl = url?.let { youtubeUrlAt(it, startSec) } ?: return@StashPartView
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                }.onFailure {
+                    flow.error = "Could not open YouTube"
+                    render()
+                }
+            },
+            onUseWhole = {
+                setSettings(settings.copy(start = null, end = null))
+            },
+        )
+    }
+
+    private fun createStopAfterView(compact: Boolean): StashStopAfterView = StashStopAfterView(
+        this,
+        compact = compact,
+        onSelect = { preset ->
+            val (after, at) = preset.toEngineTiming(System.currentTimeMillis() / 1000L)
+            setSettings(settings.copy(stopAfter = after, stopAt = at))
+        },
+    )
 
     private fun hasConfigurableMedia(data: ShareSnapshot) = !data.isGif &&
         data.rows.any { it.available && !it.fixed && it.mediaKind != ShareMediaKind.GIF } &&
@@ -1341,6 +1450,13 @@ class ShareActivity : Activity() {
                 flow.landscapeTab = StashLandscapeT4.Tab.ITEMS
                 render()
             }
+            flow.page == Page.PART || flow.page == Page.STOP_AFTER -> {
+                flow.page = Page.CUSTOMIZE
+                flow.landscapeTab = StashLandscapeT4.Tab.DOWNLOAD
+                partView = null
+                stopAfterView = null
+                render()
+            }
             else -> closeDetail()
         }
     }
@@ -1385,6 +1501,8 @@ class ShareActivity : Activity() {
         }
         full.titleView.text = when (page) {
             Page.CUSTOMIZE -> "Customize"
+            Page.PART -> "Part of the video"
+            Page.STOP_AFTER -> "Stop after"
             Page.ONE_ITEM -> data.items.getOrNull(flow.oneItemIndex ?: 0)?.title ?: "Item"
             else -> when {
                 data.kind == ShareKind.PLAYLIST -> data.playlistLabels(selected).chooserTitle
@@ -1396,10 +1514,24 @@ class ShareActivity : Activity() {
         chooser = null
         customize = null
         oneItem = null
+        partView = null
+        stopAfterView = null
         when (page) {
             Page.CUSTOMIZE -> {
                 customize = StashCustomize(this, menus).also {
                     it.preview(title(data), miniMeta(data), drawnThumbnail)
+                    full.body.addView(it, LinearLayout.LayoutParams(-1, -1))
+                }
+            }
+            Page.PART -> {
+                partView = createPartView(data, compact = false).also {
+                    it.bind(title(data), miniMeta(data), drawnThumbnail, settings.start, settings.end)
+                    full.body.addView(it, LinearLayout.LayoutParams(-1, -1))
+                }
+            }
+            Page.STOP_AFTER -> {
+                stopAfterView = createStopAfterView(compact = false).also {
+                    it.bind(StopPreset.fromSettings(settings))
                     full.body.addView(it, LinearLayout.LayoutParams(-1, -1))
                 }
             }
@@ -1620,11 +1752,15 @@ class ShareActivity : Activity() {
         chooser = null
         customize = null
         oneItem = null
+        partView = null
+        stopAfterView = null
     }
 
     private fun removeLandscapeT4View() {
         landscapeT4?.let { if (it.parent === sheetShell) sheetShell.removeView(it) }
         landscapeT4 = null
+        partView = null
+        stopAfterView = null
     }
 
     private fun compactHeight(): Float {
@@ -1662,6 +1798,22 @@ class ShareActivity : Activity() {
                 inner.measuredHeight
             } ?: 0
             Page.ONE_ITEM -> oneItem?.let { sv ->
+                val inner = sv.getChildAt(0) ?: return@let 0
+                inner.measure(
+                    View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.UNSPECIFIED,
+                )
+                inner.measuredHeight
+            } ?: 0
+            Page.PART -> partView?.let { sv ->
+                val inner = sv.getChildAt(0) ?: return@let 0
+                inner.measure(
+                    View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.UNSPECIFIED,
+                )
+                inner.measuredHeight
+            } ?: 0
+            Page.STOP_AFTER -> stopAfterView?.let { sv ->
                 val inner = sv.getChildAt(0) ?: return@let 0
                 inner.measure(
                     View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
@@ -2247,7 +2399,7 @@ class ShareActivity : Activity() {
             Page.SHEET -> {
                 closeDetail()
             }
-            Page.ONE_ITEM -> Unit
+            Page.ONE_ITEM, Page.PART, Page.STOP_AFTER -> Unit
         }
     }
 
@@ -2302,6 +2454,10 @@ class ShareActivity : Activity() {
             outState.putBoolean("remember", s.remember)
             outState.putBoolean("embedThumbnail", s.embedThumbnail)
             outState.putBoolean("playlistFolder", s.playlistFolder)
+            s.start?.let { outState.putDouble("timingStart", it) }
+            s.end?.let { outState.putDouble("timingEnd", it) }
+            s.stopAfter?.let { outState.putLong("timingStopAfter", it) }
+            s.stopAt?.let { outState.putLong("timingStopAt", it) }
         }
         if (flow.itemOverrides.isNotEmpty()) {
             val ov = org.json.JSONObject()
@@ -2344,6 +2500,10 @@ class ShareActivity : Activity() {
                 remember = saved.getBoolean("remember"),
                 embedThumbnail = saved.getBoolean("embedThumbnail"),
                 playlistFolder = saved.getBoolean("playlistFolder", true),
+                start = if (saved.containsKey("timingStart")) saved.getDouble("timingStart") else null,
+                end = if (saved.containsKey("timingEnd")) saved.getDouble("timingEnd") else null,
+                stopAfter = if (saved.containsKey("timingStopAfter")) saved.getLong("timingStopAfter") else null,
+                stopAt = if (saved.containsKey("timingStopAt")) saved.getLong("timingStopAt") else null,
             )
         }
         saved.getString("itemOverrides")?.let { json ->
@@ -2739,6 +2899,7 @@ internal fun nextDetailBackPage(
     oneItemReturnPage: ShareSheetPage,
 ): ShareSheetPage = when (currentPage) {
     ShareSheetPage.ONE_ITEM -> oneItemReturnPage
+    ShareSheetPage.PART, ShareSheetPage.STOP_AFTER -> ShareSheetPage.CUSTOMIZE
     ShareSheetPage.CHOOSER -> if (chooserReturnPage == ShareSheetPage.CUSTOMIZE) ShareSheetPage.CUSTOMIZE else ShareSheetPage.SHEET
     ShareSheetPage.CUSTOMIZE, ShareSheetPage.SHEET -> ShareSheetPage.SHEET
 }

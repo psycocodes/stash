@@ -29,14 +29,39 @@ data class ShareSettings(
     val remember: Boolean = false,
     val embedThumbnail: Boolean = false,
     val playlistFolder: Boolean = true,
+    val start: Double? = null,
+    val end: Double? = null,
+    val stopAfter: Long? = null,
+    val stopAt: Long? = null,
 ) {
-    internal fun engineOptions(playlist: Boolean? = null): JSONObject = JSONObject()
+    internal fun engineOptions(playlist: Boolean? = null, includeTiming: Boolean = false): JSONObject = JSONObject()
         .put("mode", mode).put("max_height", maxHeight ?: JSONObject.NULL).put("compat", compat)
         .put("subtitles", subtitles).put("playlist", playlist ?: JSONObject.NULL)
+        .apply {
+            if (includeTiming) {
+                if (start != null && start > 0.0) put("start", start)
+                if (end != null) put("end", end)
+                if (stopAfter != null) put("stop_after", stopAfter)
+                if (stopAt != null) put("stop_at", stopAt)
+            }
+        }
 
     internal fun validate() {
         if (mode != "video" && mode != "audio") throw CoreError("Choose a download format")
         if (maxHeight != null && maxHeight !in 144..4320) throw CoreError("Choose a valid video quality")
+        val maxSec = 7L * 24 * 3600
+        if (start != null && (start.isNaN() || start < 0.0 || start > maxSec)) {
+            throw CoreError("Choose a valid start time")
+        }
+        if (end != null && (end.isNaN() || end < 0.0 || end > maxSec)) {
+            throw CoreError("Choose a valid end time")
+        }
+        if (end != null && end - (start ?: 0.0) < 0.1) {
+            throw CoreError("The end of a part must come after its start")
+        }
+        if (stopAfter != null && stopAfter !in 1..maxSec) {
+            throw CoreError("Choose a valid stop time")
+        }
     }
 
     internal companion object {
@@ -165,7 +190,13 @@ internal class ShareRow(val data: JSONObject) {
         else choices.firstOrNull { it.matches(options) }?.bytes
 
     fun options(settings: ShareSettings, automatic: Boolean, allowClosest: Boolean = false): ShareSettings {
-        if (fixed) return ShareSettings(subtitles = false)
+        if (fixed) {
+            return if (kind == ShareKind.LIVE && !automatic) {
+                ShareSettings(subtitles = false, stopAfter = settings.stopAfter, stopAt = settings.stopAt)
+            } else {
+                ShareSettings(subtitles = false)
+            }
+        }
         val requested = if (automatic) this.settings else settings
         if (choices.isEmpty() || choices.any { it.matches(requested) }) return requested
         if (automatic || allowClosest) {
