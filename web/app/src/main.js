@@ -138,8 +138,11 @@ window.__stashBack = () => {
 
 /* ---- boot ---- */
 function splashAway() {
-  const s = $('#splash'); if (!s) return;
-  s.removeAttribute('id'); anim(s, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' }).finished.then(() => s.remove());
+  const s = $('#splash'); if (!s || s.inert) return;
+  s.inert = true; // its id stays: the splash's size and colour hang on it
+  // The arrow goes first, so it never shows over the one on Home.
+  anim(s.firstElementChild, [{ opacity: 1 }, { opacity: 0 }], { duration: 100, fill: 'forwards' });
+  anim(s, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: 100, easing: 'ease-out', fill: 'forwards' }).finished.then(() => s.remove());
   if (reduced()) s.remove();
 }
 function bare(mountIn) {
