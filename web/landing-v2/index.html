@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash · Stash away the internet</title>
+<meta name="claude:search" content="A dark, minimal landing page for stash, a personal downloader app. A live demo shows one link being stashed, slowed down, as a field of dots that light up piece by piece, then a ticket shows where the file was filed. Below are the ways to send a link, Vault folders with rules, and a platform picker with download steps.">
+<meta name="description" content="stash is a personal downloader. Paste or share a link and get the file on your own device.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;
+  --bg:#0b0b0b;--s0:#0e0e0e;--s1:#141414;--s2:#1b1b1b;--ln:#262626;--hl:#ffffff12;
+  --tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;
+  --acc:#9FF0E4;--accd:#1a968a;
+  --video:#ff6b5e;--audio:#5fd39a;--photo:#7fa8ff;--gif:#ffc466;--list:#b08cff;
+  --in:cubic-bezier(.2,.8,.2,1);--out:cubic-bezier(.4,0,1,1);
+  --mono:'Geist Mono',ui-monospace,monospace;
+  --pad:clamp(20px,4vw,48px);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.55 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:8px}
+.mono{font-family:var(--mono)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 var(--pad)}
+.lbl{font:500 11px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--t3)}
+kbd{font:500 10px/1 var(--mono);color:var(--t3);border:1px solid var(--ln);border-radius:5px;padding:3px 5px;margin-left:8px;vertical-align:1px}
+@media (hover:none){kbd{display:none}}
+
+/* scroll rule: the queue row's hairline, across the top of the page */
+.rule{position:fixed;left:0;right:0;top:0;height:2px;z-index:60;pointer-events:none}
+.rule i{display:block;height:100%;background:var(--acc);transform-origin:0 50%;transform:scaleX(0)}
+
+/* nav */
+header{position:fixed;left:0;right:0;top:0;z-index:50;padding-top:env(safe-area-inset-top)}
+header .bar{display:flex;align-items:center;gap:20px;height:64px}
+header::before{content:'';position:absolute;inset:0;background:#0b0b0bd9;border-bottom:1px solid var(--ln);opacity:0;transition:opacity .3s}
+header.solid::before{opacity:1}
+@supports (backdrop-filter:blur(1px)){header::before{background:#0b0b0b9e;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}}
+.brand{position:relative;display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:600;font-size:19px;letter-spacing:-.02em;min-height:44px}
+.brand svg{display:block}
+nav.links{position:relative;display:flex;gap:4px;margin-left:auto}
+nav.links a{text-decoration:none;color:var(--t2);font-size:14px;padding:10px 12px;border-radius:10px;min-height:44px;display:flex;align-items:center}
+nav.links a:hover{color:var(--tx);background:#ffffff0a}
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 22px;border-radius:24px;border:0;cursor:pointer;font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:transform .2s var(--in),background .2s}
+.btn.w{background:var(--tx);color:#0b0b0b}
+.btn.w:hover{background:#fff}
+.btn.g{background:transparent;color:var(--tx);box-shadow:inset 0 0 0 1px #3a3a3a}
+.btn.g:hover{box-shadow:inset 0 0 0 1px #5a5a5a}
+.btn:active{transform:scale(.97)}
+.btn.sm{height:44px;padding:0 18px;font-size:14px}
+.btn[aria-disabled=true]{opacity:.45;cursor:not-allowed}
+@media (max-width:760px){nav.links a.hide-m{display:none}}
+
+/* hero */
+.hero{padding-top:calc(64px + env(safe-area-inset-top));min-height:100svh;display:flex;align-items:center}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,72px);align-items:center;padding-top:40px;padding-bottom:56px;width:100%}
+h1{font-size:clamp(46px,7.2vw,104px);line-height:.94;letter-spacing:-.045em;font-weight:600;margin:18px 0 22px;text-wrap:balance}
+h1 em{font-style:normal;color:var(--t3)}
+.lede{font-size:clamp(17px,1.5vw,19px);color:var(--t2);max-width:30em;margin:0 0 30px}
+.cta{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.plat{display:flex;gap:6px;flex-wrap:wrap;margin-top:26px}
+.plat span{font:500 11.5px/1 var(--mono);color:var(--t3);border:1px solid var(--ln);border-radius:99px;padding:7px 10px}
+@media (max-width:980px){.hero .wrap{grid-template-columns:1fr}.hero{min-height:0}}
+
+/* the instrument: a link being stashed, slowed down and explained */
+.inst{background:var(--s0);border:1px solid var(--ln);border-radius:28px;padding:14px;box-shadow:0 40px 80px -40px #000}
+.ihead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:4px 4px 12px}
+.ihead .lbl{margin-right:auto}
+.seg{display:inline-flex;background:var(--s1);border-radius:99px;padding:3px;box-shadow:inset 0 0 0 1px var(--hl)}
+.seg button{border:0;background:none;color:var(--t3);font:500 12px/1 var(--mono);padding:0 12px;height:40px;border-radius:99px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#2a2a2a;color:var(--tx)}
+.seg button:hover{color:var(--tx)}
+.field{display:flex;align-items:center;gap:10px;height:56px;border-radius:28px;background:var(--s2);box-shadow:inset 0 0 0 1px var(--hl);padding:0 6px 0 20px}
+.field .url{flex:1;min-width:0;font:13.5px var(--mono);color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.field .url b{font-weight:400;color:var(--t3)}
+.field .go{flex:none;height:44px;padding:0 18px;border-radius:22px;border:0;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.field .go:disabled{background:#2a2a2a;color:var(--t3);cursor:default}
+.samples{display:flex;gap:6px;flex-wrap:wrap;margin:10px 2px 12px}
+.samples button{border:0;cursor:pointer;background:var(--s1);box-shadow:inset 0 0 0 1px var(--hl);color:var(--t2);font-size:13.5px;height:44px;padding:0 15px;border-radius:99px;display:flex;align-items:center;gap:7px}
+.samples button i{width:7px;height:7px;border-radius:50%;background:var(--c)}
+.samples button[aria-pressed=true]{background:#232323;color:var(--tx);box-shadow:inset 0 0 0 1px #3a3a3a}
+.screen{position:relative;border-radius:20px;background:#0a0a0a;box-shadow:inset 0 0 0 1px #1c1c1c;overflow:hidden}
+.screen canvas{display:block;width:100%;touch-action:manipulation;cursor:crosshair}
+.read{position:absolute;left:12px;right:12px;top:10px;display:flex;justify-content:space-between;gap:10px;font:500 11px/1.3 var(--mono);color:var(--t3);pointer-events:none}
+.read b{color:var(--tx);font-weight:500}
+.tip{position:absolute;pointer-events:none;font:500 11px/1.4 var(--mono);color:var(--tx);background:#000d;border:1px solid #333;border-radius:8px;padding:6px 8px;white-space:nowrap;opacity:0;transition:opacity .15s;z-index:3}
+.stages{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.stages li button{width:100%;border:0;background:none;cursor:pointer;text-align:left;padding:8px 2px 4px;color:var(--t3);font:500 11.5px/1 var(--mono);min-height:44px;display:flex;flex-direction:column;gap:8px}
+.stages li button span{display:block;height:2px;border-radius:2px;background:#262626;overflow:hidden}
+.stages li button span i{display:block;height:100%;background:var(--tx);transform-origin:0 50%;transform:scaleX(0)}
+.stages li.on button{color:var(--tx)}
+.stages em.no{font-style:normal}
+@media (max-width:440px){.stages em.no{display:none}.inst{padding:10px;border-radius:24px}.ihead .lbl{width:100%}}
+.stages li.done button{color:var(--t2)}
+.out{position:relative;min-height:150px;margin-top:6px}
+.cap{position:absolute;inset:0;padding:10px 4px 0;transition:opacity .3s var(--in),transform .3s var(--in)}
+.cap p{margin:0;font-size:15px;color:var(--tx);max-width:40em}
+.cap p+p{margin-top:6px;font-size:13.5px;color:var(--t3)}
+.cap.gone{opacity:0;transform:translateY(-6px);pointer-events:none}
+.ctrl{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 4px 2px;flex-wrap:wrap}
+.ctrl .note{font-size:12.5px;color:var(--t3)}
+.ctrl button.lnk{border:0;background:none;color:var(--t2);font-size:13.5px;cursor:pointer;min-height:44px;padding:0 6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#555}
+
+/* the notched ticket from the Download page */
+.ticket{position:absolute;left:50%;top:6px;width:min(440px,96%);transform:translate(-50%,0) rotate(-1.5deg);background:linear-gradient(#1d1d1d,#161616);border-radius:20px;padding:16px 18px 14px;box-shadow:inset 0 0 0 1px #ffffff10,inset 0 1px 0 #ffffff14,0 24px 50px -20px #000;opacity:0;pointer-events:none;
+  -webkit-mask:radial-gradient(circle 9px at 0 62%,#0000 98%,#000),radial-gradient(circle 9px at 100% 62%,#0000 98%,#000);-webkit-mask-composite:source-in;
+  mask:radial-gradient(circle 9px at 0 62%,#0000 98%,#000),radial-gradient(circle 9px at 100% 62%,#0000 98%,#000);mask-composite:intersect}
+.ticket::before{content:'';position:absolute;left:18px;right:18px;top:0;height:2px;border-radius:0 0 2px 2px;background:var(--c,var(--video))}
+.ticket.in{animation:tk .7s var(--in) forwards;pointer-events:auto}
+@keyframes tk{from{opacity:0;transform:translate(-50%,56px) rotate(-7.5deg)}to{opacity:1;transform:translate(-50%,0) rotate(-1.5deg)}}
+.ticket .tt{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.ticket b{display:block;font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticket small{font:500 11.5px var(--mono);color:var(--t3)}
+.ticket .ext{font:500 12px var(--mono);color:var(--c)}
+.ticket hr{border:0;border-top:1px dashed #333;margin:12px -18px 10px}
+.ticket .where{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:13.5px;color:var(--t2)}
+.pill{display:inline-flex;align-items:center;gap:5px;font:500 11px/1 var(--mono);color:var(--tx);background:#ffffff14;border-radius:99px;padding:5px 8px;white-space:nowrap}
+
+/* sections */
+section{padding:clamp(72px,11vw,140px) 0}
+.sh{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,5vw,72px);align-items:end;margin-bottom:clamp(36px,5vw,56px)}
+.sh h2{font-size:clamp(34px,4.6vw,60px);line-height:1;letter-spacing:-.035em;font-weight:600;margin:14px 0 0;text-wrap:balance}
+.sh p{color:var(--t2);font-size:17px;margin:0;max-width:34em}
+@media (max-width:860px){.sh{grid-template-columns:1fr;align-items:start}}
+.line{border-top:1px solid var(--ln)}
+
+/* three ways in */
+.ways{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media (max-width:900px){.ways{grid-template-columns:1fr}}
+.way{background:var(--s0);border:1px solid var(--ln);border-radius:24px;padding:20px;display:flex;flex-direction:column;gap:16px;min-height:340px}
+.way .n{display:flex;justify-content:space-between}
+.way h3{margin:auto 0 0;font-size:21px;letter-spacing:-.02em;font-weight:600}
+.way p{margin:6px 0 0;color:var(--t2);font-size:15px}
+.mock{border-radius:18px;background:#0a0a0a;box-shadow:inset 0 0 0 1px #1c1c1c;padding:16px;display:flex;flex-direction:column;gap:10px;justify-content:center;min-height:170px}
+.sheet{background:var(--s2);border-radius:20px;padding:12px;box-shadow:inset 0 0 0 1px var(--hl)}
+.sheet .row{display:flex;gap:10px;align-items:center}
+.ball{width:42px;height:42px;border-radius:50%;flex:none;background:radial-gradient(50% 50% at 35% 30%,#fff,#cfcfcf 40%,#5a5a5a 85%);box-shadow:inset -6px -8px 14px #0008,inset 4px 6px 10px #ffffff70}
+.sheet b{display:block;font-size:14px;font-weight:500}
+.sheet small{font:500 11px var(--mono);color:var(--t3)}
+.sheet .fm{display:flex;gap:5px;margin:12px 0 10px}
+.sheet .fm span{flex:1;text-align:center;font-size:12px;color:var(--t2);background:#222;border-radius:99px;padding:6px 0}
+.sheet .fm span.on{background:var(--tx);color:#0b0b0b;font-weight:600}
+.sheet .st{height:42px;border-radius:21px;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center}
+.mini-field{display:flex;align-items:center;gap:8px;height:46px;border-radius:23px;background:var(--s2);box-shadow:inset 0 0 0 1px var(--hl);padding:0 5px 0 16px;font-size:13.5px;color:var(--t3)}
+.mini-field span{flex:1}
+.mini-field i{width:36px;height:36px;border-radius:50%;background:var(--tx);display:grid;place-items:center;color:#0b0b0b}
+.mini-dots{display:block;margin:0 auto}
+.term{font:12.5px/1.75 var(--mono);color:var(--t2);white-space:pre-wrap;word-break:break-all}
+.term b{color:var(--tx);font-weight:400}.term em{font-style:normal;color:var(--acc)}
+
+/* vault */
+.vault{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(16px,3vw,32px)}
+@media (max-width:820px){.vault{grid-template-columns:repeat(2,1fr)}.vault .fwrap:nth-child(3){display:none}}
+.fwrap{perspective:420px}
+.folder{position:relative;aspect-ratio:1/.86;cursor:default}
+.folder .back{position:absolute;inset:0;border-radius:24px;overflow:hidden;
+  clip-path:polygon(0 0,62% 0,70% 19%,100% 19%,100% 100%,0 100%);background:var(--g)}
+.folder .back::after{content:'';position:absolute;inset:0;opacity:.5;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.folder .sleeve{position:absolute;left:0;right:0;top:calc(28% - 10px);bottom:0;border-radius:18px;background:#e9e6df;transform:translateY(0);transition:transform .35s var(--in)}
+.folder .front{position:absolute;left:0;right:0;top:28%;bottom:0;border-radius:18px;background:rgba(28,28,28,1);transform-origin:50% 100%;transform:rotateX(-1deg);transition:transform .35s var(--in);padding:14px 16px;display:flex;flex-direction:column}
+.fwrap:hover .front,.fwrap:focus-within .front{transform:rotateX(-16deg)}
+.fwrap:hover .sleeve,.fwrap:focus-within .sleeve{transform:translateY(-4px)}
+.front .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.front b{font-size:14px;font-weight:600}
+.front small{display:block;font-size:12px;color:var(--t3)}
+.front .bot{margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end}
+.front .cnt{font-size:22px;font-weight:600;letter-spacing:-.02em}
+.front .cnt small{display:inline;font-size:12px;font-weight:400;margin-left:4px}
+.front .sz{font:500 11.5px var(--mono);color:var(--t3)}
+.fcap{margin:14px 2px 0;font-size:14px;color:var(--t2)}
+.fcap b{color:var(--tx);font-weight:500}
+
+/* get */
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--ln);margin-bottom:28px}
+.tabs button{border:0;background:none;cursor:pointer;color:var(--t3);font-size:15px;padding:0 14px;height:48px;position:relative}
+.tabs button[aria-selected=true]{color:var(--tx)}
+.tabs button[aria-selected=true]::after{content:'';position:absolute;left:10px;right:10px;bottom:-1px;height:2px;background:var(--tx)}
+.tabs button .here{font:500 10px var(--mono);color:var(--acc);margin-left:6px}
+.panel{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:clamp(24px,5vw,64px)}
+.panel[hidden]{display:none}
+@media (max-width:860px){.panel{grid-template-columns:1fr}}
+.panel h3{font-size:clamp(26px,3vw,36px);letter-spacing:-.03em;margin:0 0 8px;font-weight:600}
+.panel>div>p{color:var(--t2);margin:0 0 22px;max-width:32em}
+.files{display:flex;flex-direction:column;gap:10px;margin-bottom:18px}
+.file{display:flex;align-items:center;gap:14px;background:var(--s0);border:1px solid var(--ln);border-radius:18px;padding:12px 12px 12px 16px}
+.file div{flex:1;min-width:0}
+.file b{display:block;font-weight:500;font-size:15px}
+.file small{font:500 11.5px var(--mono);color:var(--t3);word-break:break-all}
+.file.off{opacity:.55}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:36px 1fr;gap:10px;padding:14px 0;border-top:1px solid var(--ln);color:var(--t2);font-size:15px}
+.steps li::before{content:counter(s,decimal-leading-zero);font:500 12px/1.9 var(--mono);color:var(--t3)}
+.steps li b{color:var(--tx);font-weight:500}
+.code{position:relative;margin-top:8px;background:#0a0a0a;border:1px solid var(--ln);border-radius:14px;padding:12px 14px;font:12.5px/1.7 var(--mono);color:var(--t2);overflow-x:auto;white-space:pre}
+.code button{position:absolute;right:6px;top:6px;border:0;cursor:pointer;background:#1f1f1f;color:var(--t2);font:500 11px var(--mono);height:32px;padding:0 10px;border-radius:8px}
+.fine{font-size:13px;color:var(--t3);margin-top:22px}
+
+/* faq + foot */
+.faq{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(20px,4vw,48px)}
+@media (max-width:860px){.faq{grid-template-columns:1fr}}
+.faq h3{font-size:17px;margin:0 0 8px;font-weight:600;letter-spacing:-.01em}
+.faq p{margin:0;color:var(--t2);font-size:15px}
+footer{padding:clamp(80px,12vw,160px) 0 calc(40px + env(safe-area-inset-bottom))}
+.big{font-size:clamp(52px,11vw,168px);line-height:.9;letter-spacing:-.055em;font-weight:600;margin:0}
+.big span{color:var(--t3)}
+.fb{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:48px;padding-top:20px;border-top:1px solid var(--ln);font-size:13px;color:var(--t3)}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;background:var(--tx);color:#0b0b0b;font-weight:500;font-size:14px;padding:12px 18px;border-radius:99px;z-index:80;transition:opacity .25s var(--in),transform .25s var(--in);pointer-events:none;max-width:calc(100% - 32px);text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.reveal{opacity:0;transform:translateY(12px);transition:opacity .5s var(--in),transform .5s var(--in)}
+.reveal.on{opacity:1;transform:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .reveal{opacity:1;transform:none}
+  .ticket.in{opacity:1;transform:translate(-50%,0) rotate(-1.5deg)}
+}
+</style>
+</head>
+<body>
+<div class="rule" aria-hidden="true"><i></i></div>
+
+<header id="top">
+  <div class="wrap bar">
+    <a class="brand" href="#main" aria-label="stash, back to top">
+      <svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true" id="markSvg"></svg>stash
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#how" class="hide-m">How it works</a>
+      <a href="#vault" class="hide-m">Vault</a>
+      <a href="#faq" class="hide-m">Questions</a>
+    </nav>
+    <a class="btn w sm" href="#get">Get stash<kbd>G</kbd></a>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero" aria-labelledby="h1">
+  <div class="wrap">
+    <div>
+      <div class="lbl">A personal downloader</div>
+      <h1 id="h1">Stash away the <em>internet.</em></h1>
+      <p class="lede">Paste a link, or share it from any app. stash saves the video, song, photo or whole playlist to your own device and files it in the right folder for you.</p>
+      <div class="cta">
+        <a class="btn w" href="#get">Get stash</a>
+        <a class="btn g" href="#inst" id="watch">Watch a link get stashed</a>
+      </div>
+      <div class="plat" aria-label="Where stash runs">
+        <span>Android</span><span>Linux desktop</span><span>Terminal</span><span>Browser extension</span><span>Web</span>
+      </div>
+    </div>
+
+    <div class="inst" id="inst" role="region" aria-label="Demo: a link being stashed, slowed down">
+      <div class="ihead">
+        <span class="lbl">Live demo · <span id="spdl">4× slower</span></span>
+        <div class="seg" role="group" aria-label="Playback speed">
+          <button data-s="1" aria-pressed="false">Real</button>
+          <button data-s=".25" aria-pressed="true">4× slower</button>
+          <button data-s=".1" aria-pressed="false">10× slower</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="url" id="url" aria-live="off"></div>
+        <button class="go" id="go" type="button">Stash<kbd style="border-color:#bbb;color:#555">S</kbd></button>
+      </div>
+      <div class="samples" role="group" aria-label="Pick an example link">
+        <button data-k="video" aria-pressed="true" style="--c:var(--video)"><i></i>Video</button>
+        <button data-k="audio" aria-pressed="false" style="--c:var(--audio)"><i></i>Song</button>
+        <button data-k="list" aria-pressed="false" style="--c:var(--list)"><i></i>Playlist</button>
+      </div>
+      <div class="screen" id="screen">
+        <canvas id="cv" aria-label="Each dot is one piece of the file. Dots light up as the pieces arrive." role="img"></canvas>
+        <div class="read" aria-hidden="true"><span id="rl"></span><span id="rr"></span></div>
+        <div class="tip" id="tip"></div>
+      </div>
+      <ol class="stages" id="stages"></ol>
+      <div class="out">
+        <div class="cap" id="cap" aria-live="polite"></div>
+        <div class="ticket" id="ticket" role="status"></div>
+      </div>
+      <div class="ctrl">
+        <span class="note">A replay of how stash works. Nothing is downloaded here.</span>
+        <button class="lnk" id="again" type="button">Play again</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how" class="line" aria-labelledby="how-h">
+  <div class="wrap">
+    <div class="sh">
+      <div><div class="lbl">01 · Three ways in</div><h2 id="how-h">Wherever the link is, it's one move.</h2></div>
+      <p>You never have to visit a downloader site again. Send the link to stash the way you'd send it to a friend, then go back to what you were doing.</p>
+    </div>
+    <div class="ways">
+      <article class="way reveal">
+        <div class="n"><span class="lbl">Share</span><span class="lbl">Android</span></div>
+        <div class="mock" aria-hidden="true">
+          <div class="sheet">
+            <div class="row"><div class="ball"></div><div><b>Morning run, Lisbon</b><small>youtube.com · 4:12</small></div></div>
+            <div class="fm"><span class="on">Default</span><span>Best</span><span>Smallest</span><span>Audio</span></div>
+            <div class="st">Stash video</div>
+          </div>
+        </div>
+        <h3>Share it from any app</h3>
+        <p>Tap Share, pick stash, tap Stash. The sheet closes and you're back where you were.</p>
+      </article>
+      <article class="way reveal">
+        <div class="n"><span class="lbl">Paste</span><span class="lbl">Android · Desktop · Web</span></div>
+        <div class="mock" aria-hidden="true">
+          <canvas class="mini-dots" id="mini" width="150" height="84"></canvas>
+          <div class="mini-field"><span>Paste a link</span><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg></i></div>
+        </div>
+        <h3>Paste it on Home</h3>
+        <p>Copied a link already? stash offers it the moment you open the app. One tap and it's queued.</p>
+      </article>
+      <article class="way reveal">
+        <div class="n"><span class="lbl">Type</span><span class="lbl">Linux · Windows</span></div>
+        <div class="mock" aria-hidden="true">
+<div class="term"><b>$</b> download https://youtu.be/<em>…</em>
+reading page        done
+picking format      1080p + audio
+fetching            ████████░░  81%
+</div>
+        </div>
+        <h3>Type it in a terminal</h3>
+        <p>The same engine as the app, as one small program. Good for scripts and for lists of links.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="vault" class="line" aria-labelledby="vault-h">
+  <div class="wrap">
+    <div class="sh">
+      <div><div class="lbl">02 · The Vault</div><h2 id="vault-h">Folders that file things themselves.</h2></div>
+      <p>Name a folder after a site or a kind of file and it gets a rule. Everything you stash lands where it belongs, so you can find it next week without searching.</p>
+    </div>
+    <div class="vault">
+      <div class="fwrap reveal" tabindex="0" aria-label="YouTube folder: pulls in links from youtube.com">
+        <div class="folder" style="--g:linear-gradient(135deg,#ff6b5e,#7a1f3d 60%,#2b0f2a)">
+          <div class="back"></div><div class="sleeve"></div>
+          <div class="front"><div class="top"><div><b>YouTube</b><small>Videos</small></div><span class="pill">↻ youtube</span></div>
+          <div class="bot"><span class="cnt">128<small>items</small></span><span class="sz">41.2 GB</span></div></div>
+        </div>
+        <p class="fcap">Named <b>YouTube</b>, so it pulls in <b>youtube.com</b> links.</p>
+      </div>
+      <div class="fwrap reveal" tabindex="0" aria-label="Music folder: pulls in audio">
+        <div class="folder" style="--g:linear-gradient(135deg,#5fd39a,#1a6b5c 55%,#0c2622)">
+          <div class="back"></div><div class="sleeve"></div>
+          <div class="front"><div class="top"><div><b>Music</b><small>Audio</small></div><span class="pill">↻ audio</span></div>
+          <div class="bot"><span class="cnt">412<small>items</small></span><span class="sz">3.1 GB</span></div></div>
+        </div>
+        <p class="fcap">Named <b>Music</b>, so it pulls in <b>every song</b>, from any site.</p>
+      </div>
+      <div class="fwrap reveal" tabindex="0" aria-label="Recipes folder: no rule, files moved in by hand">
+        <div class="folder" style="--g:linear-gradient(135deg,#ffc466,#a0522d 55%,#2a160c)">
+          <div class="back"></div><div class="sleeve"></div>
+          <div class="front"><div class="top"><div><b>Recipes</b><small>Mixed</small></div></div>
+          <div class="bot"><span class="cnt">37<small>items</small></span><span class="sz">2.4 GB</span></div></div>
+        </div>
+        <p class="fcap">No rule. You move things in <b>by hand</b>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="get" class="line" aria-labelledby="get-h">
+  <div class="wrap">
+    <div class="sh">
+      <div><div class="lbl">03 · Get stash</div><h2 id="get-h">Pick where you'll use it.</h2></div>
+      <p>Start with the one you reach for most. They all use the same engine, and the browser extension and web app talk to stash on your own computer.</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Platforms" id="tabs">
+      <button role="tab" id="t-and" aria-controls="p-and" aria-selected="true">Android</button>
+      <button role="tab" id="t-desk" aria-controls="p-desk" aria-selected="false" tabindex="-1">Desktop</button>
+      <button role="tab" id="t-cli" aria-controls="p-cli" aria-selected="false" tabindex="-1">Terminal</button>
+      <button role="tab" id="t-ext" aria-controls="p-ext" aria-selected="false" tabindex="-1">Browser</button>
+      <button role="tab" id="t-web" aria-controls="p-web" aria-selected="false" tabindex="-1">Web</button>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-and" aria-labelledby="t-and">
+      <div><h3>stash for Android</h3><p>The full app: Home, Queue, Vault and the share sheet. Android 10 and newer.</p>
+        <div class="files">
+          <div class="file"><div><b>stash-0.2.0.apk</b><small>arm64 + x86_64 · 24.0 MB</small></div><a class="btn w sm dl" href="#">Download</a></div>
+        </div></div>
+      <ol class="steps"><li><span>Open the file on your phone.</span></li><li><span>If Android asks, <b>allow installs</b> from your browser.</span></li><li><span>Share any link to stash, or <b>paste it on Home</b>.</span></li></ol>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-desk" aria-labelledby="t-desk" hidden>
+      <div><h3>stash for desktop</h3><p>A native window with the same Queue and Vault. Linux today.</p>
+        <div class="files">
+          <div class="file"><div><b>Linux</b><small>x86_64 · tar.gz · 13.3 MB</small></div><a class="btn w sm dl" href="#">Download</a></div>
+          <div class="file off"><div><b>Windows</b><small>Not built yet</small></div><span class="btn g sm" aria-disabled="true">Soon</span></div>
+          <div class="file off"><div><b>macOS</b><small>Not built yet</small></div><span class="btn g sm" aria-disabled="true">Soon</span></div>
+        </div></div>
+      <ol class="steps"><li><span>Unpack the archive.</span></li><li><span>Open <b>stash</b> from the folder, or add it to your app menu with the included shortcut.</span></li><li><span>Paste a link and press <b>Enter</b>.</span></li></ol>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-cli" aria-labelledby="t-cli" hidden>
+      <div><h3>stash in the terminal</h3><p>One file, no install. In this build the command is still called <span class="mono">download</span>.</p>
+        <div class="files">
+          <div class="file"><div><b>Linux</b><small>x86_64 · 8.5 MB</small></div><a class="btn w sm dl" href="#">Download</a></div>
+          <div class="file"><div><b>Windows</b><small>x86_64 · .exe · 7.5 MB</small></div><a class="btn w sm dl" href="#">Download</a></div>
+        </div></div>
+      <div><ol class="steps"><li><span>On Linux, make it runnable first.</span></li></ol>
+<div class="code" id="c1">chmod +x download-0.2.0-linux-x86_64
+./download-0.2.0-linux-x86_64 https://youtu.be/…<button type="button" data-copy="c1">Copy</button></div></div>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-ext" aria-labelledby="t-ext" hidden>
+      <div><h3>Browser extension</h3><p>A Stash button in your browser. It sends the page's link to stash running on your computer.</p>
+        <div class="files">
+          <div class="file"><div><b>Chrome, Edge, Brave</b><small>Chromium · zip · 0.2 MB</small></div><a class="btn w sm dl" href="#">Download</a></div>
+          <div class="file"><div><b>Firefox</b><small>zip · 0.2 MB</small></div><a class="btn w sm dl" href="#">Download</a></div>
+        </div></div>
+      <ol class="steps"><li><span>Start the terminal version with <b>serve --pair</b>. It prints a token.</span></li><li><span>Load the extension unpacked from your browser's extensions page.</span></li><li><span>Paste the token once in the extension's options.</span></li></ol>
+    </div>
+
+    <div class="panel" role="tabpanel" id="p-web" aria-labelledby="t-web" hidden>
+      <div><h3>Web app</h3><p>stash in a browser tab, served from your own computer. Handy on a laptop without the desktop app.</p>
+        <div class="files">
+          <div class="file"><div><b>Web app</b><small>zip · 0.4 MB</small></div><a class="btn w sm dl" href="#">Download</a></div>
+        </div></div>
+      <div><ol class="steps"><li><span>Unzip it, then start it with the terminal version:</span></li></ol>
+<div class="code" id="c2">download serve --web ./stash-web --pair<button type="button" data-copy="c2">Copy</button></div>
+      <ol class="steps" style="counter-reset:s 1"><li><span>Open <b>127.0.0.1:8765</b> and paste the token once.</span></li></ol></div>
+    </div>
+    <p class="fine">These are version 0.2.0 preview builds. Download links go live with the first release.</p>
+  </div>
+</section>
+
+<section id="faq" class="line" aria-labelledby="faq-h">
+  <div class="wrap">
+    <div class="sh"><div><div class="lbl">04 · Questions</div><h2 id="faq-h">Good to know.</h2></div><p></p></div>
+    <div class="faq">
+      <div class="reveal"><h3>Where do my files go?</h3><p>Into Downloads/Stash on your device, sorted into Vault folders. You can pick another base folder in Settings.</p></div>
+      <div class="reveal"><h3>Do I need an account?</h3><p>No. There's no sign-in. The download runs on your own phone or computer.</p></div>
+      <div class="reveal"><h3>What can it save?</h3><p>Videos, songs, photos, GIFs, captions and whole playlists, from the sites stash supports.</p></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="big">Stash away<br><span>the internet.</span></p>
+    <div class="cta" style="margin-top:36px"><a class="btn w" href="#get">Get stash</a><a class="btn g" href="#inst">Watch it again</a></div>
+    <div class="fb"><span>stash · version 0.2.0 preview</span><span>Private preview</span></div>
+  </div>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(()=>{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the stash mark: a dot arrow on a 5 x 6 grid [column,row]
+const ARW=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]];
+$('#markSvg').innerHTML=ARW.map(([c,r])=>`<circle cx="${3+c*4}" cy="${3+r*4}" r="1.7" fill="#9FF0E4"/>`).join('');
+
+/* ---------- toast, copy, placeholder links ---------- */
+const toast=$('#toast');let tt;
+const say=m=>{toast.textContent=m;toast.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toast.classList.remove('on'),2400)};
+$$('.dl').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();say('This link goes live with the first release.')}));
+$$('[data-copy]').forEach(b=>b.addEventListener('click',()=>{const el=$('#'+b.dataset.copy);const t=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1600)},()=>say('Select the text to copy it.'))}));
+
+/* ---------- header, scroll rule, reveal ---------- */
+const hdr=$('header'),rule=$('.rule i');
+const onScroll=()=>{const y=scrollY,h=document.documentElement.scrollHeight-innerHeight;hdr.classList.toggle('solid',y>8);rule.style.transform=`scaleX(${h>0?Math.min(1,y/h):0})`};
+addEventListener('scroll',onScroll,{passive:true});onScroll();
+if('IntersectionObserver' in window&&!RM){const io=new IntersectionObserver(es=>es.forEach((e,i)=>{if(e.isIntersecting){setTimeout(()=>e.target.classList.add('on'),i*50);io.unobserve(e.target)}}),{threshold:.15});$$('.reveal').forEach(el=>io.observe(el))}else $$('.reveal').forEach(el=>el.classList.add('on'));
+
+/* ---------- platform tabs, preselected from the device ---------- */
+const tabs=$$('#tabs [role=tab]');
+const pick=(t,focus)=>{tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;$('#'+x.getAttribute('aria-controls')).hidden=!on});if(focus)t.focus()};
+tabs.forEach((t,i)=>{t.addEventListener('click',()=>pick(t));t.addEventListener('keydown',e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();pick(tabs[(i+d+tabs.length)%tabs.length],true)}})});
+const ua=navigator.userAgent;const guess=/Android/i.test(ua)?'t-and':/Windows/i.test(ua)?'t-cli':/Linux|X11/i.test(ua)?'t-desk':null;
+if(guess){const t=$('#'+guess);pick(t);t.insertAdjacentHTML('beforeend','<span class="here">· yours</span>')}
+
+/* ---------- the little Home mark in "Paste it on Home" ---------- */
+(()=>{const cv=$('#mini'),x=cv.getContext('2d'),d=Math.min(2,devicePixelRatio||1);cv.width=150*d;cv.height=84*d;cv.style.width='150px';cv.style.height='84px';x.scale(d,d);
+ const P=10,cols=15,rows=8,ac=5,ar=1,S=new Set(ARW.map(([c,r])=>(r+ar)*100+c+ac));
+ for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const on=S.has(r*100+c),dist=Math.hypot(c-7,r-3.5);x.globalAlpha=on?1:Math.max(0,.5-dist*.07);x.fillStyle=on?'#9FF0E4':'#1a968a';x.beginPath();x.arc(5+c*P,7+r*P,on?2.2:1.6,0,7);x.fill()}})();
+
+/* ---------- the instrument ---------- */
+const SAMPLES={
+ video:{c:'#ff6b5e',url:['youtube.com/watch?v=','x7Lr2kQf9aE'],name:'Morning run, Lisbon',ext:'mp4',meta:'1080p · 4:12',mb:94.0,streams:4,audioRows:3,folder:'YouTube',rule:'youtube',
+   cap:{read:['Reading the page.','stash asks youtube.com what the link holds: one video, up to 1080p, with the sound kept as a separate file.'],
+        pick:['Picking a format.','Default takes the best picture and sound that fit together. You could pick Best, Smallest or Audio instead.'],
+        fetch:['Fetching the pieces.','Each dot is one piece of the file. Four connections pull the picture at once. The green rows at the bottom are the sound.'],
+        join:['Joining picture and sound.','The two files become one .mp4 that plays anywhere.'],
+        file:['Filing it.','The link came from youtube.com, so the rule on your YouTube folder takes it.']}},
+ audio:{c:'#5fd39a',url:['soundcloud.com/','nightbus/late-set-live'],name:'Late set (live)',ext:'m4a',meta:'Audio · 58:40',mb:56.3,streams:2,audioRows:'all',folder:'Music',rule:'audio',
+   cap:{read:['Reading the page.','stash asks soundcloud.com what the link holds: one song, sound only.'],
+        pick:['Picking a format.','There is no picture, so Default keeps the best sound the site offers.'],
+        fetch:['Fetching the pieces.','Each dot is one piece of the song. Two connections share the work.'],
+        join:['Nothing to join.','A song arrives as one file, so this step is skipped.'],
+        file:['Filing it.','It is a song, so the rule on your Music folder takes it, whichever site it came from.']}},
+ list:{c:'#b08cff',url:['youtube.com/playlist?list=','PLsynth-basics'],name:'Synth basics',ext:'12 videos',meta:'Playlist · 12 videos',mb:612,items:12,slots:3,folder:'YouTube',rule:'youtube',
+   cap:{read:['Reading the playlist.','stash finds 12 videos in it and queues every one.'],
+        pick:['Picking a format.','The same format is used for all 12, so they match when you watch them back to back.'],
+        fetch:['Fetching three at a time.','Each band of dots is one video. Three run at once, which is the default in Settings. When one finishes, the next starts.'],
+        join:['Joining each video.','Every video gets its picture and sound joined as it finishes.'],
+        file:['Filing it.','The 12 videos go into one subfolder named after the playlist, inside your YouTube folder.']}}};
+const STAGES=[['read','Read',.7],['pick','Pick',.5],['fetch','Fetch',0],['join','Join',.9],['file','File',1.1]];
+
+const cv=$('#cv'),ctx=cv.getContext('2d'),screen=$('#screen'),tip=$('#tip'),cap=$('#cap'),ticket=$('#ticket'),go=$('#go');
+const stEl=$('#stages');stEl.innerHTML=STAGES.map(([k,n],i)=>`<li data-i="${i}"><button type="button" aria-label="Jump to ${n}"><span><i></i></span><em class="no">0${i+1} </em>${n}</button></li>`).join('');
+const stLis=$$('#stages li');
+let G={},K='video',S=SAMPLES.video,speed=.25,t=0,playing=false,raf=0,last=0,shown=-1,dpr=1;
+
+function layout(){
+  const W=screen.clientWidth;dpr=Math.min(2,devicePixelRatio||1);
+  let cols=(Math.floor(W/15)|1);cols=Math.max(19,Math.min(45,cols));if(!(cols&1))cols--;
+  const P=W/(cols+1),rows=Math.max(13,Math.round(cols*.44))|1,H=Math.round((rows+2.4)*P);
+  cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);cv.style.height=H+'px';
+  G={W,H,cols,rows,P,ox:P,oy:P*1.9,r:Math.max(1.3,Math.min(2.2,P*.13)),n:cols*rows};
+  plan();draw();
+}
+// precompute when each piece arrives
+function plan(){
+  const n=G.n,arr=new Float32Array(n).fill(1e9),kind=new Uint8Array(n),strm=new Uint8Array(n);let rnd=7;
+  const R=()=>(rnd=(rnd*16807)%2147483647)/2147483647;
+  if(S.items){ // playlist: n pieces in 12 bands, 3 at a time
+    const per=Math.floor(n/S.items),slot=new Array(S.slots).fill(0);let end=0;
+    for(let it=0;it<S.items;it++){const a=it*per,b=it==S.items-1?n:a+per;let s=0;for(let k=1;k<slot.length;k++)if(slot[k]<slot[s])s=k;
+      const st=slot[s],d=1.05*(.7+R()*.6);for(let j=a;j<b;j++){arr[j]=st+(j-a+1)/(b-a)*d*(.96+R()*.08);kind[j]=it%2?4:3;strm[j]=it}slot[s]=st+d;end=Math.max(end,slot[s])}
+    G.fetch=end;
+  }else{
+    const aRows=S.audioRows==='all'?G.rows:S.audioRows,vN=n-aRows*G.cols;
+    const segs=[];const vs=S.audioRows==='all'?0:S.streams;
+    for(let k=0;k<vs;k++)segs.push([Math.floor(vN*k/vs),Math.floor(vN*(k+1)/vs),1,.9+R()*.25]);
+    const as=S.audioRows==='all'?S.streams:1;
+    for(let k=0;k<as;k++){const a=vN+Math.floor((n-vN)*k/as),b=vN+Math.floor((n-vN)*(k+1)/as);segs.push([a,b,2,S.audioRows==='all'?.95+R()*.2:.55])}
+    const D=2.6;let end=0;segs.forEach(([a,b,kd,f],si)=>{for(let j=a;j<b;j++){arr[j]=(j-a+1)/(b-a)*D*f*(.97+R()*.06);kind[j]=kd;strm[j]=si;end=Math.max(end,arr[j])}});G.fetch=end;
+  }
+  G.arr=arr;G.kind=kind;G.strm=strm;
+  STAGES[2][2]=G.fetch;let acc=0;G.at=STAGES.map(s=>{const a=acc;acc+=s[2];return a});G.total=acc;
+  const ac=Math.floor((G.cols-5)/2),ar=Math.floor((G.rows-6)/2);G.arrow=new Set(ARW.map(([c,r])=>(r+ar)*G.cols+c+ac));G.ac=[G.ox+(ac+2)*G.P,G.oy+(ar+2.5)*G.P];
+}
+const sm=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
+const stageAt=tt=>{let i=0;for(let k=0;k<STAGES.length;k++)if(tt>=G.at[k])i=k;return i};
+function draw(){
+  const {W,H,cols,rows,P,ox,oy,r}=G,x=ctx;x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,W,H);
+  const tf=t-G.at[2],tj=t-G.at[3],tl=t-G.at[4],skipJoin=S.audioRows==='all';
+  const join=skipJoin?0:sm(0,STAGES[3][2]*.8,tj),bloom=sm(0,.9,tl),settle=sm(.1,.9,tl);
+  const pick=t>=G.at[1]?sm(0,.4,t-G.at[1]):0;
+  for(let i=0;i<G.n;i++){
+    const c=i%cols,ro=(i/cols)|0,px=ox+c*P,py=oy+ro*P;let a,col;
+    const got=tf>=G.arr[i]-1e-6,k=G.kind[i];
+    if(got){const f=Math.min(1,(tf-G.arr[i])/.12);
+      col=k===2?(join>0?mix([95,211,154],[242,242,240],join):[95,211,154]):k===4?[200,196,230]:[242,242,240];
+      a=.25+.75*f;
+      if(S.items&&k)col=k===4?[214,204,255]:[242,242,240];
+    }else{col=[58,58,58];a=.55+pick*.2*(G.arr[i]<1e8?1:0)}
+    if(bloom>0){ // the Home bloom: the arrow lights from its middle, the field settles back
+      const d=Math.hypot(px-G.ac[0],py-G.ac[1]),ring=bloom*Math.max(W,H)*.9,inR=d<ring;
+      if(G.arrow.has(i)){if(inR){col=mix(col,[150,242,228],sm(0,1,bloom*1.4));a=1}}
+      else if(inR)a*=1-settle*.62;
+    }
+    x.globalAlpha=a;x.fillStyle=`rgb(${col[0]},${col[1]},${col[2]})`;x.beginPath();x.arc(px,py,r,0,6.2832);x.fill();
+  }
+  x.globalAlpha=1;readout(tf);
+}
+const mix=(a,b,k)=>a.map((v,i)=>Math.round(v+(b[i]-v)*k));
+function readout(tf){
+  const i=stageAt(t),rl=$('#rl'),rr=$('#rr');
+  if(t<=0&&!playing){rl.innerHTML='Ready';rr.textContent=G.n+' pieces · '+fmt(S.mb);return}
+  let got=0;for(let j=0;j<G.n;j++)if(tf>=G.arr[j])got++;
+  const mb=S.mb*got/G.n,pc=Math.round(100*got/G.n);
+  if(i<2)rl.innerHTML=i?'<b>Format</b> '+(S.items?'1080p + audio, all 12':S.audioRows==='all'?'best audio':'1080p + audio'):'<b>Reading</b> '+S.url[0].split('/')[0];
+  else if(i==2){const live=Math.min(G.fetch,Math.max(.001,tf));rl.innerHTML=`<b>${got}</b>/${G.n} pieces`+(S.items?` · video <b>${Math.min(S.items,1+Math.floor(got/Math.floor(G.n/S.items)))}</b> of ${S.items}`:'');rr.innerHTML=`${fmt(mb)} · <b>${pc}%</b> · ${(mb/live).toFixed(1)} MB/s real`}
+  else{rl.innerHTML=i==3?'<b>Joining</b>':'<b>Saved</b> to Vault › '+S.folder;rr.innerHTML=`${fmt(S.mb)} · <b>100%</b>`}
+}
+const fmt=m=>m>=100?m.toFixed(0)+' MB':m.toFixed(1)+' MB';
+function ui(){
+  const i=stageAt(t),done=t>=G.total;
+  stLis.forEach((li,k)=>{const p=k<i||done?1:k>i?0:Math.min(1,(t-G.at[k])/(STAGES[k][2]||1));li.classList.toggle('on',k===i&&!done&&(playing||t>0));li.classList.toggle('done',k<i||done);li.querySelector('i').style.transform=`scaleX(${(t<=0&&!playing)?0:p})`});
+  if(done){if(shown!==99){shown=99;cap.classList.add('gone');showTicket()}return}
+  if(shown!==i){shown=i;const [h,s]=S.cap[STAGES[i][0]];cap.classList.remove('gone');cap.innerHTML=`<p>${h}</p><p>${s}</p>`;ticket.classList.remove('in');ticket.style.opacity=''}
+}
+function showTicket(){
+  ticket.style.setProperty('--c',S.c);
+  ticket.innerHTML=`<div class="tt"><div style="min-width:0"><b>${S.name}${S.items?'':'.'+S.ext}</b><small>${S.url[0].split('/')[0]} · ${S.meta} · ${fmt(S.mb)}</small></div><span class="ext">${S.items?S.items+' ×':'.'+S.ext}</span></div><hr><div class="where"><span>Saved to Vault › ${S.folder}${S.items?' › '+S.name:''}</span><span class="pill">↻ ${S.rule}</span></div>`;
+  ticket.classList.remove('in');void ticket.offsetWidth;ticket.classList.add('in');
+  go.disabled=false;go.firstChild.textContent='Stash again';
+}
+function idle(){shown=-1;const [h,s]=['Pick an example and press Stash.','You will watch one link go through the five steps stash takes, slowed down so you can see each one. Hover or tap a dot to see its piece.'];cap.classList.remove('gone');cap.innerHTML=`<p>${h}</p><p>${s}</p>`;ticket.classList.remove('in')}
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;t=Math.min(G.total,t+dt*speed);draw();ui();if(t>=G.total){playing=false;return}raf=requestAnimationFrame(loop)}
+function play(from=0){cancelAnimationFrame(raf);t=from;shown=-1;go.disabled=true;go.firstChild.textContent='Stashing';
+  if(RM){t=G.total;playing=false;draw();ui();return}
+  playing=true;last=performance.now();raf=requestAnimationFrame(loop)}
+function jump(i){ // reduced motion: show the end of that step; otherwise play from its start
+  if(RM){cancelAnimationFrame(raf);playing=false;t=i==STAGES.length-1?G.total:G.at[i]+STAGES[i][2]*.999;shown=-1;draw();ui();go.disabled=false;return}
+  play(G.at[i])}
+function setSample(k){K=k;S=SAMPLES[k];$$('.samples button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k));
+  $('#url').innerHTML=`<b>https://</b>${S.url[0]}${S.url[1]}`;cancelAnimationFrame(raf);playing=false;t=0;plan();draw();ui();idle();go.disabled=false;go.firstChild.textContent='Stash'}
+$$('.samples button').forEach(b=>b.addEventListener('click',()=>{setSample(b.dataset.k);play()}));
+$$('.seg button').forEach(b=>b.addEventListener('click',()=>{speed=+b.dataset.s;$$('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#spdl').textContent=b.textContent==='Real'?'real speed':b.textContent}));
+stLis.forEach((li,i)=>li.querySelector('button').addEventListener('click',()=>jump(i)));
+go.addEventListener('click',()=>play());$('#again').addEventListener('click',()=>play());
+// hover or tap a dot
+function probe(e){const b=cv.getBoundingClientRect(),mx=e.clientX-b.left,my=e.clientY-b.top,c=Math.round((mx-G.ox)/G.P),r=Math.round((my-G.oy)/G.P);
+  if(c<0||r<0||c>=G.cols||r>=G.rows){tip.style.opacity=0;return}
+  const i=r*G.cols+c,tf=t-G.at[2],got=tf>=G.arr[i],kb=S.mb*1024/G.n,k=G.kind[i];
+  const what=S.items?`video ${G.strm[i]+1} of ${S.items}`:k===2?'sound':'picture · connection '+(G.strm[i]+1);
+  tip.innerHTML=`piece ${i+1} of ${G.n} · ${kb.toFixed(0)} KB<br>${what} · ${got?'arrived at '+(G.arr[i]).toFixed(2)+' s':'waiting'}`;
+  const tw=tip.offsetWidth;tip.style.left=Math.max(6,Math.min(G.W-tw-6,mx+12))+'px';tip.style.top=Math.max(6,my-46)+'px';tip.style.opacity=1}
+cv.addEventListener('pointermove',probe);cv.addEventListener('pointerdown',probe);cv.addEventListener('pointerleave',()=>tip.style.opacity=0);
+// keys: S stash, 1 2 3 examples, G get
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||/input|textarea/i.test(e.target.tagName))return;const k=e.key.toLowerCase();
+  if(k==='s'&&!go.disabled){play()}else if(k==='g'){location.hash='get'}else if('123'.includes(k)&&k){const ks=['video','audio','list'][+k-1];if(ks){setSample(ks);play()}}});
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{const keep=t;layout();t=keep;draw();ui()},120)});
+setSample('video');layout();
+// play once when the demo first comes into view
+if('IntersectionObserver' in window){const io=new IntersectionObserver(es=>{if(es[0].isIntersecting){io.disconnect();setTimeout(()=>{if(t===0&&!playing)play()},RM?0:700)}},{threshold:.45});io.observe(screen)}
+})();
+</script>
+</body>
+</html>
