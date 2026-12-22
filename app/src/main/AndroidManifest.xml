@@ -29,7 +29,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/AppTheme.Starting"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|keyboard|navigation|layoutDirection"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -75,6 +75,7 @@
         <activity
             android:name=".ViewerActivity"
             android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|keyboard|navigation|layoutDirection"
             android:label="@string/viewer_label">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
