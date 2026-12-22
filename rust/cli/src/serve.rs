@@ -206,6 +206,7 @@ fn submit(engine: &Engine, body: &[u8], out: &Path) -> Result<Value, (u16, Strin
         return Err((429, format!("the queue is full ({MAX_ACTIVE} waiting); try again later")));
     }
     let done = engine.stash(text, &opts, req.folder.as_deref()).map_err(bad)?;
+    engine.save_to(&done.jobs, out);
     let jobs: Vec<Value> = done.jobs.iter().map(|j| api_view(j, out)).collect();
     Ok(json!({ "job": jobs.first(), "jobs": jobs, "skipped": done.skipped }))
 }

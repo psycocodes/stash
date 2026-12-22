@@ -77,6 +77,8 @@ pub(crate) const SUBCOMMANDS: [&str; 16] =
 
 pub struct Ctx {
     pub out: PathBuf,
+    /// `--out` was given to a command that only runs queued downloads: it wins over where they were first meant to go.
+    pub move_all: bool,
     pub data: PathBuf,
     pub jobs: usize,
     pub ffmpeg: Option<PathBuf>,
@@ -95,7 +97,7 @@ fn main() {
         args.remove(i);
         (i < args.len()).then(|| args.remove(i))
     };
-    let out = PathBuf::from(take("--out").unwrap_or_else(|| ".".into()));
+    let out_flag = take("--out");
     let data = PathBuf::from(take("--data").unwrap_or_else(|| {
         std::env::var("XDG_DATA_HOME").map(|d| format!("{d}/download")).unwrap_or_else(|_| format!("{}/.local/share/download", std::env::var("HOME").unwrap_or_default()))
     }));
@@ -136,8 +138,10 @@ fn main() {
         batch = Some(batch.map_or(String::new(), |b| b + "\n") + &text);
     }
     let ffmpeg = if no_ffmpeg { None } else { finalize::find_ffmpeg() };
+    let move_all = out_flag.is_some() && matches!(sub.as_deref(), Some("run" | "resume" | "retry" | "now"));
+    let out = PathBuf::from(out_flag.unwrap_or_else(|| ".".into()));
     let ui = Ui::new(json, &out);
-    let ctx = Ctx { out, data, jobs, ffmpeg, ui };
+    let ctx = Ctx { out, move_all, data, jobs, ffmpeg, ui };
     let one_arg = |args: &[String], what: &str| -> String {
         match args {
             [a] => a.clone(),
@@ -363,6 +367,17 @@ impl Runner<'_> {
         }
     }
 
+    /// Where `j` was meant to go when it was queued, else `--out`.
+    fn save_dir(&self, j: &Job) -> PathBuf {
+        let out = &self.ctx.out;
+        let own = j.save_to.clone().or_else(|| self.engine.jobs().into_iter().find(|p| Some(p.id) == j.parent)?.save_to);
+        match own {
+            // The same folder stays as it was typed, for the printed path.
+            Some(dir) if !self.ctx.move_all && std::path::absolute(out).ok().as_ref() != Some(&dir) => dir,
+            _ => out.clone(),
+        }
+    }
+
     pub fn finish(&self, id: u64) {
         let ui = &self.ctx.ui;
         let Some(j) = self.engine.jobs().into_iter().find(|j| j.id == id) else { return };
@@ -378,7 +393,7 @@ impl Runner<'_> {
                 ui.playlist_over(id, &self.engine.jobs());
                 return;
             }
-            State::Downloaded => match self.engine.finalize_local(id, &self.ctx.out, self.ctx.ffmpeg.as_deref()) {
+            State::Downloaded => match self.engine.finalize_local(id, &self.save_dir(&j), self.ctx.ffmpeg.as_deref()) {
                 Ok(result) => {
                     if !j.missing_subtitles.is_empty() {
                         ui.note(Level::Warn, &format!("#{id} warning: could not save subtitles for {}", j.missing_subtitles.join(", ")));
@@ -440,6 +455,9 @@ impl Runner<'_> {
 fn submit(ctx: &Ctx, engine: &Engine, text: &str) -> Result<bool, String> {
     let options = engine.preview(text, &engine.prefs())?.options;
     let done = engine.stash(text, &options, None)?;
+    if let Ok(dir) = std::path::absolute(&ctx.out) {
+        engine.save_to(&done.jobs, &dir);
+    }
     done.skipped.iter().for_each(|s| ctx.ui.skipped(&s.url, "not supported"));
     for j in &done.jobs {
         if ctx.ui.json {
@@ -578,8 +596,9 @@ fn run(ctx: &Ctx, engine: &Engine) -> i32 {
     if INTERRUPTED.load(Ordering::Relaxed) { 130 } else if runner.failed.into_inner() { 1 } else { 0 }
 }
 
+/// Playlists are listed with their items, so a script can pause or resume the whole one.
 fn waiting(st: &Store) -> Vec<&Job> {
-    st.jobs.iter().filter(|j| !matches!(j.state, State::Done | State::Canceled) && j.kind == Kind::Download).collect()
+    st.jobs.iter().filter(|j| !matches!(j.state, State::Done | State::Canceled) && j.kind != Kind::Import).collect()
 }
 
 fn queue(ctx: &Ctx, watch: bool) {

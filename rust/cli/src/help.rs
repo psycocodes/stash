@@ -174,6 +174,9 @@ download pause|resume|retry|cancel|remove|now <#…|all> | change downloads in t
 # While something else is running
 > If download serve or another download is running, the request is handed to it and it answers: you see done by `download serve`, and that process shows pause #3 (asked by another process). resume and retry then run the download there; otherwise they run it here, like download run.
 
+# Where it is saved
+> In the folder it was first meant for, wherever you type this. --out DIR moves it there instead.
+
 # Exit codes
   0 | done
   1 | no such download, or it cannot be changed now (for example pausing one that is saved)
