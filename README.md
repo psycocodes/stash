@@ -18,7 +18,7 @@ tested and on what.
 | iOS Shortcut | [docs/IOS-SHORTCUT.md](docs/IOS-SHORTCUT.md) | Share a link from an iPhone to a running host |
 
 The web app, the extension and the iOS Shortcut download nothing themselves. They need a paired computer running
-`download serve`.
+`download serve`. The web app needs `download serve --web web/app`, run from this folder.
 
 ## Building
 

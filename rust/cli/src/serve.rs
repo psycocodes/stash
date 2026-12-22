@@ -269,6 +269,10 @@ fn caller(head: &Head, web: bool) -> Caller {
             return Caller::Extension;
         }
     }
+    // Chromium leaves Origin out of an extension's GET. `none` means no page asked for it, and a page cannot send that itself.
+    if head.origin_value.is_none() && head.fetch_site.as_deref() == Some("none") {
+        return Caller::Extension;
+    }
     if web && let Some(host) = head.host.as_deref().filter(|h| literal_host(h)) {
         let same = match &head.origin_value {
             Some(o) => o.eq_ignore_ascii_case(&format!("http://{host}")),

@@ -32,6 +32,7 @@ Update this table in the same commit as the work. "Tested" names what was run, a
 | N3 several links | Done in the engine, `/v1`, the bridge and the CLI. The web, Android and desktop input bars are open | Unit tests, `serve`, emulator |
 | E1, E2, E3, E4, E6 | Done in the engine and hosts | Engine tests; E1 stages and E6 also through `serve` or the emulator |
 | Screens (`web/app`): decided look and motion, the page's part of A1 to A14, N2 to N4, E5 | Built. A first pass: the native parts listed in [web/app/HOST.md](../web/app/HOST.md) are open | Headless Chrome at five sizes against `web/dev/fake-host.js`, and the main flows against `download serve`; `node --test` in `web/`. Not on a phone or in an Android WebView, Firefox or Safari; no screen reader; sounds not heard |
+| N8 Browser extension | Built: popup, menus, several links, whole playlist, options. `node web/extension/build.mjs <dir>` makes the packages. Not signed or in a store | Headless Chromium 160 and Firefox 162 against `download serve`; `node --test web/extension`. Not in a normal window, branded Chrome or Firefox 115; no screen reader |
 | Everything else | Not started, or not recorded here | |
 
 ## Added by the owner on 22 December 2026

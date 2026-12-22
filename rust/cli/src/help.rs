@@ -54,7 +54,7 @@ download | save media from links, from the command line (stash)
   download prefs reset | back to video, best quality
 
 # Phone
-  download serve | take links from an iPhone Shortcut (download help serve)
+  download serve | take links from a phone or a browser (download help serve)
 
 # Info
   download sites | what each site supports
@@ -219,23 +219,24 @@ words | options you can type in plain words, after a link or after prefs
 > Words inside a link never count: https://site/music/video stays a video. Unknown words are ignored.";
 
 const SERVE: &str = "\
-download serve [--listen IP[:PORT]] [--pair] [--plain-http] | take links from an iPhone Shortcut
+download serve [--listen IP[:PORT]] [--pair] [--plain-http] [--web DIR] | take links from a phone or a browser
 
 # What it does
-> Runs a small private server. A Shortcut on the phone sends it a link; this computer downloads it into --out. Files stay on this computer. Setup, step by step: docs/IOS-SHORTCUT.md.
+> Runs a small private server. The iPhone Shortcut, the browser extension or the web app sends it links; this computer downloads them into --out. Files stay on this computer. iPhone setup, step by step: docs/IOS-SHORTCUT.md.
 
 # First time
-  download serve --pair --out ~/Videos | prints a token once; put it in the Shortcut
+  download serve --pair --out ~/Videos | prints a token once; put it in the Shortcut, the extension or the web app
   tailscale serve --bg 127.0.0.1:8765 | reach it from the phone over HTTPS, on your tailnet only
 
 # Options
   --pair | make a new token; the old one stops working at once
   --listen 100.x.y.z | listen on this computer's Tailscale address instead of 127.0.0.1
   --listen 192.168.x.y --plain-http | home Wi-Fi only, unencrypted; you accept that others on it can read the token
+  --web web/app | also serve the web app, at the address it prints
   --json | {\"event\":\"listening\",…} and job events on stdout
 
 # What it accepts
-> One link per request, with typed options (mode, max_height, subtitles, compat, playlist), and only with the token. It never listens on every network or on a public address, refuses requests from web pages, and never sends back where files are on disk. While it runs, download queue, history and pause … work from another terminal.
+> One link or several per request, with typed options (mode, max_height, subtitles, compat, playlist), and only with the token. It never listens on every network or on a public address, refuses requests from other web pages, and never sends back where files are on disk. While it runs, download queue, history and pause … work from another terminal.
 
 # Stop
   Ctrl-C | stop; unfinished downloads continue next time";

@@ -48,9 +48,6 @@ The token is kept in the extension's storage and sent only as a Bearer header to
 
 ## Known limits
 
-- **Folder names are missing until the host is fixed.** A browser sends an extension's GET without an
-  `Origin` header, and `serve.rs` takes that for a web page (403). So "Goes to …" is left out and the
-  options say only "Connected." Stashing is not affected.
 - In selected text, an address counts when it starts with `http://`, `https://`, `ftp://`, `magnet:`,
   `www.` or `youtu.be/`. Links behind words always count. Where a page does not let the extension
   look (the built-in PDF viewer, for one), the menu sends the selected text as it is.

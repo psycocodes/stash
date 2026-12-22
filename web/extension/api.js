@@ -35,21 +35,15 @@ async function call(path, body) {
   } catch { throw fail('down') }
   try { answer = await r.json() } catch { }
   if (r.ok) return answer;
-  throw Object.assign(fail(r.status === 401 ? 'token' : r.status === 400 ? 'refused' : 'error', answer.error || `stash answered ${r.status}`), { status: r.status });
+  throw fail(r.status === 401 ? 'token' : r.status === 400 ? 'refused' : 'error', answer.error || `stash answered ${r.status}`);
 }
-
-// The host refuses a GET that comes without an Origin header, which is how Chromium sends an extension's
-// (web/extension/README.md). Those answers only name folders, so without them the screens say less.
-const read = path => call(path).catch(e => { if (e.status === 403) return null; throw e });
 
 /** Throws unless the host is running and takes the token; answers the base folder's name, or ''. */
 export async function connect() {
-  // A POST, so the host sees who calls. It only reads an empty text: nothing is queued.
-  await call('/links', { text: '' });
-  return (await read('/info'))?.folder || '';
+  return (await call('/info')).folder || '';
 }
 /** Where a new download of `url` would go; `folder` is null for the base folder. */
-export const route = (url, type) => read('/route?' + new URLSearchParams({ url, ...(type && { type }) }));
+export const route = (url, type) => call('/route?' + new URLSearchParams({ url, ...(type && { type }) }));
 
 const FORMATS = { default: {}, best: { mode: 'video', max_height: 'best' }, smallest: { mode: 'video', max_height: 360 }, audio: { mode: 'audio' } };
 
