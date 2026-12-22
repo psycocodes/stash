@@ -108,7 +108,7 @@ pub fn type_colour(j: &Job) -> u32 {
 impl StashApp {
     /// The page for job `id` in a column `cw` wide. `back` shows the back button (narrow windows).
     pub fn job_page(&mut self, id: u64, cw: f32, ph: f32, back: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Some(j) = self.jobs.jobs.get(&id).cloned() else {
+        let Some(j) = self.jobs.entry(id).map(|e| e.job) else {
             return div().size_full().flex().items_center().justify_center().text_color(rgb(T3)).child("This download is no longer in the Queue.");
         };
         let still = self.reduce_motion();
@@ -167,7 +167,7 @@ impl StashApp {
         let p = j.progress.unwrap_or(0.);
         let st = stage(j);
         let failed = matches!(j.state, State::Failed | State::Canceled);
-        let speed = self.speed.get(&id).map(|s| s.bps).unwrap_or(0.);
+        let speed = self.speed_of(id);
         let total = j.progress.filter(|p| *p > 0.01).map(|p| j.bytes as f64 / p as f64);
         let left = match (total, speed > 0.) {
             (Some(t), true) => fmt_left((t - j.bytes as f64).max(0.) / speed),
@@ -524,7 +524,12 @@ impl StashApp {
     pub fn control(&mut self, id: u64, word: &str, cx: &mut Context<Self>) {
         let Ok(core) = &self.core else { return };
         match core.engine.control(id, word) {
-            Ok(()) => core.runner.kick(),
+            Ok(()) => {
+                if word == "now" {
+                    self.queue.boost = Some((id, Instant::now()));
+                }
+                core.runner.kick()
+            }
             Err(e) => self.say(e, true),
         }
         cx.notify();

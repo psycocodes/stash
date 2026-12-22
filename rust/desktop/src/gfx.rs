@@ -82,6 +82,29 @@ pub fn ball(c: [f32; 3], size: u32) -> RgbaImage {
     })
 }
 
+/// A thumbnail behind the Spotlight and the lanes: blurred and at 55 % brightness. Shrinking it to
+/// a few pixels and letting the GPU stretch it back is the blur.
+pub fn blurred(bytes: &[u8]) -> Option<RgbaImage> {
+    let small = image::load_from_memory(bytes).ok()?.resize_exact(24, 14, image::imageops::FilterType::Triangle);
+    let mut img = small.to_rgba8();
+    for p in img.pixels_mut() {
+        for c in &mut p.0[..3] {
+            *c = (*c as f32 * 0.55) as u8;
+        }
+    }
+    Some(img)
+}
+
+/// The halftone over that picture, `radial-gradient(#0000 1.2px, #00000066 1.6px) 0 0/6px 6px`,
+/// for a `w`×`h` card at `k` device px per CSS px.
+pub fn mesh(w: u32, h: u32, k: u32) -> RgbaImage {
+    RgbaImage::from_fn(w * k, h * k, |x, y| {
+        let at = |v: u32| ((v as f32 + 0.5) / k as f32).rem_euclid(6.) - 3.;
+        let d = at(x).hypot(at(y));
+        Rgba([0, 0, 0, (((d - 1.2) / 0.4).clamp(0., 1.) * 102.) as u8])
+    })
+}
+
 /// Film grain: light and dark specks, as the Vault's `feTurbulence` overlay at 80 %.
 pub fn grain(size: u32, seed: u32, strength: f32) -> RgbaImage {
     let mut s = seed.wrapping_mul(2654435761).wrapping_add(1);
@@ -301,6 +324,14 @@ mod tests {
         let tl = b.get_pixel(13, 12).0[0] as u32;
         let br = b.get_pixel(28, 28).0[0] as u32;
         assert!(tl > br);
+    }
+
+    #[test]
+    fn mesh_has_clear_holes_on_a_6px_grid() {
+        let m = mesh(12, 12, 1);
+        assert_eq!(m.get_pixel(2, 2).0[3], 0, "hole at the middle of a cell");
+        assert_eq!(m.get_pixel(0, 0).0[3], 102, "dark between holes");
+        assert_eq!(m.get_pixel(8, 8).0[3], 0, "and again 6 px on");
     }
 
     #[test]

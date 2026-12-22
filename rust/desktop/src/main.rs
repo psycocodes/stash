@@ -11,6 +11,7 @@
 mod bridge;
 mod field;
 mod gfx;
+mod glyph;
 mod home;
 mod icons;
 mod jobpage;

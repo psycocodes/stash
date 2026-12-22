@@ -76,6 +76,8 @@ pub struct Art {
     pub empty: Arc<Image>,
     balls: HashMap<u32, Arc<RenderImage>>,
     blobs: HashMap<u32, Arc<RenderImage>>,
+    blurred: HashMap<String, Option<Arc<RenderImage>>>,
+    meshes: HashMap<(u32, u32), Arc<RenderImage>>,
 }
 
 impl Art {
@@ -97,12 +99,28 @@ impl Art {
             empty: Arc::new(Image::from_bytes(gpui::ImageFormat::Png, include_bytes!("../assets/empty-vault.png").to_vec())),
             balls: HashMap::new(),
             blobs: HashMap::new(),
+            blurred: HashMap::new(),
+            meshes: HashMap::new(),
         }
     }
 
     /// A lit marble ball in colour `c` (`0xRRGGBB`).
     pub fn ball(&mut self, c: u32) -> Arc<RenderImage> {
         self.balls.entry(c).or_insert_with(|| gfx::to_render(gfx::ball(hex3(c), 96))).clone()
+    }
+
+    /// The blurred, darkened form of the thumbnail fetched for `url`.
+    pub fn blurred(&mut self, url: &str, thumb: &Image) -> Option<Arc<RenderImage>> {
+        self.blurred.entry(url.to_string()).or_insert_with(|| gfx::blurred(&thumb.bytes).map(gfx::to_render)).clone()
+    }
+
+    /// The halftone for a card of this size, at 2x for sharp screens.
+    pub fn mesh(&mut self, w: f32, h: f32) -> Arc<RenderImage> {
+        let size = (w.round() as u32, h.round() as u32);
+        if self.meshes.len() > 8 {
+            self.meshes.clear(); // a window being resized makes a new size every frame
+        }
+        self.meshes.entry(size).or_insert_with(|| gfx::to_render(gfx::mesh(size.0, size.1, 2))).clone()
     }
 
     /// A soft colour blob for the folder posters.
@@ -240,6 +258,7 @@ impl StashApp {
             self.page_at = Instant::now();
             self.toast = None;
             self.vault.close_overlays();
+            self.queue.menu = None;
             if tab == Tab::Vault {
                 self.vault.appear = Some(Instant::now());
             }
