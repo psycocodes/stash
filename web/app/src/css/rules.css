@@ -1,0 +1,28 @@
+/* ---- Rules: one column of sentences ---- */
+.s-r .rpg{position:absolute;inset:0;overflow:hidden auto;padding:calc(var(--sat) + 9px) calc(20px + var(--sar)) calc(var(--sab) + 23px) calc(20px + var(--sal))}
+.s-r .rpg>*{max-width:620px;margin-left:auto;margin-right:auto}
+.s-r .rn{margin-top:4px;margin-bottom:10px;font-size:12.5px;color:var(--t3)}
+.s-r .rl{list-style:none;margin-top:0;margin-bottom:0;padding:0}
+.s-r .rl li{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #ffffff12;border-radius:2px;transition:background .3s}
+.s-r .rl li>div{flex:1;min-width:0}
+.s-r .rl li small{display:block;font-size:12px;color:var(--t3)}
+.s-r .rl li.hit{background:#ffffff0d}
+.s-r .rl li.none{color:var(--t3);border:0;padding:24px 0}
+.s-r .rm{width:48px;height:48px;border-radius:24px;flex:none;display:grid;place-items:center;color:var(--t3)}
+.s-r .sent{margin:0;font-size:18px;line-height:2.35;color:var(--t2);overflow-wrap:anywhere}
+.s-r .bl{position:relative;min-height:34px;max-width:100%;padding:2px 12px;border-radius:14px;background:var(--s2);color:var(--tx);font-weight:600;line-height:1.5;vertical-align:baseline;overflow-wrap:anywhere}
+.s-r .bl:after{content:"";position:absolute;inset:-6px -2px}
+.s-r .bl.no{color:var(--t3);min-width:56px}
+.s-r .add{border-top:1px solid #ffffff12;padding-top:14px}
+.s-r .new,.s-r .two button{min-height:48px;padding:0 22px;border-radius:24px;background:var(--s2);font-weight:500}
+.s-r .two{display:flex;gap:10px;margin-top:10px}
+.s-r .two .pri{background:var(--tx);color:#111}
+.s-r .two .pri:disabled{opacity:.4}
+.s-r .try{margin-top:32px}
+.s-r .try h2{margin:0 0 10px;font-size:15px;font-weight:600}
+.s-r .try input{width:100%;height:52px;border-radius:26px;border:0;background:var(--s2);padding:0 18px;font-size:16px}
+.s-r .try .sent{font-size:14px;margin-top:4px}
+.s-r .out{margin:6px 0 0;color:var(--tx);overflow-wrap:anywhere}
+dialog.sheet .opt:disabled{opacity:.45}
+dialog.sheet .opt small{flex:none;font-size:12px;color:var(--t3)}
+dialog.sheet form.own{margin-top:12px}
