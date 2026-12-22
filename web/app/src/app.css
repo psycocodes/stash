@@ -77,6 +77,9 @@ dialog.sheet:focus-visible{outline:none}
 #toast.on{opacity:1;visibility:visible;transform:translate(-50%,0)}
 #toast>*{display:block;max-width:100%;background:#f2f2f0;color:#0a0a0a;font-weight:500;font-size:12.5px;padding:9px 16px;border-radius:21px;text-align:center;overflow-wrap:anywhere;cursor:default}
 #toast>button{cursor:pointer}
+#toast>.ic{display:flex;align-items:center;gap:12px;text-align:left}
+#toast>.ic svg{flex:none}
+#toast>.ic span{min-width:0}
 #toast small{display:block;font-weight:400;font-size:12px;color:#4a4a48}
 #app.flush #toast{bottom:calc(76px + var(--sab))}
 #app.rail #toast{bottom:calc(24px + var(--sab))}

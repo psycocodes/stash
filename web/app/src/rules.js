@@ -1,5 +1,5 @@
 // Rules: each rule is a sentence; a press opens the sheet that changes it. The list is in the order the rules win.
-import { $, $$, sv, esc, toast, header, sheet } from './util.js';
+import { $, $$, IC, sv, esc, toast, header, sheet } from './util.js';
 import { site as siteOf } from './util.js';
 import { store } from './store.js';
 import { mediaOf } from './job.js';
@@ -92,7 +92,7 @@ async function change(work) {
 }
 const drop = r => change(async () => {
   await ctx.host.editFolder(r.id, { rule: { kind: 'none' } });
-  toast('Rule removed', { sub: 'Tap to undo', open: () => change(() => ctx.host.editFolder(r.id, { rule: ruleFor(r.type, r.host) })) });
+  toast('Rule removed', { sub: 'Tap to undo', icon: IC.undo, open: () => change(() => ctx.host.editFolder(r.id, { rule: ruleFor(r.type, r.host) })) });
 });
 
 function click(e) {

@@ -34,6 +34,7 @@ export const IC = {
   check: sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 2.8, 14),
   x: sv('<path d="M6 6l12 12M18 6L6 18"/>', 2, 16),
   retry: sv('<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>', 2, 16),
+  undo: sv('<path d="M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3"/>', 2, 18),
   resume: sv('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>', 1.8, 14),
 };
 
@@ -64,12 +65,14 @@ export const marble = key => MARBLES[hash(key) % MARBLES.length];
 /** Type colours from DESIGN.md. */
 export const TYPE_COLOUR = { video: '#ff6b5e', audio: '#5fd39a', photo: '#7fa8ff', gif: '#ffc466', playlist: '#b08cff', captions: '#d8d2c4' };
 
-/** One message at a time, above the tab bar. `sub` is a second line; `open` makes the whole message a button. */
-export function toast(msg, { sub = '', open = null, ms = open ? 5000 : 2600 } = {}) {
+/** One message at a time, above the tab bar. `sub` is a second line; `open` makes the whole message a button; `icon` leads it. */
+export function toast(msg, { sub = '', icon = '', open = null, ms = open ? 5000 : 2600 } = {}) {
   let t = $('#toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.getElementById('app').appendChild(t) }
-  const b = document.createElement(open ? 'button' : 'span'); b.textContent = msg;
-  if (sub) b.appendChild(Object.assign(document.createElement('small'), { textContent: sub }));
+  const b = document.createElement(open ? 'button' : 'span'); const p = document.createElement('span'); p.textContent = msg;
+  if (sub) p.appendChild(Object.assign(document.createElement('small'), { textContent: sub }));
+  if (icon) { b.className = 'ic'; b.innerHTML = icon }
+  b.appendChild(p);
   if (open) { b.type = 'button'; b.onclick = () => { t.classList.remove('on'); open() } }
   t.replaceChildren(b); t.classList.add('on');
   clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms);

@@ -342,7 +342,7 @@ function wireMenu(el) {
         try {
           await ctx.host.removeFolder(n.id, true);
           const undo = ctx.host.restoreFolder && (async () => { try { await ctx.host.restoreFolder() } catch (er) { toast(er.message) } refresh(false) });
-          toast(`Removed “${n.n}”. Its files stay where they are.`, undo ? { sub: 'Tap to undo', open: undo, ms: 8000 } : {});
+          toast(`Removed “${n.n}”. Its files stay where they are.`, undo ? { sub: 'Tap to undo', icon: UI.undo, open: undo, ms: 8000 } : {});
         } catch (er) { toast(er.message) }
         return refresh(false);
       }
