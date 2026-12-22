@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash: the internet forgets</title>
+<meta name="description" content="Save videos, songs and photos from YouTube, X, Pinterest and more than a hundred other sites, in one place, into folders on your own device. No account.">
+<meta name="theme-color" content="#05070c">
+<meta property="og:title" content="stash: the internet forgets. stash doesn't.">
+<meta property="og:description" content="Every video, song and photo you mean to keep, from more than a hundred sites, in one place on your own device.">
+<meta property="og:image" content="og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/gloock.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/funnel-sans.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Gloock;src:url(fonts/gloock.woff2) format('woff2');font-display:swap}
+@font-face{font-family:"Funnel Sans";src:url(fonts/funnel-sans.woff2) format('woff2');font-weight:300 800;font-display:swap}
+@font-face{font-family:"Martian Mono";src:url(fonts/martian-mono.woff2) format('woff2');font-weight:100 800;font-stretch:75% 112.5%;font-display:swap}
+:root{--bg:#05070c;--bg2:#080b12;--t1:#eef1f2;--t2:#a7aeb4;--t3:#6c747c;--te:#9FF0E4;--em:#ff8a47;--gl:#ffffff14;--sq:#2f3946;
+ --serif:Gloock,"Times New Roman",serif;--sans:"Funnel Sans",system-ui,sans-serif;--mono:"Martian Mono",ui-monospace,monospace;--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--t1);-webkit-text-size-adjust:100%}
+body{font:400 17px/1.55 var(--sans);overflow-x:clip}
+a{color:inherit}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:fixed;left:12px;top:-60px;z-index:100;background:var(--t1);color:#000;padding:10px 14px;border-radius:8px;font-weight:600;text-decoration:none}
+.skip:focus{top:12px}
+:focus-visible{outline:2px solid var(--te);outline-offset:3px}
+.mono{font-family:var(--mono);font-stretch:88%;letter-spacing:.02em}
+.tick{font:500 11px/1.2 var(--mono);font-stretch:88%;letter-spacing:.08em;text-transform:uppercase;color:var(--t3)}
+.mark{display:inline-block;width:17px;height:20px}.mark svg{width:100%;height:100%;display:block}
+
+/* nav */
+nav.top{position:fixed;inset:0 0 auto;z-index:20;display:flex;align-items:center;gap:28px;padding:18px clamp(18px,4vw,44px);transition:background .4s,backdrop-filter .4s}
+nav.top.solid{background:#05070cc4;backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px) saturate(1.2);box-shadow:0 1px 0 var(--gl)}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:600 19px/1 var(--sans);letter-spacing:-.01em}
+nav.top ul{display:flex;gap:26px;list-style:none;padding:0;margin-left:auto}
+nav.top ul a{text-decoration:none;font:500 14px var(--sans);color:var(--t2)}nav.top ul a:hover{color:var(--t1)}
+.btn{display:inline-flex;align-items:center;gap:10px;border:0;cursor:pointer;text-decoration:none;font:600 15px/1 var(--sans);border-radius:999px;padding:15px 22px;transition:transform .25s var(--ease),box-shadow .25s,background .25s}
+.btn.light{background:var(--t1);color:#05070c;box-shadow:0 0 0 1px #fff3,0 10px 40px -8px #9ff0e466}
+.btn.light:hover{transform:translateY(-1px);box-shadow:0 0 0 1px #fff6,0 14px 50px -6px #9ff0e499}
+.btn .sz{font:500 12px var(--mono);font-stretch:85%;color:#05070c99}
+.btn.ghost{color:var(--t1);background:#ffffff0d;box-shadow:inset 0 0 0 1px #ffffff26}
+.btn.ghost:hover{background:#ffffff17}
+.btn.sm{padding:11px 16px;font-size:14px}
+@media(max-width:720px){nav.top ul{display:none}nav.top .btn.sm{margin-left:auto}}
+
+/* hero */
+#hero{position:relative;height:230svh}
+.pin{position:sticky;top:0;height:100svh;overflow:hidden}
+#stage{position:absolute;inset:0}
+#stage canvas{display:block;width:100%;height:100%}
+.grain{position:absolute;inset:0;pointer-events:none;opacity:.13;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.4 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.vign{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 45%,#0000 55%,#000a 100%)}
+.copy{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;text-align:center;padding:clamp(96px,13vh,140px) 20px 0;pointer-events:none;
+ opacity:calc(1 - var(--prog,0)*2.4);transform:translateY(calc(var(--prog,0) * -60px))}
+.copy>*{pointer-events:auto}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;padding:7px 12px 7px 10px;border-radius:999px;background:#ffffff0a;box-shadow:inset 0 0 0 1px #ffffff1f;backdrop-filter:blur(6px)}
+.eyebrow i{width:6px;height:6px;background:var(--te);box-shadow:0 0 12px var(--te)}
+h1{font:400 clamp(50px,min(8vw,13vh),124px)/.94 var(--serif);letter-spacing:-.025em;margin:26px 0 0;text-wrap:balance;text-shadow:0 2px 40px #05070c}
+h1 .dim{background:linear-gradient(180deg,#e9fffb 10%,#9FF0E4 60%,#5fb9ad);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;filter:drop-shadow(0 0 30px #9ff0e440)}
+.lede{max-width:560px;margin:22px auto 0;color:var(--t2);font-size:clamp(16px,1.35vw,19px);text-shadow:0 1px 16px #05070c}
+.lede b{color:var(--t1);font-weight:500}
+.ctas{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:30px}
+.hud{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;gap:20px;padding:0 clamp(18px,4vw,44px) calc(24px + env(safe-area-inset-bottom));opacity:calc(1 - var(--prog,0)*3)}
+#log{list-style:none;padding:0;display:grid;gap:5px;min-width:0}
+#log li{display:grid;grid-template-columns:44px 46px 116px auto;gap:10px;font:400 11px/1.3 var(--mono);font-stretch:85%;color:var(--t2);opacity:0;transform:translateY(6px);transition:.5s var(--ease);white-space:nowrap}
+#log li.in{opacity:1;transform:none}
+#log li:not(:last-child){opacity:.45}
+#log b{font-weight:600;text-transform:uppercase;letter-spacing:.08em}
+#log .kept b,#log .kept i{color:var(--te)}#log .gone b,#log .gone i{color:var(--em)}
+#log i{font-style:normal}
+.cite{max-width:300px;text-align:right;font:400 11.5px/1.45 var(--mono);font-stretch:85%;color:var(--t3);text-decoration:none}
+.cite b{color:var(--t1);font-weight:500}.cite:hover{color:var(--t2)}
+@media(max-width:720px){#hero{height:200svh}.copy{padding-top:96px}h1{margin-top:20px}.lede{font-size:15.5px;margin-top:16px}.ctas{margin-top:22px}.ctas .ghost{display:none}
+ #log li{grid-template-columns:38px 40px auto;font-size:10px}#log li span:nth-child(3){display:none}.cite{display:none}}
+.nogl #stage{background:radial-gradient(40% 18% at 50% 74%,#9ff0e455,#0000 70%),linear-gradient(#05070c,#0a1422 62%,#05070c 63%)}
+.nogl .hud #log{display:none}
+
+/* sections */
+main section{position:relative}
+.rails{position:relative;max-width:1320px;margin:0 auto;border-left:1px solid var(--gl);border-right:1px solid var(--gl)}
+.rs{position:relative;border-top:1px solid var(--gl)}
+.rs::before,.rs::after{content:'';position:absolute;top:-4px;width:7px;height:7px;background:var(--sq);z-index:2}
+.rs::before{left:-4px}.rs::after{right:-4px}
+.cells{display:grid;gap:1px;background:var(--gl)}
+.cell{position:relative;background:var(--bg)}
+.cell>.v{position:absolute;width:7px;height:7px;background:var(--sq);z-index:2;pointer-events:none}
+.v.tl{left:-4px;top:-4px}.v.tr{right:-4px;top:-4px}.v.bl{left:-4px;bottom:-4px}.v.br{right:-4px;bottom:-4px}
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:40px;padding:clamp(56px,8vw,110px) clamp(20px,4vw,48px) clamp(36px,5vw,64px);align-items:end}
+h2{font:400 clamp(40px,5.6vw,84px)/.98 var(--serif);letter-spacing:-.02em;text-wrap:balance}
+.head p{color:var(--t2);max-width:560px;font-size:18px}
+@media(max-width:860px){.head{grid-template-columns:1fr;gap:18px}}
+[data-reveal]{opacity:0;transform:translateY(18px);transition:opacity .9s var(--ease),transform .9s var(--ease)}
+[data-reveal].in{opacity:1;transform:none}
+
+/* gone: the numbers */
+.stats{grid-template-columns:repeat(3,1fr)}
+.stat{padding:30px clamp(20px,3vw,40px) 34px;display:flex;flex-direction:column;gap:18px;min-height:420px}
+.stat .n{font:400 clamp(64px,7.4vw,118px)/.9 var(--serif);letter-spacing:-.03em}
+.stat .n small{font-size:.42em;letter-spacing:0;color:var(--t2)}
+.stat p{color:var(--t2);font-size:16px;max-width:330px}.stat p b{color:var(--t1);font-weight:500}
+.viz{margin-top:auto}
+.dots{display:grid;grid-template-columns:repeat(20,1fr);gap:5px;max-width:330px}
+.dots i{aspect-ratio:1;background:var(--t1);opacity:.85;transition:opacity 1.2s,background 1.2s,transform 1.2s}
+.dots.go i.x{opacity:.08;transform:scale(.6);background:var(--em)}
+.bars{display:flex;align-items:flex-end;gap:10px;height:120px;max-width:330px}
+.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;height:100%}
+.bars div span{display:block;background:var(--em);height:0;transition:height 1.4s var(--ease)}
+.bars div em{font:500 10.5px var(--mono);font-stretch:85%;font-style:normal;color:var(--t3);text-transform:uppercase;letter-spacing:.06em}
+.bars div b{font:500 12px var(--mono);font-stretch:85%;color:var(--t1)}
+.feed{display:grid;gap:8px;max-width:330px}
+.feed div{display:flex;gap:10px;align-items:center;padding:10px 12px;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff12;font-size:13.5px;color:var(--t2);transition:1s var(--ease)}
+.feed div i{width:28px;height:28px;flex:none;background:linear-gradient(135deg,#2c3a4a,#47606a)}
+.feed div.gone{color:var(--t3);background:transparent;box-shadow:inset 0 0 0 1px #ff8a4733}
+.feed div.gone i{background:#ff8a4722}
+.src{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:18px clamp(20px,3vw,40px);font:400 12px/1.5 var(--mono);font-stretch:85%;color:var(--t3)}
+.src a{color:var(--t2)}
+.kicker{padding:clamp(44px,6vw,80px) clamp(20px,4vw,48px);text-align:center;font:400 clamp(30px,3.6vw,52px)/1.08 var(--serif);letter-spacing:-.015em}
+.kicker span{color:var(--te)}
+@media(max-width:960px){.stats{grid-template-columns:1fr}.stat{min-height:0}}
+
+/* why */
+.why{grid-template-columns:1fr 1fr}
+.why .cell{padding:clamp(24px,3vw,40px)}
+.why h3{font:400 30px/1.1 var(--serif);margin-bottom:14px}
+.why p{color:var(--t2);max-width:500px}
+.wants{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:8px}
+.wants li{font:400 13px var(--mono);font-stretch:85%;color:var(--t2);display:flex;gap:10px}.wants li::before{content:'—';color:var(--t3)}
+.before{position:relative;height:290px;margin-top:28px}
+.tab{position:absolute;width:62%;padding:12px 14px 16px;background:#0c1018;box-shadow:inset 0 0 0 1px #ffffff1a,0 20px 40px -20px #000;font:400 12px var(--mono);font-stretch:85%;color:var(--t3)}
+.tab b{display:block;font:500 14px var(--sans);color:var(--t2);margin:8px 0 10px}
+.tab .bar{display:flex;gap:5px}.tab .bar i{width:7px;height:7px;border-radius:50%;background:#ffffff26}
+.tab .fake{display:flex;gap:6px;margin-top:4px}.tab .fake span{flex:1;padding:7px 0;text-align:center;background:#ffffff10;color:var(--t3);font-size:10px}
+.files{position:absolute;right:0;bottom:0;width:46%;padding:12px;background:#0c1018;box-shadow:inset 0 0 0 1px #ffffff1a;font:400 11px/1.9 var(--mono);font-stretch:85%;color:var(--t3)}
+.files b{color:var(--t2);font-weight:500}
+.after{margin-top:28px;display:grid;gap:1px;background:var(--gl);box-shadow:0 0 0 1px var(--gl)}
+.after div{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:11px 14px;background:var(--bg);font:400 12.5px var(--mono);font-stretch:85%;color:var(--t2)}
+.after div em{font-style:normal;color:var(--t3)}
+.after .f{width:18px;height:14px;background:var(--te);clip-path:polygon(0 0,40% 0,50% 18%,100% 18%,100% 100%,0 100%)}
+.why .light{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--gl);padding:0}
+.why .light div{background:var(--bg);padding:26px clamp(20px,3vw,40px)}
+.why .light b{display:block;font:400 clamp(30px,3vw,44px)/1 var(--serif)}
+.why .light span{display:block;margin-top:8px;color:var(--t3);font-size:14px}
+@media(max-width:860px){.why{grid-template-columns:1fr}.why .light{grid-template-columns:1fr 1fr}}
+
+/* ways */
+.ways{grid-template-columns:repeat(5,1fr)}
+.way{padding:26px 22px 30px;min-height:280px;display:flex;flex-direction:column;gap:12px;transition:background .3s}
+.way:hover{background:#0a0e16}
+.way .gl{height:84px;display:flex;align-items:center}
+.way h3{font:400 28px/1 var(--serif)}
+.way p{color:var(--t2);font-size:15px}
+.way code{font:400 12.5px var(--mono);font-stretch:85%;color:var(--te);background:#9ff0e40f;padding:6px 8px;display:inline-block}
+.way .where{margin-top:auto}
+@media(max-width:1060px){.ways{grid-template-columns:1fr 1fr}.way{min-height:0}}
+@media(max-width:560px){.ways{grid-template-columns:1fr}.way{display:grid;grid-template-columns:80px 1fr;column-gap:16px;row-gap:6px;padding:22px 20px;align-items:start}.way .gl{grid-row:1/5;height:auto;padding-top:4px}.way .gl svg{width:72px!important}.way .where{margin-top:4px}}
+
+/* vault */
+.vault{grid-template-columns:1.1fr .9fr}
+.vault .cell{padding:clamp(24px,3vw,40px)}
+.tree{font:400 14px/1 var(--mono);font-stretch:88%;display:grid;gap:0}
+.tree div{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--gl);color:var(--t2)}
+.tree div.l2{padding-left:28px}.tree div.l3{padding-left:56px}
+.tree .f{width:20px;height:16px;flex:none;background:var(--t2);clip-path:polygon(0 0,40% 0,50% 18%,100% 18%,100% 100%,0 100%)}
+.tree .on .f{background:var(--te)}.tree .on{color:var(--t1)}
+.tree em{margin-left:auto;font-style:normal;color:var(--t3);font-size:12px}
+.tree .new{animation:land 1.1s var(--ease) both}
+@keyframes land{from{background:#9ff0e422}to{background:transparent}}
+.rules{display:grid;gap:22px}
+.rule{display:grid;gap:6px}
+.rule .q{font:400 13px var(--mono);font-stretch:85%;color:var(--t3)}
+.rule .a{font:400 22px/1.2 var(--serif)}
+.rule .a span{color:var(--te)}
+.rule p{color:var(--t2);font-size:15px}
+@media(max-width:860px){.vault{grid-template-columns:1fr}}
+
+/* get */
+.get{grid-template-columns:1.2fr 1fr}
+.get .cell{padding:clamp(24px,3vw,40px)}
+.pick{display:flex;flex-direction:column;gap:18px;justify-content:flex-end;min-height:340px;background:radial-gradient(90% 70% at 30% 110%,#9ff0e41f,#0000 70%),var(--bg)}
+.pick h3{font:400 clamp(40px,4.6vw,72px)/1 var(--serif);margin-top:auto}.pick .tick{margin-bottom:auto}
+.pick p{color:var(--t2);max-width:440px}
+.list{display:grid}
+.list a{display:grid;grid-template-columns:1fr auto;gap:4px 14px;padding:15px 0;border-bottom:1px solid var(--gl);text-decoration:none}
+.list a:first-child{padding-top:0}
+.list b{font:500 16px var(--sans)}.list span{color:var(--t3);font-size:14px;grid-column:1}
+.list em{grid-row:1/3;grid-column:2;align-self:center;font:400 12px var(--mono);font-stretch:85%;font-style:normal;color:var(--t2)}
+.list a:hover b{color:var(--te)}
+.list a.me b::after{content:' · for this device';color:var(--te);font-weight:400;font-size:13px}
+@media(max-width:860px){.get{grid-template-columns:1fr}}
+
+/* faq */
+.faq{grid-template-columns:repeat(3,1fr)}
+.faq .cell{padding:26px clamp(20px,2.6vw,34px) 30px}
+.faq h3{font:400 22px/1.15 var(--serif);margin-bottom:10px}
+.faq p{color:var(--t2);font-size:15px}
+@media(max-width:960px){.faq{grid-template-columns:1fr 1fr}}@media(max-width:600px){.faq{grid-template-columns:1fr}}
+
+/* end */
+.end{position:relative;overflow:hidden;text-align:center;padding:clamp(110px,16vw,220px) 20px clamp(90px,12vw,170px)}
+.end::before{content:'';position:absolute;left:50%;bottom:0;width:min(1100px,140vw);height:85%;transform:translateX(-50%);background:radial-gradient(28% 100% at 50% 100%,#9ff0e438,#9ff0e40d 55%,#0000 80%)}
+.end::after{content:'';position:absolute;left:50%;bottom:0;width:min(200px,36vw);height:3px;transform:translateX(-50%);background:var(--te);box-shadow:0 0 40px 8px #9ff0e4aa}
+.end h2{position:relative;font-size:clamp(46px,7vw,110px)}
+.end p{position:relative;color:var(--t2);margin:18px auto 30px;max-width:460px}
+.end .btn{position:relative}
+footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:26px clamp(20px,4vw,48px) calc(30px + env(safe-area-inset-bottom));border-top:1px solid var(--gl);font:400 12px var(--mono);font-stretch:85%;color:var(--t3)}
+#stash-toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));z-index:99;transform:translate(-50%,16px);opacity:0;background:#121722;color:var(--t1);border-radius:12px;padding:12px 16px;font:500 14px var(--sans);box-shadow:inset 0 0 0 1px #ffffff1f,0 10px 30px -10px #000;transition:.3s var(--ease);pointer-events:none;white-space:nowrap}
+#stash-toast.on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Main">
+ <a class="brand" href="#top" aria-label="stash home"><span class="mark" data-mark></span>stash</a>
+ <ul><li><a href="#gone">Why keep</a></li><li><a href="#why">Why stash</a></li><li><a href="#ways">How</a></li><li><a href="#vault">Vault</a></li><li><a href="#get">Get it</a></li></ul>
+ <a class="btn light sm" href="#get">Get stash</a>
+</nav>
+
+<header id="hero">
+ <div class="pin" id="top">
+  <div id="stage"></div>
+  <div class="vign"></div><div class="grain"></div>
+  <div class="copy">
+   <span class="eyebrow tick"><i></i>For the things you mean to keep</span>
+   <h1>The internet forgets.<br><span class="dim">stash doesn't.</span></h1>
+   <p class="lede">Save the video, the song, the photo, from <b>YouTube, X, Pinterest and more than a hundred other sites</b>. One place, straight into folders on your own device.</p>
+   <div class="ctas"><a class="btn light" href="#get" data-cta><span data-cta-label>Get stash</span><span class="sz" data-cta-size></span></a><a class="btn ghost" href="#gone">Why it matters</a></div>
+  </div>
+  <div class="hud">
+   <ol id="log" aria-label="What just happened in the picture" aria-live="off"></ol>
+   <a class="cite" href="#gone"><b>38%</b> of web pages from 2013 were gone ten years later. Pew Research Center, 2024</a>
+  </div>
+ </div>
+</header>
+
+<main id="main">
+<section id="gone" aria-labelledby="gone-h">
+ <div class="rails"><div class="rs"></div>
+  <div class="head" data-reveal><h2 id="gone-h">Things don't stay online.</h2><p>Posts get deleted, accounts go private, links break. Researchers counted how much quietly disappears, and it's more than you'd guess.</p></div>
+  <div class="cells stats">
+   <div class="cell stat" data-reveal>
+    <span class="tick">Web pages</span>
+    <div class="n">38%</div>
+    <p>of web pages that existed in <b>2013</b> could no longer be reached by <b>October 2023</b>.</p>
+    <div class="viz"><div class="dots" id="dots" role="img" aria-label="100 squares, 38 of them fading out"></div></div>
+   </div>
+   <div class="cell stat" data-reveal>
+    <span class="tick">Posts on X</span>
+    <div class="n">1 <small>in</small> 5</div>
+    <p>posts were <b>no longer publicly visible</b> just a few months after they went up.</p>
+    <div class="viz feed" id="feed" aria-hidden="true"><div><i></i>a clip from the match</div><div><i></i>that song, live</div><div><i></i>the recipe thread</div><div><i></i>a photo from the trip</div><div><i></i>the meme</div></div>
+   </div>
+   <div class="cell stat" data-reveal>
+    <span class="tick">How fast</span>
+    <div class="n">1%</div>
+    <p>of those posts were gone <b>within an hour</b>. Give it a month and it was <b>15%</b>.</p>
+    <div class="viz bars" id="bars" role="img" aria-label="Share of posts gone: 1% in an hour, 3% in a day, 10% in a week, 15% in a month">
+     <div><b>1%</b><span data-h="1"></span><em>hour</em></div><div><b>3%</b><span data-h="3"></span><em>day</em></div><div><b>10%</b><span data-h="10"></span><em>week</em></div><div><b>15%</b><span data-h="15"></span><em>month</em></div></div>
+   </div>
+  </div>
+  <div class="rs"></div>
+  <div class="src"><span>Source: Pew Research Center, <a href="https://www.pewresearch.org/data-labs/2024/05/17/when-online-content-disappears/" rel="noopener" target="_blank">When Online Content Disappears</a>, May 2024. Posts sampled on X (then Twitter) in spring 2023.</span><span>Figures are theirs, not ours.</span></div>
+  <div class="rs"></div>
+  <p class="kicker" data-reveal>If it matters to you, <span>keep a copy.</span></p>
+ </div>
+</section>
+
+<section id="why" aria-labelledby="why-h">
+ <div class="rails"><div class="rs"></div>
+  <div class="head" data-reveal><h2 id="why-h">One place for every link.</h2><p data-why-short></p></div>
+  <div class="cells why">
+   <div class="cell" data-reveal>
+    <span class="tick">Before</span>
+    <h3>A different site for every site.</h3>
+    <p data-why-pain></p>
+    <ul class="wants" data-wants></ul>
+    <div class="before" aria-hidden="true">
+     <div class="tab" style="left:0;top:0;transform:rotate(-2deg)"><div class="bar"><i></i><i></i><i></i></div><b>a YouTube downloader</b><div class="fake"><span>Download</span><span>Download</span><span>Start</span></div></div>
+     <div class="tab" style="left:10%;top:66px;transform:rotate(1.5deg)"><div class="bar"><i></i><i></i><i></i></div><b>an X video saver</b><div class="fake"><span>Paste</span><span>Get</span></div></div>
+     <div class="tab" style="left:20%;top:132px;transform:rotate(-1deg)"><div class="bar"><i></i><i></i><i></i></div><b>a Pinterest downloader</b><div class="fake"><span>Download HD</span><span>Download</span></div></div>
+     <div class="files"><b>Downloads</b><br>video (3).mp4<br>download.jpg<br>download (1).jpg<br>audio_final2.mp3<br>untitled.gif</div>
+    </div>
+   </div>
+   <div class="cell" data-reveal>
+    <span class="tick">With stash</span>
+    <h3>Share it. It's filed.</h3>
+    <p data-why-turn></p>
+    <div class="after" aria-label="Where those files end up with stash">
+     <div><i class="f"></i>Vault/YouTube/<em>green screen clip.mp4</em></div>
+     <div><i class="f"></i>Vault/Music/<em>a song you're free to use.mp3</em></div>
+     <div><i class="f"></i>Vault/X/<em>the meme.mp4</em></div>
+     <div><i class="f"></i>Vault/Pinterest/<em>reference.jpg</em></div>
+    </div>
+   </div>
+   <div class="cell light" data-reveal>
+    <div><b>100+</b><span>sites it can read</span></div>
+    <div><b>1</b><span>place to share to</span></div>
+    <div><b>0</b><span>accounts, and no stash server</span></div>
+    <div><b>~12 MB</b><span>of memory to read a link, in our tests</span></div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="ways" aria-labelledby="ways-h">
+ <div class="rails"><div class="rs"></div>
+  <div class="head" data-reveal><h2 id="ways-h">However the link reaches you.</h2><p>stash runs on your phone, your computer and in your browser. Five ways in, one Vault at the end.</p></div>
+  <div class="cells ways" id="waysList"></div>
+ </div>
+</section>
+
+<section id="vault" aria-labelledby="vault-h">
+ <div class="rails"><div class="rs"></div>
+  <div class="head" data-reveal><h2 id="vault-h">It files itself.</h2><p>Everything lands in your Vault, a set of plain folders under Downloads/Stash. Name a folder after a site or a kind of file and it fills itself.</p></div>
+  <div class="cells vault">
+   <div class="cell" data-reveal><div class="tree" id="tree" aria-label="Your Vault"></div></div>
+   <div class="cell rules" data-reveal id="rules"></div>
+  </div>
+ </div>
+</section>
+
+<section id="get" aria-labelledby="get-h">
+ <div class="rails"><div class="rs"></div>
+  <div class="cells get">
+   <div class="cell pick" data-reveal>
+    <span class="tick" data-dev-tick>For this device</span>
+    <h3 id="get-h">Start keeping things.</h3>
+    <p data-dev-note>Free, no account, and nothing leaves your device except the download itself.</p>
+    <div><a class="btn light" href="#" data-get><span data-cta-label>Get stash</span><span class="sz" data-cta-size></span></a></div>
+   </div>
+   <div class="cell" data-reveal><span class="tick" style="display:block;margin-bottom:18px">Every build · private test, 0.2.0</span><div class="list" id="builds"></div></div>
+  </div>
+ </div>
+</section>
+
+<section aria-labelledby="faq-h">
+ <div class="rails"><div class="rs"></div>
+  <div class="head" data-reveal><h2 id="faq-h">Questions.</h2><p></p></div>
+  <div class="cells faq" id="faq"></div>
+  <div class="rs"></div>
+ </div>
+</section>
+
+<section class="end" aria-labelledby="end-h">
+ <h2 id="end-h">Keep it before it's gone.</h2>
+ <p>The next thing you love online might not be there next month. Your copy will.</p>
+ <a class="btn light" href="#get" data-cta><span data-cta-label>Get stash</span><span class="sz" data-cta-size></span></a>
+</section>
+</main>
+<footer><span>stash · one place for everything you save from the internet</span><span>Built in Rust · runs on your own device</span></footer>
+
+<script src="base.js"></script>
+<script>
+(()=>{const S=STASH;
+document.querySelectorAll('[data-mark]').forEach(m=>m.innerHTML=S.markSVG('#9FF0E4',1.9));
+const d=S.device();document.querySelectorAll('[data-cta-label]').forEach(e=>e.textContent=S.ctaLabel());
+document.querySelectorAll('[data-cta-size]').forEach(e=>{const s=S.ctaSize();e.textContent=s;e.hidden=!s});
+if(d.note){document.querySelector('[data-dev-note]').textContent=d.note}
+document.querySelector('[data-dev-tick]').textContent='For your '+d.label;
+document.querySelector('[data-why-short]').textContent=S.WHY.short+' It used to: one downloader for YouTube, another for X, another for Pinterest.';
+document.querySelector('[data-why-pain]').textContent=S.WHY.pain;
+document.querySelector('[data-why-turn]').textContent=S.WHY.turn;
+document.querySelector('[data-wants]').innerHTML=S.WHY.wants.map(w=>`<li>${w}</li>`).join('');
+// ways
+const G={share:'<svg viewBox="0 0 80 60"><rect x="22" y="2" width="36" height="56" rx="7" fill="none" stroke="#a7aeb4"/><path d="M40 38V16m-8 8 8-8 8 8" stroke="#9FF0E4" stroke-width="2" fill="none"/><rect x="30" y="44" width="20" height="4" fill="#a7aeb455"/></svg>',
+ paste:'<svg viewBox="0 0 80 60"><rect x="6" y="18" width="68" height="24" fill="none" stroke="#a7aeb4"/><rect x="12" y="27" width="34" height="6" fill="#a7aeb466"/><rect x="50" y="24" width="2" height="12" fill="#9FF0E4"/></svg>',
+ term:'<svg viewBox="0 0 80 60"><rect x="4" y="8" width="72" height="44" fill="none" stroke="#a7aeb4"/><path d="M12 22l7 5-7 5" stroke="#9FF0E4" stroke-width="2" fill="none"/><rect x="24" y="31" width="30" height="2" fill="#a7aeb4"/></svg>',
+ ext:'<svg viewBox="0 0 80 60"><rect x="4" y="6" width="72" height="48" fill="none" stroke="#a7aeb4"/><path d="M4 16h72" stroke="#a7aeb4"/><rect x="34" y="24" width="34" height="24" fill="#0c1018" stroke="#9FF0E4"/><rect x="38" y="30" width="22" height="3" fill="#9FF0E4"/><rect x="38" y="38" width="16" height="3" fill="#a7aeb466"/></svg>',
+ ios:'<svg viewBox="0 0 80 60"><rect x="6" y="10" width="22" height="40" rx="5" fill="none" stroke="#a7aeb4"/><path d="M32 30h14" stroke="#9FF0E4" stroke-width="2" stroke-dasharray="3 3"/><rect x="50" y="14" width="26" height="22" fill="none" stroke="#a7aeb4"/><path d="M46 44h34" stroke="#a7aeb4"/></svg>'};
+document.getElementById('waysList').innerHTML=S.WAYS.map(w=>`<div class="cell way" data-reveal><div class="gl" aria-hidden="true">${G[w.id]}</div><h3>${w.name}</h3>${w.code?`<code>${w.line}</code>`:`<p>${w.line}</p>`}<span class="tick where">${w.where}</span></div>`).join('');
+document.querySelectorAll('.way .gl svg').forEach(s=>{s.style.width='96px'});
+// vault tree, which fills as you watch
+const RW=['A folder named YouTube takes youtube.com links.','When two folders fit, the deeper one that takes audio wins.','Short links count as the full site.','A folder named Music takes audio from any site.'];
+const T=[['Vault',0,'',1],['YouTube',1,'takes youtube.com'],['Podcasts',2,'audio from YouTube'],['Instagram',1,'takes instagram.com'],['Music',1,'audio from anywhere'],['X',1,'takes x.com'],['Pinterest',1,'takes pinterest.com']];
+const tree=document.getElementById('tree');tree.innerHTML=T.map(([n,l,w,on])=>`<div class="l${l+1} ${on?'on':''}"><i class="f"></i>${n}<em>${w}</em></div>`).join('');
+document.getElementById('rules').innerHTML='<span class="tick">How a link finds its folder</span>'+S.RULES.map((r,i)=>`<div class="rule"><span class="q">${r.src} · ${r.type}</span><span class="a">→ <span>${r.folder}</span></span><p>${RW[i]}</p></div>`).join('');
+const files=[['YouTube','green screen clip.mp4'],['Music','free to use.mp3'],['X','the meme.mp4'],['Instagram','trip.jpg'],['Podcasts','episode 41.m4a'],['Pinterest','reference.jpg']];let fi=0;
+if(!S.RM)S.whenVisible(tree,()=>{tree._i=setInterval(()=>{const [f,n]=files[fi++%files.length];const row=[...tree.children].find(r=>r.textContent.startsWith(f));if(!row)return;row.classList.remove('new');void row.offsetWidth;row.classList.add('new','on');row.querySelector('em').textContent='+ '+n},1600)},()=>clearInterval(tree._i));
+// builds
+const B=document.getElementById('builds');B.innerHTML=S.BUILDS.map(b=>`<a href="#" data-get class="${b.id===d.build?'me':''}"><b>${b.name}</b><span>${b.what}</span><em>${b.file}${b.size?' · '+b.size:''}</em></a>`).join('');
+document.getElementById('faq').innerHTML=S.FAQ.map(([q,a])=>`<div class="cell" data-reveal><h3>${q}</h3><p>${a}</p></div>`).join('');
+// the numbers move once seen
+const dots=document.getElementById('dots');const idx=[...Array(100).keys()].sort((a,b)=>((a*37)%100)-((b*37)%100)).slice(0,38);
+dots.innerHTML=Array.from({length:100},(_,i)=>`<i class="${idx.includes(i)?'x':''}"></i>`).join('');
+const feed=document.getElementById('feed');const bars=document.getElementById('bars');
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting&&!S.RM)return;io.unobserve(e.target);
+ if(e.target===dots){const xs=[...dots.querySelectorAll('i.x')];if(S.RM){dots.classList.add('go');return}dots.classList.add('go');xs.forEach((x,k)=>{x.style.transitionDelay=(k*40)+'ms'})}
+ if(e.target===bars)bars.querySelectorAll('span').forEach((s,k)=>{s.style.transitionDelay=(k*180)+'ms';s.style.height=(s.dataset.h/15*82)+'px'});
+ if(e.target===feed){const go=()=>{const it=feed.children[1];it.classList.add('gone');it.lastChild.textContent='This post is no longer available'};S.RM?go():setTimeout(go,900)}
+}),{threshold:.4});[dots,feed,bars].forEach(x=>io.observe(x));
+S.vertices=root=>root.querySelectorAll('.cell').forEach(c=>{if(c.querySelector(':scope>.v'))return;['tl','tr','bl','br'].forEach(k=>{const v=document.createElement('i');v.className='v '+k;v.setAttribute('aria-hidden','true');c.prepend(v)})});
+S.vertices(document);S.wireGets();S.reveal();
+const nav=document.querySelector('nav.top');const sn=()=>nav.classList.toggle("solid",scrollY>innerHeight*.35);addEventListener('scroll',sn,{passive:true});sn();
+})();
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
