@@ -24,3 +24,8 @@ Source for each bundled `app.js` is in `src/`. Build (three from npm):
 - `film/` The long shot (dark B): one scroll-driven camera move, pinned for about six screens. Close up on the arrow, pull back to a row of six separate downloader sites, a whip round, the arrow goes through each one (it leaves its own shape in them), the scene becomes a thin-line drawing with boxes at the corners, then the arrow turns and fills the screen. Without motion, a still of the drawing and the words in order.
 - Shared source: `src/cine.js` (3D parts), `src/lower.js` (the page below the hero), `src/pillows.js`, `src/film.js`.
 - `onething/` One thread, one place: One thread's story (the 3D arrow sews a red thread through the things you keep, the old downloader sites, the ways in and the Vault) told in One place's Archivo type and hairline rails. The glossy black 3D folder appears three times: it takes in what the opening thread brings, fans its tabs in the Vault, and at the end shuts on the arrow, which becomes the logo on its front. Source `src/onething.js`; the thread is `src/lower.js` in its light theme.
+
+## Clean and techy, two more (Dec 23)
+- techy2/ "steer it": Globe grid, Mona Sans type, a tunnel you steer with mouse, touch or arrow keys; hold to speed up, click a link to stash it. Steers itself if left alone.
+- techy3/ "the arrow leads": dark opening where the stash arrow, drawn in white lines, turns and flies into the tunnel past links lying along its walls; the page turns light and the solid arrow leads a red thread down the whole page to the last Get stash button. Archivo and Azeret Mono, red accent.
+- Sources in src/ (techy2.js, techy3.js; lower.js now has S.AUTO.ready and S.THREAD_FRONT).

@@ -37,7 +37,7 @@ function build(){
  pts=new Float32Array(P);n=pts.length/2;
  pinIdx=pinQ.map(q=>qAt[q]);endIdx=n-1;
  // under the page by default; over it inside each hole, so it shows where it comes through
- layer=new Uint8Array(n).fill(1);const inR=(i,r)=>{const x=pts[i*2],y=pts[i*2+1];return x>r.x+.5&&x<r.x+r.w-.5&&y>r.y+.5&&y<r.y+r.h-.5};
+ layer=new Uint8Array(n).fill(S.THREAD_FRONT?0:1);const inR=(i,r)=>{const x=pts[i*2],y=pts[i*2+1];return x>r.x+.5&&x<r.x+r.w-.5&&y>r.y+.5&&y<r.y+r.h-.5};
  pins.forEach((p,k)=>{if(p.kind!=='hole'&&p.kind!=='end')return;const i0=pinIdx[k];for(let i=i0;i>=0&&inR(i,p.r);i--)layer[i]=0;for(let i=i0;i<n&&inR(i,p.r);i++)layer[i]=0});
  cumY=new Float32Array(n);let my=-1e9;for(let i=0;i<n;i++){my=Math.max(my,pts[i*2+1]);cumY[i]=my}
  disp=new Float32Array(n*2);vel=new Float32Array(n*2);springing=[];dirty=true;
@@ -129,11 +129,12 @@ function draw2DArrow(){const {x,y,rz,s,dock}=arrowState;if(dock>.98)return;const
 let last=0,run=true,lsx=-1,lsy=-1,lrev=-1;
 let auto=null;
 function frame(now){requestAnimationFrame(frame);if(!run)return;const dt=Math.min(.033,(now-last)/1000||.016);last=now;
- if(S.AUTO&&pts&&!RM&&!auto){const k=S.AUTO.sel?Math.max(0,pins.findIndex(p=>p.el.matches(S.AUTO.sel))):Math.min(pinIdx.length-1,S.AUTO.pin);auto={t0:now+(S.AUTO.delay||600),end:pinIdx[k],dur:S.AUTO.dur||3200,min:0,done:false}}
+ if(S.AUTO&&pts&&!RM&&!auto&&S.AUTO.ready&&!S.AUTO.ready()){reveal=0}
+ else if(S.AUTO&&pts&&!RM&&!auto){const k=S.AUTO.sel?Math.max(0,pins.findIndex(p=>p.el.matches(S.AUTO.sel))):Math.min(pinIdx.length-1,S.AUTO.pin);auto={t0:now+(S.AUTO.delay||600),end:pinIdx[k],dur:S.AUTO.dur||3200,min:0,done:false}}
  if(auto&&!auto.done&&pts&&!RM){const k=clamp((now-auto.t0)/auto.dur);const e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;reveal=auto.end*e;
   const pinsPassed=pinIdx.filter(i=>i<=reveal).length;if(pinsPassed!==auto.pp){auto.pp=pinsPassed;S.onPin&&S.onPin(pinsPassed,pins)}
   if(k>=1){auto.done=true;auto.min=auto.end}}
- else if(pts&&!RM){if(S.onPin){const pp=pinIdx.filter(i=>i<=reveal).length;if(pp!==S._pp){S._pp=pp;S.onPin(pp,pins)}}const th=scrollY+VH*(narrow()?.62:.6);let lo=0,hi=n-1,ans=0;while(lo<=hi){const m=(lo+hi)>>1;if(cumY[m]<th){ans=m;lo=m+1}else hi=m-1}
+ else if(pts&&!RM&&!(S.AUTO&&!auto&&S.AUTO.ready&&!S.AUTO.ready())){if(S.onPin){const pp=pinIdx.filter(i=>i<=reveal).length;if(pp!==S._pp){S._pp=pp;S.onPin(pp,pins)}}const th=scrollY+VH*(narrow()?.62:.6);let lo=0,hi=n-1,ans=0;while(lo<=hi){const m=(lo+hi)>>1;if(cumY[m]<th){ans=m;lo=m+1}else hi=m-1}
   const target=Math.max(auto?auto.min:0,ans);const d=target-reveal;if(Math.abs(d)>.05)reveal+=d*Math.min(1,dt*6)+Math.sign(d)*Math.min(Math.abs(d),dt*40)}
  if(springing.length)springs(dt);
  if(dirty||grab||springing.length||scrollX!==lsx||scrollY!==lsy||Math.abs(reveal-lrev)>.01){tdraw();lsx=scrollX;lsy=scrollY;lrev=reveal;dirty=false}

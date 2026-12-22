@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash: the whole internet, one folder (the arrow leads)</title>
+<meta name="description" content="Links from more than a hundred sites, from everywhere, land in one folder on your own device. Share or paste a link and stash saves and files the file. No server, no account.">
+<meta property="og:title" content="stash: the whole internet, one folder"><meta property="og:description" content="Links from everywhere land in one folder on your own device.">
+<meta property="og:image" content="og.jpg"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f3f1ec">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="claude:search" content="Arrow-led version: a clean, technical landing page for stash, an app that saves videos, songs and photos from more than a hundred sites into one folder. It opens with a two-second flight through a tunnel of dotted rings and link cards that then settles into the hero panel beside the headline, on a hairline grid with square vertices. Also called Clean and techy.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Crect width='22' height='26' fill='%23f3f1ec'/%3E%3Cg fill='%23111'%3E%3Crect x='9' y='1' width='4' height='4'/%3E%3Crect x='9' y='5' width='4' height='4'/%3E%3Crect x='9' y='9' width='4' height='4'/%3E%3Crect x='1' y='13' width='4' height='4'/%3E%3Crect x='9' y='13' width='4' height='4'/%3E%3Crect x='17' y='13' width='4' height='4'/%3E%3Crect x='5' y='17' width='4' height='4'/%3E%3Crect x='9' y='17' width='4' height='4'/%3E%3Crect x='13' y='17' width='4' height='4'/%3E%3Crect x='9' y='21' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="common/Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="common/base.css">
+<style>
+@font-face{font-family:'Geist Pixel';src:url(fonts/geist-pixel.woff2) format('woff2');font-display:swap}
+@font-face{font-family:Archivo;src:url(fonts/archivo.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+@font-face{font-family:'Azeret Mono';src:url(fonts/azeret-mono.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root{--bg:#f3f1ec;--ink:#111110;--i2:#4a4945;--i3:#7d7b75;--gl:#1111101f;--sq:#111110;--cellbg:#f3f1ec;--hot:#D42A1E;--mono:'Azeret Mono',GeistMono,ui-monospace,monospace;--in:cubic-bezier(.2,.8,.2,1);--t3:#7d7b75}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--ink);font-family:Archivo,Geist,system-ui,sans-serif;font-stretch:100%;-webkit-font-smoothing:antialiased;text-size-adjust:100%;overflow-x:clip}
+body{overflow-x:hidden}
+a{color:inherit}button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--hot)}
+.skip{background:var(--ink);color:var(--bg)}
+#stash-toast{font-family:Geist,sans-serif}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:46px;padding:0 20px;border:1px solid var(--ink);cursor:pointer;font-weight:500;font-size:15px;text-decoration:none;white-space:nowrap;background:var(--ink);color:var(--bg);transition:background .2s,color .2s}
+.btn:hover{background:var(--hot);border-color:var(--hot)}
+.btn.ghost{background:transparent;color:var(--ink)}.btn.ghost:hover{background:var(--ink);color:var(--bg)}
+.btn small{font:500 12px var(--mono);opacity:.65}
+.mono{font-family:var(--mono)}
+.tick{font:500 11px/1 var(--mono)!important;letter-spacing:.08em;text-transform:uppercase;color:var(--i3)}
+/* bar */
+.bar{position:sticky;top:0;z-index:20;background:#f3f1ecee;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.bar .in{display:grid;grid-template-columns:auto 1fr auto;align-items:stretch;max-width:1320px;margin:0 auto;border-left:1px solid var(--gl);border-right:1px solid var(--gl);border-bottom:1px solid var(--gl);height:58px;position:relative}
+.bar .in::before,.bar .in::after{content:'';position:absolute;bottom:-4px;width:7px;height:7px;background:var(--sq);z-index:3}
+.bar .in::before{left:-4px}.bar .in::after{right:-4px}
+.brand{display:flex;align-items:center;gap:10px;padding:0 20px;font-weight:800;font-stretch:100%;font-size:19px;letter-spacing:-.03em;text-decoration:none;border-right:1px solid var(--gl)}
+.brand svg{width:14px;height:17px}
+.bar nav{display:flex;align-items:stretch}
+.bar nav a{display:flex;align-items:center;padding:0 18px;font:500 12px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--i2);text-decoration:none;border-right:1px solid var(--gl)}
+.bar nav a:hover{background:#1111100a;color:var(--ink)}
+.bar .btn{height:auto;border:0;border-left:1px solid var(--gl);padding:0 22px}
+@media (max-width:820px){.bar nav{display:none}}
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);min-height:calc(100svh - 58px)}
+.hero .copy{display:flex;flex-direction:column;justify-content:space-between;padding:clamp(28px,4vw,56px);border-right:1px solid var(--gl);position:relative}
+.hero h1{font-size:clamp(58px,7.6vw,118px);line-height:.84;letter-spacing:-.012em;font-weight:820;font-stretch:66%;text-transform:uppercase;margin-top:26px}
+.hero h1 .ln{display:block}
+.hero h1 em{font-style:normal;color:var(--hot)}
+.hero p{margin-top:22px;font-size:clamp(16px,1.35vw,19px);line-height:1.5;color:var(--i2);max-width:36ch}
+.hero .ctas{display:flex;gap:10px;margin-top:30px;flex-wrap:wrap}
+.readout{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--gl);margin:40px calc(-1*clamp(28px,4vw,56px)) calc(-1*clamp(28px,4vw,56px))}
+.readout div{padding:16px clamp(16px,2vw,28px);border-right:1px solid var(--gl);position:relative}
+.readout div:last-child{border-right:0}
+.readout b{display:block;font:400 clamp(28px,2.9vw,40px)/1 'Geist Pixel',GeistMono,monospace;letter-spacing:0}
+.readout span{display:block;margin-top:8px;font:500 11px var(--mono);color:var(--i3);text-transform:uppercase;letter-spacing:.06em}
+.stage{position:relative;overflow:hidden;background-image:linear-gradient(var(--gl) 1px,transparent 1px),linear-gradient(90deg,var(--gl) 1px,transparent 1px);background-size:56px 56px;background-position:-1px -1px}
+#tunwrap{position:absolute;inset:0;z-index:1}
+#tun{position:absolute;inset:0;width:100%;height:100%;display:block}
+.vault{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;font:500 10px var(--mono);letter-spacing:.08em;color:var(--ink)}
+.vault span svg{width:18px;height:22px;display:block}
+.vault i{font-style:normal;color:var(--i3);letter-spacing:.04em;text-transform:uppercase}
+.intro-ui{position:absolute;left:0;right:0;bottom:0;display:none;justify-content:space-between;align-items:center;padding:22px clamp(20px,3vw,40px)}
+.btn.sm{height:36px;padding:0 14px;font-size:13px}
+html.introing{overflow:hidden}
+html.introing #tunwrap{position:fixed;z-index:60;background:var(--bg)}
+html.introing .intro-ui{display:flex}
+html.introing .hero .copy>div,html.introing .readout,html.introing .log,html.introing .cap{opacity:0}
+.hero .copy>div,.readout,.log,.cap{transition:opacity .7s var(--in)}
+#tunwrap.landing{transition:top .9s var(--in),left .9s var(--in),width .9s var(--in),height .9s var(--in)}
+#tunwrap.landing .intro-ui{opacity:0;transition:opacity .3s}
+.cap{position:absolute;z-index:2;left:16px;bottom:14px;font:500 11px var(--mono);color:var(--i3);text-transform:uppercase;letter-spacing:.06em;background:var(--bg);padding:6px 8px;border:1px solid var(--gl);cursor:pointer}.cap:hover{color:var(--ink);border-color:var(--ink)}
+.log{position:absolute;z-index:2;right:16px;top:16px;width:min(280px,58%);font:500 11.5px/1.5 var(--mono);background:#f3f1ecf2;border:1px solid var(--gl)}
+.log h3{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--i3);padding:8px 10px;border-bottom:1px solid var(--gl);display:flex;justify-content:space-between}
+.log h3 b{color:var(--hot);font-weight:500}
+.log ol{list-style:none;padding:0;margin:0;height:116px;overflow:hidden}
+.log li{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:6px 10px;border-bottom:1px solid #1111100f;animation:logIn .5s var(--in)}
+.log li span{color:var(--i3)}
+@keyframes logIn{from{opacity:0;transform:translateY(-8px)}}
+@media (max-width:900px){.hero{grid-template-columns:1fr;min-height:0}.hero .copy{border-right:0;border-bottom:1px solid var(--gl)}.stage{height:min(88vw,540px)}.hero{display:flex;flex-direction:column-reverse}.log{display:none}}
+/* sections */
+.head{padding:clamp(56px,8vw,112px) clamp(22px,3vw,44px) clamp(28px,3vw,44px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:end}
+.head h2{font-size:clamp(44px,6vw,100px);line-height:.88;letter-spacing:-.01em;font-weight:800;font-stretch:68%;text-transform:uppercase;margin-top:16px;max-width:14ch;text-wrap:balance}
+.head p{color:var(--i2);font-size:17px;line-height:1.55;max-width:44ch}
+@media (max-width:820px){.head{grid-template-columns:1fr}}
+.c2{grid-template-columns:repeat(2,minmax(0,1fr))}.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:820px){.c2,.c3,.c4{grid-template-columns:1fr}}
+.pad{padding:clamp(22px,3vw,40px)}
+/* closing band: the mark in halftone */
+.endc{display:flex;flex-direction:column;justify-content:center;gap:18px;min-height:clamp(320px,34vw,460px)}
+.endc h2{font-size:clamp(52px,7vw,120px);line-height:.86;letter-spacing:-.01em;font-weight:820;font-stretch:66%;text-transform:uppercase}
+.endc p:not(.tick){color:var(--i2);font-size:17px}
+.endc .btn{align-self:flex-start}
+.ht{position:relative;min-height:clamp(320px,34vw,460px);background:#111110}
+#ht{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* story diagram */
+.diagram{display:block;width:100%;height:auto}
+.diagram text{font:500 11px GeistMono,monospace;fill:#4a4945}
+.story p{font-size:18px;line-height:1.55;color:var(--i2);max-width:42ch}
+.story p+p{margin-top:16px}
+.story p.turn{color:var(--ink);font-weight:500}
+.story .light{font-size:14px;color:var(--i3)}
+.story ul{list-style:none;padding:0;margin-bottom:20px}
+.story li{font-size:clamp(20px,2vw,28px);letter-spacing:-.02em;font-weight:600;font-stretch:88%;padding:10px 0;border-bottom:1px solid var(--gl)}
+.story li::before{content:'';display:inline-block;width:7px;height:7px;background:var(--ink);margin:0 12px 4px 0}
+/* spec table */
+table.spec{width:100%;border-collapse:collapse}
+.spec th,.spec td{text-align:left;padding:18px clamp(16px,2vw,28px);border-bottom:1px solid var(--gl);vertical-align:top}
+.spec th{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--i3);font-weight:500}
+.spec td:first-child{font-size:clamp(22px,2.2vw,30px);letter-spacing:-.01em;font-weight:760;font-stretch:72%;text-transform:uppercase;width:22%}
+.spec td{font-size:16px;line-height:1.45;color:var(--i2)}
+.spec code{font:500 14px var(--mono);color:var(--ink);background:#11111008;border:1px solid var(--gl);padding:3px 7px}
+.spec .where{font:500 12px var(--mono);color:var(--i3)}
+@media (max-width:700px){.spec thead{display:none}.spec tr{display:grid;border-bottom:1px solid var(--gl)}.spec td{border:0;padding:6px 20px}.spec td:first-child{padding-top:18px;width:auto}.spec td:last-child{padding-bottom:18px}}
+/* vault flow */
+.flow{display:block;width:100%;height:auto}
+.flow text{font:500 12px GeistMono,monospace;fill:#4a4945}
+.flow .f{font:500 15px Geist;fill:#111110}
+.flow .ln{stroke:#111110;stroke-width:1;fill:none}
+.flow .run{stroke:var(--hot);stroke-width:1.6;fill:none;stroke-dasharray:6 600;animation:run 3.2s linear infinite}
+@keyframes run{to{stroke-dashoffset:-606}}
+.vnote{display:flex;flex-direction:column;gap:14px}
+.vnote p{color:var(--i2);font-size:16px;line-height:1.55}
+.vnote b{color:var(--ink);font-weight:500}
+/* get */
+.mine{display:flex;flex-direction:column;justify-content:space-between;gap:28px;background:var(--ink);color:var(--bg)}
+.mine .tick{color:#a7a59f}
+.mine h3{font-size:clamp(38px,4.6vw,68px);line-height:.9;letter-spacing:-.01em;font-weight:800;font-stretch:70%;text-transform:uppercase}
+.mine .btn{background:var(--bg);color:var(--ink);border-color:var(--bg);align-self:flex-start;height:56px;font-size:17px}
+.mine .btn:hover{background:#F4B7AE;border-color:#F4B7AE}
+.mine p{color:#b9b7b0;font-size:14px;line-height:1.5;max-width:44ch}
+.build{display:flex;flex-direction:column;gap:6px;text-decoration:none;min-height:150px}
+.build:hover{background:#1111100a}
+.build b{font-size:20px;font-weight:500;letter-spacing:-.03em}
+.build small{color:var(--i2);font-size:14px;line-height:1.45}
+.build .sz{margin-top:auto;font:500 12px var(--mono);color:var(--i3);display:flex;justify-content:space-between}
+.build .sz i{font-style:normal;color:var(--ink)}
+.build.me{box-shadow:inset 0 3px 0 var(--hot)}
+/* faq */
+.qs dt{font-weight:500;font-size:19px;letter-spacing:-.02em}
+.qs dd{margin:10px 0 0;color:var(--i2);line-height:1.55;font-size:15px}
+footer{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center;padding:28px clamp(22px,3vw,44px) calc(28px + env(safe-area-inset-bottom));font:500 12px var(--mono);color:var(--i3);text-transform:uppercase;letter-spacing:.05em}
+footer nav{display:flex;gap:18px;margin-left:auto}footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+[data-reveal]{opacity:0;transform:translateY(16px);transition:opacity .7s,transform .9s var(--in)}[data-reveal].in{opacity:1;transform:none}
+
+.readout b{font-size:clamp(30px,3.2vw,46px)}
+.hero p{font-size:clamp(16px,1.3vw,19px)}
+
+#tback,#tfront,#arrow{position:fixed;left:0;top:0;pointer-events:none}
+#tback{z-index:0}#tfront{z-index:6}#arrow{z-index:7;width:220px;height:220px;will-change:transform;opacity:0;filter:drop-shadow(0 9px 9px rgba(20,20,20,.18))}
+.via{position:absolute;width:2px;height:2px;left:var(--x);top:var(--y)}
+html.dark.introing #tunwrap{background:#0B0B0C}html.dark .intro-ui .tick{color:#9a9890}html.dark .intro-ui .btn{color:#f3f1ec;border-color:#f3f1ec55}
+#tunwrap.landing{transition:top .9s var(--in),left .9s var(--in),width .9s var(--in),height .9s var(--in),background-color .9s var(--in)}
+.hero .copy .tick{letter-spacing:.1em}
+.slot{display:inline-grid;place-items:center;width:18px;height:22px;margin-right:2px}.slot svg{width:14px;height:17px;opacity:0;transition:opacity .35s}
+#cta.docked .slot svg,.nogl #cta .slot svg{opacity:1}
+html.pulling,html.pulling *{cursor:grabbing!important;user-select:none}html.near body{cursor:grab}
+html.introing .vault{opacity:0}.vault{transition:opacity .6s}
+</style>
+<script src="common/base.js"></script>
+</head>
+<body>
+<canvas id="tback" aria-hidden="true"></canvas><canvas id="tfront" aria-hidden="true"></canvas><canvas id="arrow" aria-hidden="true"></canvas>
+<a class="skip" href="#story">Skip to content</a>
+<header class="bar"><div class="in">
+  <a class="brand" href="#top" aria-label="stash, back to top"><span id="m1"></span>stash</a>
+  <nav aria-label="Sections"><a href="#story">Why</a><a href="#ways">Ways in</a><a href="#vault">Vault</a><a href="#get">Get</a></nav>
+  <a class="btn" href="#get" data-cta>Get stash</a>
+</div></header>
+<main class="rails" id="top">
+<section class="hero" aria-label="Introduction" style="position:relative">
+  <div class="copy">
+    <div>
+      <p class="tick">stash · v0.2.0 · private test builds</p>
+      <h1><span class="ln">The whole</span><span class="ln">internet,</span><em class="ln">one folder.</em></h1>
+      <p>Share or paste a link from any of more than a hundred sites. stash saves the file on your own device and puts it where it belongs.</p>
+      <div class="ctas"><a class="btn" href="#get" data-main><span id="ctal">Get stash</span></a><a class="btn ghost" href="#story">Why it exists</a></div>
+    </div>
+    <div class="readout" aria-label="At a glance"><div><b>100+</b><span>sites</span></div><div><b>0</b><span>accounts</span></div><div><b>1</b><span>folder</span></div></div>
+  </div>
+  <div class="stage" id="stage">
+    <div id="tunwrap"><canvas id="tun" aria-hidden="true"></canvas>
+      <div class="vault" aria-hidden="true"><span id="vm"></span><b>VAULT</b><i>your device</i></div>
+      <div class="intro-ui"><p class="tick">Follow the arrow</p><button type="button" class="btn ghost sm" id="skip">Skip</button></div>
+    </div>
+    <p class="sr">Animation: the stash arrow, drawn in white lines, turns in front of you and flies into a tunnel of dotted rings, with links from many sites lying along its walls, all heading into one folder on your device. Then the page turns light and the arrow, now solid, leads a red thread down the page.</p><i class="via" id="h-out" data-pin="via" style="--x:50%;--y:calc(100% - 6px)"></i><i class="via" data-pin="via" data-only="ph" style="--x:10px;--y:calc(100% - 1px)"></i>
+    <div class="log" aria-hidden="true"><h3>Into the Vault <b id="lc">0</b></h3><ol id="log"></ol></div>
+    <button type="button" class="cap" id="replay">Replay the way in</button>
+  </div>
+<i class="via" data-pin="via" data-only="dk" style="--x:14px;--y:calc(100% - 1px)"></i>
+</section>
+
+<section class="rs story" id="story" aria-labelledby="story-h"><i class="via" data-pin="via" style="--x:12px;--y:40px"></i>
+  <div class="head"><div><p class="tick">01 · Why it exists</p><h2 id="story-h"></h2></div><p id="short"></p></div>
+  <div class="cells c2">
+    <div class="cell pad"><ul id="wants"></ul><p id="pain"></p><p class="turn" id="turn"></p><p class="light" id="light"></p></div>
+    <div class="cell pad" data-reveal>
+      <svg class="diagram" viewBox="0 0 520 360" role="img" aria-label="Before: each site needs its own downloader and files end up scattered. After: every link goes through stash into one folder.">
+        <text x="0" y="14">BEFORE</text><text x="280" y="14">AFTER</text>
+        <g id="before"></g><g id="after"></g>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section class="rs" id="ways" aria-labelledby="ways-h"><i class="via" data-pin="via" style="--x:12px;--y:0px"></i>
+  <div class="head"><div><p class="tick">02 · Ways in</p><h2 id="ways-h">However the link reaches you.</h2></div><p>Every way ends in the same place: the file on your device, filed.</p></div>
+  <div class="cells c1" style="grid-template-columns:1fr"><div class="cell"><table class="spec"><thead><tr><th scope="col">Way in</th><th scope="col">What you do</th><th scope="col">Where</th></tr></thead><tbody id="ways-t"></tbody></table></div></div>
+<i class="via" data-pin="via" style="--x:12px;--y:calc(100% - 1px)"></i>
+</section>
+
+<section class="rs" id="vault" aria-labelledby="vault-h">
+  <div class="head"><div><p class="tick">03 · The Vault</p><h2 id="vault-h">Every file finds its folder.</h2></div><p>A folder's rule comes from its name. Call it YouTube and it takes youtube.com. Call it Music and it takes audio from anywhere.</p></div>
+  <div class="cells c2" style="grid-template-columns:1.4fr 1fr">
+    <div class="cell pad"><svg class="flow" id="flow" viewBox="0 0 640 330" role="img" aria-label="Links on the left run to folders on the right by their rules."></svg></div>
+    <div class="cell pad vnote"><p><b>No sorting.</b> A folder named after a site takes that site's links, short links included.</p><p><b>The closest match wins.</b> YouTube / Podcasts takes audio from YouTube before YouTube does.</p><p><b>Your call stays.</b> A rule you set by hand stays when you rename the folder.</p><p class="tick">Base folder · Downloads/Stash</p></div>
+  </div>
+<i class="via" data-pin="via" style="--x:12px;--y:calc(100% - 1px)"></i>
+</section>
+
+<section class="rs" id="get" aria-labelledby="get-h"><i class="via" data-pin="via" style="--x:12px;--y:40px"></i>
+  <div class="head"><div><p class="tick">04 · Get stash</p><h2 id="get-h">Pick your device.</h2></div><p id="gnote"></p></div>
+  <div class="cells c4" id="builds"></div>
+</section>
+
+<section class="rs" id="faq" aria-labelledby="faq-h"><i class="via" data-pin="via" style="--x:12px;--y:40px"></i>
+  <div class="head"><div><p class="tick">05 · Questions</p><h2 id="faq-h">Short answers.</h2></div></div>
+  <dl class="cells c3 qs" id="qs" style="margin:0"></dl>
+</section>
+<section class="rs end" aria-labelledby="end-h">
+  <div class="cells c2">
+    <div class="cell pad endc"><i class="via" data-pin="via" style="--x:12px;--y:0px"></i><p class="tick">06 · Next</p><h2 id="end-h">Keep the next one.</h2><p>Free, no account, and your files stay on your device.</p><div style="position:relative;align-self:flex-start"><i class="via" data-pin="via" style="--x:-24px;--y:50%"></i><a class="btn" href="#get" id="cta"><span class="slot" id="dock" data-pin="end" data-at=".5,.5"></span>Get stash</a></div></div>
+    <div class="cell ht"><canvas id="ht" aria-hidden="true"></canvas></div>
+  </div>
+</section>
+<footer class="rs"><span>stash</span><span>Private test builds · 0.2.0</span><nav aria-label="Footer"><a href="#story">Why</a><a href="#vault">Vault</a><a href="#get">Get</a><a href="#top">Top</a></nav></footer>
+</main>
+<script>
+const S=STASH,$=s=>document.querySelector(s);
+const sqMark=(c='#111110')=>`<svg viewBox="0 0 22 26" aria-hidden="true">${S.ARW.map(([a,b])=>`<rect x="${1+a*4}" y="${1+b*4}" width="3.4" height="3.4" fill="${c}"/>`).join('')}</svg>`;
+$('#m1').innerHTML=sqMark();$('#dock').innerHTML=sqMark('#f3f1ec');
+const d=S.device(),mine=S.BUILDS.find(b=>b.id===d.build);
+$('#ctal').textContent=S.ctaLabel();document.querySelectorAll('[data-cta]').forEach(a=>a.textContent='Get stash');
+// story
+$('#story-h').textContent=S.WHY.title;$('#short').textContent=S.WHY.short;$('#wants').innerHTML=S.WHY.wants.map(w=>`<li data-pin data-at=".01,.52">${w}</li>`).join('');
+$('#pain').textContent=S.WHY.pain;$('#turn').textContent=S.WHY.turn;$('#light').textContent=S.WHY.light;
+(function(){const B=[['YouTube',60],['X',120],['Pinterest',180],['songs',240],['memes',300]];let b='',a='';
+ const files=[[200,70],[214,150],[190,230],[222,300],[206,330]];
+ B.forEach(([n,y],i)=>{b+=`<rect x="0" y="${y-12}" width="70" height="24" fill="none" stroke="#111110"/><text x="8" y="${y+4}">${n}</text><rect x="104" y="${y-10}" width="20" height="20" fill="#f3f1ec" stroke="#111110"/><path class="" d="M70 ${y}H104" stroke="#111110"/><path d="M124 ${y}C160 ${y} 160 ${files[i][1]} ${files[i][0]-6} ${files[i][1]}" stroke="#11111066" fill="none" stroke-dasharray="3 3"/><rect x="${files[i][0]-6}" y="${files[i][1]-5}" width="10" height="10" fill="#111110" transform="rotate(${i*17} ${files[i][0]} ${files[i][1]})"/>`;
+  a+=`<rect x="280" y="${y-12}" width="70" height="24" fill="none" stroke="#111110"/><text x="288" y="${y+4}">${n}</text><path d="M350 ${y}C390 ${y} 390 180 420 180" stroke="#111110" fill="none"/><rect x="${346}" y="${y-3}" width="7" height="7" fill="#111110"/>`});
+ a+=`<rect x="420" y="160" width="100" height="40" fill="#111110"/><text x="436" y="185" style="fill:#f3f1ec;font-size:13px">stash</text><path d="M470 200V250" stroke="#D42A1E" stroke-width="1.6"/><rect x="430" y="250" width="80" height="54" fill="none" stroke="#D42A1E" stroke-width="1.6"/><text x="440" y="282" style="fill:#D42A1E">Vault</text><rect x="466" y="196" width="8" height="8" fill="#D42A1E"/>`;
+ b+=`<text x="150" y="350" style="fill:#7d7b75">files, wherever they landed</text>`;
+ $('#before').innerHTML=b;$('#after').innerHTML=a})();
+// ways
+$('#ways-t').innerHTML=S.WAYS.map(w=>`<tr><td data-pin data-at=".03,.5">${w.name}</td><td>${w.code?'<code>'+w.line+'</code>':w.line}</td><td class="where">${w.where}</td></tr>`).join('');
+// vault flow
+(function(){const L=S.RULES,F=['YouTube','YouTube / Podcasts','Instagram','Music'];let s='';
+ L.forEach((r,i)=>{const y=40+i*80;s+=`<rect x="0" y="${y-16}" width="250" height="32" fill="none" stroke="#111110"/><text x="10" y="${y+4}">${r.src} · ${r.type}</text><rect x="246" y="${y-3}" width="7" height="7" fill="#111110"/>`;
+  const ty=40+i*80;const path=`M253 ${y}C340 ${y} 340 ${ty} 430 ${ty}`;s+=`<path class="ln" d="${path}"/>${S.RM?'':`<path class="run" d="${path}" style="animation-delay:${i*.7}s"/>`}`;
+  s+=`<rect x="430" y="${ty-20}" width="210" height="40" fill="#f3f1ec" stroke="#111110"/><rect x="426" y="${ty-3}" width="7" height="7" fill="#D42A1E"/><text class="f" x="444" y="${ty+5}">${r.folder}</text>`});
+ $('#flow').innerHTML=s})();
+// builds
+$('#gnote').textContent=(d.note?d.note+' ':'')+'Version 0.2.0, private test builds. '+S.notLive;
+$('#builds').innerHTML=`<div class="cell pad mine" style="grid-column:span 2"><i class="via" data-pin="via" style="--x:12px;--y:-1px"></i><div><p class="tick">This device · ${d.label}</p><h3>${mine?mine.name:'All builds'}</h3></div><div><a class="btn" href="#" ${mine?'data-get':''} id="mg">${mine?S.ctaLabel()+' <small>'+mine.file+(mine.size?' · '+mine.size:'')+'</small>':'See the builds'}</a><p style="margin-top:14px">${mine?mine.what+'.':d.note||''}</p></div></div>`+
+ S.BUILDS.filter(b=>b!==mine).map(b=>`<a class="cell pad build" href="#" data-get><b>${b.name}</b><small>${b.what}</small><span class="sz"><span>${b.file}</span><i>${b.size||'—'}</i></span></a>`).join('')+(d.label==='Mac'?'':`<div class="cell pad build" style="color:var(--i3)"><b>Mac</b><small>No Mac build yet.</small><span class="sz"><span>not yet</span><i>—</i></span></div>`);
+$('#qs').innerHTML=S.FAQ.map(([q,a])=>`<div class="cell pad"><dt>${q}</dt><dd>${a}</dd></div>`).join('');
+S.wireGets();S.reveal();S.vertices();
+
+</script>
+<script type="module" src="app.js"></script>
+</body></html>
