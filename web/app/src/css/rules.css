@@ -9,10 +9,10 @@
 .s-r .rl li.hit{background:#ffffff0d}
 .s-r .rl li.none{color:var(--t3);border:0;padding:24px 0}
 .s-r .rm{width:48px;height:48px;border-radius:24px;flex:none;display:grid;place-items:center;color:var(--t3)}
-.s-r .sent{margin:0;font-size:18px;line-height:2.35;color:var(--t2);overflow-wrap:anywhere}
-.s-r .bl{position:relative;min-height:34px;max-width:100%;padding:2px 12px;border-radius:14px;background:var(--s2);color:var(--tx);font-weight:600;line-height:1.5;vertical-align:baseline;overflow-wrap:anywhere}
-.s-r .bl:after{content:"";position:absolute;inset:-6px -2px}
-.s-r .bl.no{color:var(--t3);min-width:56px}
+.sent{margin:0;font-size:18px;line-height:2.35;color:var(--t2);overflow-wrap:anywhere}
+.sent .bl{position:relative;min-height:34px;max-width:100%;padding:2px 12px;border-radius:14px;background:var(--s2);color:var(--tx);font-weight:600;line-height:1.5;vertical-align:baseline;overflow-wrap:anywhere}
+.sent .bl:after{content:"";position:absolute;inset:-6px -2px}
+.sent .bl.no{color:var(--t3);min-width:56px}
 .s-r .add{border-top:1px solid #ffffff12;padding-top:14px}
 .s-r .new,.s-r .two button{min-height:48px;padding:0 22px;border-radius:24px;background:var(--s2);font-weight:500}
 .s-r .two{display:flex;gap:10px;margin-top:10px}

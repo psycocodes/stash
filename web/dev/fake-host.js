@@ -28,6 +28,7 @@
     { id: 3, parent: null, name: 'Reels', order: 2, rule: { host: 'instagram.com', type: 'video', origin: 'explicit' } },
     { id: 4, parent: null, name: 'Wallpapers', order: 3 },
   ];
+  if (o.scene === 'empty') { tree = []; for (const k in files) delete files[k] }
   let removed = null;
   const touch = j => { j.updated = now(); rev++ };
   const gone = [];
@@ -36,7 +37,7 @@
   const folder = name => tree.find(f => f.name === name);
   const vault = path => {
     const kids = path ? [] : tree;
-    return { path, folders: kids.map(f => ({ id: f.id, name: f.name, path: f.name, items: (files[f.name] || []).length, size: (files[f.name] || []).reduce((a, x) => a + x[1], 0), rule: f.rule })), files: (files[path] || []).map(([name, size], i) => ({ name, size, path: (path ? path + '/' : '') + name, ext: name.split('.').pop(), modified: now() - i * 3600 })) };
+    return { path, folders: kids.map(f => ({ id: f.id, name: f.name, path: f.name, items: (files[f.name] || []).length, size: (files[f.name] || []).reduce((a, x) => a + x[1], 0), rule: f.rule })), files: (files[path] || []).map(([name, size], i) => { const ext = name.split('.').pop(); return { name, size, path: (path ? path + '/' : '') + name, ext, type: /m4a|mp3/.test(ext) ? 'audio' : ext === 'gif' ? 'gif' : ext === 'jpg' ? 'photo' : 'video', modified: now() - i * 3600 } }) };
   };
   const snapshot = () => structuredClone({ next_id: 9, folders: tree });
   const route = (url, type) => {

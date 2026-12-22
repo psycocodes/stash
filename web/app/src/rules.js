@@ -33,15 +33,15 @@ async function load() {
 }
 
 const blank = (a, label, value, i) => `<button type="button" class="bl${value ? '' : ' no'}" data-a="${a}"${i == null ? '' : ` data-i="${i}"`} aria-label="${label}, ${esc(value || 'not chosen')}">${esc(value || '…')}</button>`;
-// null: not chosen yet; '': anything, anywhere.
-const sentence = (type, site, folder, i) => `<p class="sent">If it’s ${blank('type', 'Type', type == null ? '' : typeWord(type), i)} from ${blank('site', 'Site', site == null ? '' : site || 'anywhere', i)}, save it to ${blank('folder', 'Folder', folder, i)}.</p>`;
+// null: not chosen yet; '': anything, anywhere. `to` is the folder blank, or the folder's own name in its sheet.
+export const sentence = (type, site, to, i) => `<p class="sent">If it’s ${blank('type', 'Type', type == null ? '' : typeWord(type), i)} from ${blank('site', 'Site', site == null ? '' : site || 'anywhere', i)}, save it to ${to}.</p>`;
 
 function draw() {
   if (!loaded) return;
   const had = root.contains(document.activeElement) && document.activeElement.dataset.a ? [document.activeElement.dataset.a, document.activeElement.dataset.i] : null;
-  $('.rl', root).innerHTML = rules.length ? rules.map((r, i) => `<li data-id="${esc(r.id)}"><div>${sentence(r.type || '', r.host || '', r.folder, i)}${r.conflict ? '<small>Another rule says the same. The higher one wins.</small>' : ''}</div><button type="button" class="rm" data-a="remove" data-i="${i}" aria-label="Remove the rule for ${esc(r.folder)}">${IC.x}</button></li>`).join('') : `<li class="none">No rules yet. Everything goes to ${esc(base())}.</li>`;
+  $('.rl', root).innerHTML = rules.length ? rules.map((r, i) => `<li data-id="${esc(r.id)}"><div>${sentence(r.type || '', r.host || '', blank('folder', 'Folder', r.folder, i), i)}${r.conflict ? '<small>Another rule says the same. The higher one wins.</small>' : ''}</div><button type="button" class="rm" data-a="remove" data-i="${i}" aria-label="Remove the rule for ${esc(r.folder)}">${IC.x}</button></li>`).join('') : `<li class="none">No rules yet. Everything goes to ${esc(base())}.</li>`;
   $('.add', root).innerHTML = draft
-    ? `${sentence(draft.type, draft.site, draft.folder?.name)}<div class="two"><button type="button" class="pri" data-a="ok"${ready() ? '' : ' disabled'}>Add rule</button><button type="button" data-a="drop">Cancel</button></div>`
+    ? `${sentence(draft.type, draft.site, blank('folder', 'Folder', draft.folder?.name))}<div class="two"><button type="button" class="pri" data-a="ok"${ready() ? '' : ' disabled'}>Add rule</button><button type="button" data-a="drop">Cancel</button></div>`
     : '<button type="button" class="new" data-a="new">New rule</button>';
   drawProbe();
   if (had) $(`[data-a="${had[0]}"]${had[1] == null ? '' : `[data-i="${had[1]}"]`}`, root)?.focus();
@@ -68,8 +68,8 @@ function choose(title, options, field, done) {
   const f = $('form', d);
   if (f) f.onsubmit = e => { e.preventDefault(); const v = $('input', f).value.trim(); if (v) { d.close(); done(v, true) } };
 }
-const types = (cur, done) => choose('Type', TYPES.map(([v, l]) => opt(v, l, v === cur)).join(''), '', done);
-const sites = (cur, done) => choose('Site', opt('', 'anywhere', cur === '') + [...new Set([...SITES, ...(cur ? [cur] : [])])].map(s => opt(s, s, s === cur)).join(''), 'Another site',
+export const chooseType = (cur, done) => choose('Type', TYPES.map(([v, l]) => opt(v, l, v === cur)).join(''), '', done);
+export const chooseSite = (cur, done) => choose('Site', opt('', 'anywhere', cur === '') + [...new Set([...SITES, ...(cur ? [cur] : [])])].map(s => opt(s, s, s === cur)).join(''), 'Another site',
   (v, typed) => done(typed ? v.replace(/^https?:\/\/(www\.)?|\/.*$/gi, '').toLowerCase() : v));
 // A folder has one rule, so one that already has its own is not offered: nothing is replaced unseen.
 const places = (cur, done) => choose('Folder', folders.map(f => { const p = pathOf(f), taken = p !== cur && rules.some(r => r.id === f.id); return opt(f.id, p, p === cur, taken ? 'Has a rule' : '') }).join(''), 'New folder',
@@ -104,8 +104,8 @@ function click(e) {
     await ctx.host.editFolder(r.id, { rule: { kind: 'none' } });
     toast('Rule removed', { sub: 'Tap to undo', open: () => change(() => ctx.host.editFolder(r.id, { rule: ruleFor(r.type, r.host) })) });
   });
-  if (a === 'ptype') return types(probe.type, v => { probe.type = v; probe.out = null; b.blur(); drawProbe(); $('.try .bl', root).focus(); route() });
-  if (a === 'type') return types(r ? r.type || '' : draft.type, v => r ? edit(r, { type: v }) : (draft.type = v, draw()));
-  if (a === 'site') return sites(r ? r.host || '' : draft.site, v => r ? edit(r, { site: v }) : (draft.site = v, draw()));
+  if (a === 'ptype') return chooseType(probe.type, v => { probe.type = v; probe.out = null; b.blur(); drawProbe(); $('.try .bl', root).focus(); route() });
+  if (a === 'type') return chooseType(r ? r.type || '' : draft.type, v => r ? edit(r, { type: v }) : (draft.type = v, draw()));
+  if (a === 'site') return chooseSite(r ? r.host || '' : draft.site, v => r ? edit(r, { site: v }) : (draft.site = v, draw()));
   if (a === 'folder') return places(r ? r.folder : draft.folder?.name, v => r ? edit(r, { folder: v }) : (draft.folder = v, draw()));
 }
