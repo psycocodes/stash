@@ -13,3 +13,7 @@ Source for each bundled `app.js` is in `src/`. Build (three from npm):
 - `oneplace/`: One place, threaded. One place's big type and glossy black folder with calmer 3D (no drag, no orbit):
   six red threads, one per site, reach in from the edges of the screen and draw files into the folder. A red thread
   also weaves behind the giant "stash" at the end. Build: `npx esbuild src/oneplace.js --bundle --minify --format=esm --target=es2020 --outfile=oneplace/app.js`
+- `techy/`: Clean and techy. Globe's hairline grid and layout without the globe. Opens with a two-second full-screen
+  flight through a dotted tunnel (from the Dec 18 Tunnel page, without its end morph) that settles into the hero panel;
+  no long scroll. Blocky progress bars in the Into the Vault log; halftone mark at the end.
+  Build: `npx esbuild src/techy.js --bundle --minify --format=esm --target=es2020 --outfile=techy/app.js`
