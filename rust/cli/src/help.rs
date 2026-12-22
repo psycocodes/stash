@@ -72,6 +72,9 @@ download | save media from links, from the command line (stash)
   --jobs N | downloads at once (default 3)
   --json | machine-readable output on stdout (download help json)
   --data DIR | queue and settings folder (default ~/.local/share/download)
+  --from T, --to T | save only this part of one video or audio; T is 90, 1:30 or 1:02:03 (needs ffmpeg)
+  --stop-after T | end a live recording once it holds this much; pauses do not count
+  --stop-at UNIX | end a live recording at this Unix time, as `date -d 21:30 +%s` prints
   --no-ffmpeg | do not use ffmpeg; pick formats that come as one ready file
   -h, --help | this page; download <command> --help for one command
 
@@ -239,7 +242,7 @@ download serve [--listen IP[:PORT]] [--pair] [--plain-http] [--web DIR] | take l
   --json | {\"event\":\"listening\",…} and job events on stdout
 
 # What it accepts
-> One link or several per request, with typed options (mode, max_height, subtitles, compat, playlist), and only with the token. It never listens on every network or on a public address, refuses requests from other web pages, and never sends back where files are on disk. While it runs, download queue, history and pause … work from another terminal.
+> One link or several per request, with typed options (mode, max_height, subtitles, compat, playlist, start, end, stop_after, stop_at), and only with the token. It never listens on every network or on a public address, refuses requests from other web pages, and never sends back where files are on disk. While it runs, download queue, history and pause … work from another terminal.
 
 # Stop
   Ctrl-C | stop; unfinished downloads continue next time";

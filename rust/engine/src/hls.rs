@@ -44,6 +44,8 @@ pub struct Segment {
     pub key: Option<(String, [u8; 16])>,
     /// Media sequence number, which identifies the segment across reloads of a live playlist.
     pub seq: u64,
+    /// In seconds, as the playlist says.
+    pub duration: f64,
 }
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -57,6 +59,28 @@ pub struct MediaPlaylist {
     pub live: bool,
     /// `#EXT-X-TARGETDURATION` in seconds: how often a live playlist should be reloaded.
     pub target: u64,
+}
+
+impl MediaPlaylist {
+    /// The whole length in seconds; 0 when the playlist does not say.
+    pub fn length(&self) -> f64 {
+        self.segments.iter().map(|s| s.duration).sum()
+    }
+
+    /// Keep only the segments that hold `start` to `end`, and the one before them: a segment need not begin
+    /// with a keyframe, and the durations in a playlist can be rounded. Returns where the first one begins.
+    pub fn keep(&mut self, start: f64, end: Option<f64>) -> Result<f64, String> {
+        let length = self.length();
+        if self.live || length <= 0.0 {
+            return Err(if self.live { crate::part::OF_LIVE } else { "This stream does not say how long its pieces are, so a part of it cannot be saved" }.into());
+        }
+        crate::part::check_start(start, length)?;
+        let starts: Vec<f64> = self.segments.iter().scan(0.0, |t, s| Some(std::mem::replace(t, *t + s.duration))).collect();
+        let first = starts.partition_point(|&t| t <= start).saturating_sub(2);
+        let last = end.map_or(starts.len(), |e| starts.partition_point(|&t| t < e));
+        self.segments = self.segments.drain(first..last).collect();
+        Ok(starts[first])
+    }
 }
 
 /// `0x…` hex IV.
@@ -221,13 +245,14 @@ pub fn try_parse_media(text: &str, base: &str) -> Result<MediaPlaylist, String> 
     let mut seq = 0u64;
     let seg_key = |key: &Option<MediaKey>, seq| key.as_ref().map(|(u, iv)| (u.clone(), iv.unwrap_or(u128::from(seq).to_be_bytes())));
     let (mut ended, mut vod, mut twitch, mut ad) = (false, false, false, false);
+    let mut duration = 0.0;
     for l in text.lines().map(str::trim) {
         if l.starts_with("#EXT-X-MAP:") {
             if let Some(u) = attr(l, "URI") {
                 let url = resolve(base, &u);
                 charge_url_bytes(&mut url_bytes, url.len() + key.as_ref().map_or(0, |(u, _)| u.len()), "HLS media playlist")?;
                 let range = attr(l, "BYTERANGE").map(|r| byterange(&r, 0)).transpose()?;
-                p.init = Some(Segment { url, range, key: seg_key(&key, seq), seq: 0 });
+                p.init = Some(Segment { url, range, key: seg_key(&key, seq), seq: 0, duration: 0.0 });
             } else {
                 p.init = None;
             }
@@ -241,6 +266,7 @@ pub fn try_parse_media(text: &str, base: &str) -> Result<MediaPlaylist, String> 
             twitch = true;
         } else if let Some(inf) = l.strip_prefix("#EXTINF:") {
             // Twitch titles its own live segments "live"; stitched-in ads carry other titles.
+            duration = inf.split(',').next().and_then(|d| d.trim().parse().ok()).filter(|d: &f64| d.is_finite() && *d > 0.0).unwrap_or(0.0);
             ad = twitch && inf.split_once(',').is_some_and(|(_, t)| !t.trim().is_empty() && t.trim() != "live");
         } else if let Some(n) = l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             seq = n.trim().parse().map_err(|_| "Invalid HLS media sequence")?;
@@ -262,8 +288,9 @@ pub fn try_parse_media(text: &str, base: &str) -> Result<MediaPlaylist, String> 
             prev_end = range.map_or(0, |(offset, length)| offset + length);
             if !std::mem::take(&mut ad) {
                 charge_url_bytes(&mut url_bytes, url.len() + key.as_ref().map_or(0, |(u, _)| u.len()), "HLS media playlist")?;
-                p.segments.push(Segment { url, range, key: seg_key(&key, seq), seq });
+                p.segments.push(Segment { url, range, key: seg_key(&key, seq), seq, duration });
             }
+            duration = 0.0;
             seq = seq.checked_add(1).ok_or("HLS media sequence exceeds supported values")?;
         }
     }
@@ -314,7 +341,7 @@ fn timestamp_map(header: &[&str]) -> Option<(i64, i64)> {
 }
 
 /// `[HH:]MM:SS.mmm` in milliseconds.
-fn vtt_time(s: &str) -> Option<i64> {
+pub(crate) fn vtt_time(s: &str) -> Option<i64> {
     let parts: Vec<&str> = s.trim().split(':').collect();
     if !(2..=3).contains(&parts.len()) {
         return None;
@@ -328,17 +355,20 @@ fn vtt_time(s: &str) -> Option<i64> {
     Some((whole * 60 + sec.parse::<i64>().ok()?) * 1000 + frac.get(..3)?.parse::<i64>().ok()?)
 }
 
-/// The cue timing line `start --> end [settings]` moved by `delta` ms; times before zero become zero.
-fn shift_cue_timing(line: &str, delta: i64) -> String {
-    let fmt = |ms: i64| {
-        let ms = ms.max(0);
-        format!("{:02}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
-    };
+pub(crate) fn cue_time(ms: i64) -> String {
+    let ms = ms.max(0);
+    format!("{:02}:{:02}:{:02}.{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
+}
+
+/// The cue timing line `start --> end [settings]` of WebVTT, or of SubRip with its decimal commas, moved by
+/// `delta` ms; times before zero become zero and ones after `max` become `max`.
+pub(crate) fn move_cue(line: &str, delta: i64, max: i64) -> String {
     let Some((a, rest)) = line.split_once("-->") else { return line.to_string() };
     let rest = rest.trim_start();
     let (b, settings) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-    match (vtt_time(a), vtt_time(b)) {
-        (Some(a), Some(b)) => format!("{} --> {} {}", fmt(a + delta), fmt(b + delta), settings.trim()).trim_end().to_string(),
+    let fmt = |ms: i64| if a.contains(',') { cue_time(ms).replace('.', ",") } else { cue_time(ms) };
+    match (vtt_time(&a.replace(',', ".")), vtt_time(&b.replace(',', "."))) {
+        (Some(a), Some(b)) => format!("{} --> {} {}", fmt((a + delta).min(max)), fmt((b + delta).min(max)), settings.trim()).trim_end().to_string(),
         _ => line.to_string(),
     }
 }
@@ -380,7 +410,7 @@ pub fn merge_webvtt<S: AsRef<str>>(bodies: &[S]) -> String {
                 if let Some(t) = timing.filter(|&t| block[t + 1..].iter().any(|l| !l.trim().is_empty())) {
                     let mut lines: Vec<String> = block.iter().map(|l| l.to_string()).collect();
                     if delta != 0 {
-                        lines[t] = shift_cue_timing(block[t], delta);
+                        lines[t] = move_cue(block[t], delta, i64::MAX);
                     }
                     let text = lines.join("\n");
                     if seen.insert(text.clone()) {
@@ -397,6 +427,26 @@ pub fn merge_webvtt<S: AsRef<str>>(bodies: &[S]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_keeps_the_segments_that_hold_it() {
+        let text = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\n0.ts\n#EXTINF:6,\n1.ts\n#EXTINF:5.5,title\n2.ts\n#EXTINF:6.0,\n3.ts\n#EXTINF:2.5,\n4.ts\n#EXT-X-ENDLIST";
+        let keep = |start, end| {
+            let mut p = parse_media(text, "https://c/x.m3u8");
+            assert_eq!(p.length(), 26.0);
+            p.keep(start, end).map(|t| (t, p.segments.iter().map(|s| s.seq).collect::<Vec<_>>()))
+        };
+        assert_eq!(keep(13.0, Some(17.0)), Ok((6.0, vec![1, 2])), "the one that holds it and the one before");
+        assert_eq!(keep(12.0, Some(17.5)), Ok((6.0, vec![1, 2])), "the end is not part of it");
+        assert_eq!(keep(11.0, Some(18.0)), Ok((0.0, vec![0, 1, 2, 3])));
+        assert_eq!((keep(0.0, Some(3.0)), keep(25.0, None)), (Ok((0.0, vec![0])), Ok((17.5, vec![3, 4]))));
+        assert_eq!(keep(20.0, Some(99.0)), Ok((12.0, vec![2, 3, 4])));
+        assert!(keep(26.0, None).unwrap_err().contains("only 0:26 long"));
+        let mut live = parse_media(&text.replace("#EXT-X-ENDLIST", ""), "https://c/x.m3u8");
+        assert_eq!(live.keep(1.0, None), Err(crate::part::OF_LIVE.into()));
+        let mut untimed = parse_media("#EXTM3U\na.ts\n#EXT-X-ENDLIST", "https://c/x.m3u8");
+        assert!(untimed.keep(1.0, None).unwrap_err().contains("does not say"));
+    }
 
     #[test]
     fn refuses_oversized_hls_text_and_entry_counts() {
@@ -499,8 +549,8 @@ mod tests {
     fn short_timestamps_and_ms_precision() {
         assert_eq!(vtt_time("01:02.5"), Some(62_500));
         assert_eq!(vtt_time("1:02:03.004"), Some(3_723_004));
-        assert_eq!(shift_cue_timing("00:01.000 --> 00:02.000", 1500), "00:00:02.500 --> 00:00:03.500");
-        assert_eq!(shift_cue_timing("00:00:01.000 --> 00:00:02.000", -5000), "00:00:00.000 --> 00:00:00.000");
+        assert_eq!(move_cue("00:01.000 --> 00:02.000", 1500, i64::MAX), "00:00:02.500 --> 00:00:03.500");
+        assert_eq!(move_cue("00:00:01.000 --> 00:00:02.000", -5000, i64::MAX), "00:00:00.000 --> 00:00:00.000");
     }
 
     #[test]

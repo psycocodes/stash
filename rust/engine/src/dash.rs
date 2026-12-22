@@ -385,10 +385,10 @@ pub fn media_playlist(mpd: &str, url: &str, id: &str) -> Result<MediaPlaylist, S
     let base = chain.iter().filter_map(|n| n.kid("BaseURL")).fold(url.to_string(), |b, u| resolve(&b, u.text.trim()));
     let total = period.attr("duration").or(root.attr("mediaPresentationDuration")).and_then(iso_seconds);
     let mut url_bytes = 0;
-    let mut seg = |u: &str, range: Option<(u64, u64)>, seq: u64| {
+    let mut seg = |u: &str, range: Option<(u64, u64)>, seq: u64, duration: f64| {
         let url = resolve(&base, u);
         charge_url_bytes(&mut url_bytes, url.len(), "DASH representation")?;
-        Ok::<_, String>(Segment { url, range, key: None, seq })
+        Ok::<_, String>(Segment { url, range, key: None, seq, duration })
     };
     // "a-b" byte ranges as (offset, length).
     let range = |r: Option<&str>| -> Result<Option<(u64, u64)>, String> {
@@ -402,10 +402,12 @@ pub fn media_playlist(mpd: &str, url: &str, id: &str) -> Result<MediaPlaylist, S
     if let Some(list) = nearest(&chain, "SegmentList") {
         check_segment_count(list.all("SegmentURL").count() as u64, 0)?;
         if let Some(init) = list.kid("Initialization") {
-            pl.init = Some(seg(init.attr("sourceURL").unwrap_or(""), range(init.attr("range"))?, 0)?);
+            pl.init = Some(seg(init.attr("sourceURL").unwrap_or(""), range(init.attr("range"))?, 0, 0.0)?);
         }
+        let n = |k: &str| list.attr(k).and_then(|v| v.parse::<f64>().ok()).filter(|n| *n > 0.0);
+        let duration = n("duration").map_or(0.0, |d| d / n("timescale").unwrap_or(1.0)); // 0: not said
         for (i, s) in list.all("SegmentURL").enumerate() {
-            pl.segments.push(seg(s.attr("media").unwrap_or(""), range(s.attr("mediaRange"))?, i as u64)?);
+            pl.segments.push(seg(s.attr("media").unwrap_or(""), range(s.attr("mediaRange"))?, i as u64, duration)?);
         }
     } else {
         // Template attributes are inherited from Period to AdaptationSet to Representation.
@@ -415,7 +417,7 @@ pub fn media_playlist(mpd: &str, url: &str, id: &str) -> Result<MediaPlaylist, S
         let scale = t("timescale").and_then(|v| v.parse::<u64>().ok()).unwrap_or(1).max(1);
         let mut number = t("startNumber").and_then(|v| v.parse::<u64>().ok()).unwrap_or(1);
         if let Some(init) = t("initialization") {
-            pl.init = Some(seg(&fill(init, rep, number, 0)?, None, 0)?);
+            pl.init = Some(seg(&fill(init, rep, number, 0)?, None, 0, 0.0)?);
         }
         if let Some(timeline) = templates.iter().rev().find_map(|n| n.kid("SegmentTimeline")) {
             let ss: Vec<&Node> = timeline.all("S").collect();
@@ -437,7 +439,7 @@ pub fn media_playlist(mpd: &str, url: &str, id: &str) -> Result<MediaPlaylist, S
                 };
                 check_segment_count(repeats + 1, pl.segments.len())?;
                 for _ in 0..=repeats {
-                    pl.segments.push(seg(&fill(media, rep, number, time)?, None, pl.segments.len() as u64)?);
+                    pl.segments.push(seg(&fill(media, rep, number, time)?, None, pl.segments.len() as u64, d as f64 / scale as f64)?);
                     time = time.checked_add(d).ok_or("DASH timeline exceeds supported timestamps")?;
                     number = number.checked_add(1).ok_or("DASH template exceeds supported segment numbers")?;
                 }
@@ -447,7 +449,7 @@ pub fn media_playlist(mpd: &str, url: &str, id: &str) -> Result<MediaPlaylist, S
             let count = (total.ok_or("The DASH manifest has no duration")? * scale as f64 / d).ceil() as u64;
             check_segment_count(count, 0)?;
             for i in 0..count {
-                pl.segments.push(seg(&fill(media, rep, number, (i as f64 * d) as u64)?, None, i)?);
+                pl.segments.push(seg(&fill(media, rep, number, (i as f64 * d) as u64)?, None, i, d / scale as f64)?);
                 number = number.checked_add(1).ok_or("DASH template exceeds supported segment numbers")?;
             }
         }
@@ -546,6 +548,7 @@ mod tests {
             <SegmentTemplate timescale="1000" startNumber="7" media="a_$Time$_$Number$.m4s"><SegmentTimeline><S t="100" d="2000" r="1"/><S d="3000" r="-1"/></SegmentTimeline></SegmentTemplate>
             <Representation id="a" mimeType="audio/mp4" bandwidth="1"/></AdaptationSet></Period></MPD>"#;
         let pl = super::media_playlist(mpd, "https://cdn/x/m.mpd", "a").unwrap();
+        assert_eq!(pl.segments.iter().map(|s| s.duration).collect::<Vec<_>>(), [2.0, 2.0, 3.0, 3.0]);
         assert_eq!(urls(&pl), ["https://cdn/x/a_100_7.m4s", "https://cdn/x/a_2100_8.m4s", "https://cdn/x/a_4100_9.m4s", "https://cdn/x/a_7100_10.m4s"]);
         assert!(pl.init.is_none());
     }

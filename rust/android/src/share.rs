@@ -4,7 +4,7 @@ use crate::ANDROID_CAPS;
 use download_engine::extract;
 use download_engine::http::Http;
 use download_engine::model::{Extracted, Media, Mode, Options, Protocol};
-use download_engine::select::{self, Plan};
+use download_engine::select;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -68,20 +68,12 @@ fn describe(m: &Media, options: &Options, live: bool) -> Result<Value, String> {
 
 fn choice(m: &Media, options: &Options, live: bool) -> Result<Value, String> {
     let p = select::choose(m, options, &ANDROID_CAPS)?;
-    let bytes = if live { None } else { size(&p) };
+    let bytes = if live { None } else { p.size() };
     let height = p.video.as_ref().or(p.single.as_ref()).filter(|f| f.has_video()).and_then(|f| f.height);
     Ok(json!({
         "mode": options.mode, "maxHeight": options.max_height, "compat": options.compat,
         "ext": p.ext, "bytes": bytes, "height": height,
     }))
-}
-
-fn size(p: &Plan) -> Option<u64> {
-    [&p.single, &p.video, &p.audio].into_iter().flatten().try_fold(0_u64, |sum, f| {
-        // A HLS/DASH manifest's length is not the length of the chosen rendition.
-        (f.protocol == Protocol::Https).then_some(())?;
-        sum.checked_add(f.filesize?)
-    })
 }
 
 #[cfg(test)]

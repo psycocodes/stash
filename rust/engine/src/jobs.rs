@@ -66,6 +66,17 @@ pub struct Part {
     pub path: String,
     pub ext: String,
     pub lang: Option<String>,
+    /// For [`Output::cut`]: where in the whole video, in seconds, this file begins. Absent: at its start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts: Option<f64>,
+}
+
+/// The part of the whole video to keep, in its own seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Cut {
+    pub start: f64,
+    /// Absent: to the end.
+    pub end: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,6 +103,10 @@ pub struct Output {
     /// Format the platform finaliser must convert the parts to, when `ext` is not a container it can copy to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub convert: Option<String>,
+    /// Only this part is wanted; `expected_media` has the part's length. The parts may hold more around
+    /// it, or the whole video. Without `ffmpeg` it may begin at the keyframe before `start`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<Cut>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,6 +130,9 @@ pub struct Job {
     /// Serialized as `live_radio`: the app reads that key, and saved jobs.log entries use it.
     #[serde(default, rename = "live_radio", skip_serializing_if = "std::ops::Not::not")]
     pub live: bool,
+    /// Seconds recorded so far of a live stream, across pauses; `Options::stop_after` counts these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recorded: Option<f64>,
     /// Only while the job is running or downloaded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
@@ -540,6 +558,7 @@ impl Store {
             progress: None,
             bytes: 0,
             live: false,
+            recorded: None,
             stage: None,
             thumbnail: None,
             error: None,
@@ -563,14 +582,31 @@ impl Store {
 }
 
 /// Make `s` safe as a file or folder name on Android, Linux and Windows.
+/// `stem`, already sanitised, naming the part it holds, so that the file never takes the name of the whole
+/// video or of another part: "Title [id] (12m30s-18m05s)".
+pub fn part_stem(stem: &str, (start, end): (f64, Option<f64>)) -> String {
+    let clock = |t: f64| {
+        let ms = (t * 1000.0).round() as u64;
+        let (h, m, s) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60);
+        let part = match ms % 1000 {
+            0 => String::new(),
+            f => format!(".{f:03}").trim_end_matches('0').to_string(),
+        };
+        if h > 0 { format!("{h}h{m:02}m{s:02}{part}s") } else { format!("{m}m{s:02}{part}s") }
+    };
+    let label = format!(" ({}-{})", clock(start), end.map_or("end".into(), clock));
+    format!("{}{label}", stem[..stem.floor_char_boundary(MAX_STEM_BYTES - label.len())].trim_end())
+}
+
+// Linux and Android commonly limit each component to 255 bytes. Reserve space
+// for duplicate counters, subtitle language and extension, e.g. " (1).hi.vtt".
+const MAX_STEM_BYTES: usize = 220;
+
 pub fn sanitize(s: &str) -> String {
     let cleaned: String = s
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c })
         .collect();
-    // Linux and Android commonly limit each component to 255 bytes. Reserve space
-    // for duplicate counters, subtitle language and extension, e.g. " (1).hi.vtt".
-    const MAX_STEM_BYTES: usize = 220;
     let compact = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let name = compact.trim_matches(['.', ' ']);
     let end = name.char_indices().nth(150).map_or(name.len(), |(i, _)| i);
@@ -588,6 +624,15 @@ pub fn sanitize(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_is_named_after_its_times() {
+        assert_eq!(part_stem("Clip [x]", (750.0, Some(1085.0))), "Clip [x] (12m30s-18m05s)");
+        assert_eq!(part_stem("Clip", (0.0, Some(3723.25))), "Clip (0m00s-1h02m03.25s)");
+        assert_eq!(part_stem("Clip", (90.5, None)), "Clip (1m30.5s-end)");
+        let long = part_stem(&sanitize(&"खेल🏏".repeat(40)), (750.0, Some(1085.0)));
+        assert!(long.len() <= MAX_STEM_BYTES && long.ends_with(" (12m30s-18m05s)"), "{long}");
+    }
 
     #[test]
     fn sanitizes() {
@@ -857,9 +902,10 @@ mod tests {
                     stem: format!("A typical video title number {i} with some words [abcdefghijk]"),
                     ext: "mp4".into(),
                     folder: None,
-                    parts: ["video", "audio"].iter().map(|r| Part { role: Role::Media, path: format!("/data/user/0/dev.download.app/files/engine/work/{i}/{r}.mp4"), ext: "mp4".into(), lang: None }).collect(),
+                    parts: ["video", "audio"].iter().map(|r| Part { role: Role::Media, path: format!("/data/user/0/dev.download.app/files/engine/work/{i}/{r}.mp4"), ext: "mp4".into(), lang: None, starts: None }).collect(),
                     expected_media: None,
                     convert: None,
+                cut: None,
                 });
             }
             let median = |mut v: Vec<f64>| {

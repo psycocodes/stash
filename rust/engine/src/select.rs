@@ -27,6 +27,17 @@ pub struct Plan {
     pub ext: String,
 }
 
+impl Plan {
+    /// What the chosen files weigh, when the site gives all their sizes. An HLS or DASH stream has none: a
+    /// size there would be the manifest's.
+    pub fn size(&self) -> Option<u64> {
+        [&self.single, &self.video, &self.audio].into_iter().flatten().try_fold(0_u64, |sum, f| {
+            (f.protocol == Protocol::Https).then_some(())?;
+            sum.checked_add(f.filesize?)
+        })
+    }
+}
+
 fn family(codec: &str) -> &'static str {
     let c = codec.to_ascii_lowercase();
     if c.starts_with("avc") || c.starts_with("h264") {

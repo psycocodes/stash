@@ -83,6 +83,28 @@ pub struct Ctx {
     pub jobs: usize,
     pub ffmpeg: Option<PathBuf>,
     pub ui: Ui,
+    /// `--from`, `--to`, `--stop-after` and `--stop-at`: start, end, seconds to record, Unix time.
+    pub timing: (Option<f64>, Option<f64>, Option<u64>, Option<u64>),
+}
+
+/// Seconds from 90, 1:30 or 1:02:03; the last number may have a fraction.
+fn seconds(s: &str) -> Option<f64> {
+    let parts: Vec<&str> = s.split(':').collect();
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    let (last, rest) = parts.split_last()?;
+    let (whole, fraction) = last.split_once('.').unwrap_or((last, "0"));
+    if parts.len() > 3 || !rest.iter().all(|p| digits(p)) || !digits(whole) || !digits(fraction) {
+        return None;
+    }
+    let mut total = 0.0;
+    for (i, p) in parts.iter().enumerate() {
+        let n: f64 = p.parse().ok()?;
+        if i > 0 && n >= 60.0 {
+            return None;
+        }
+        total = total * 60.0 + n;
+    }
+    Some(total)
 }
 
 fn die(code: i32, msg: impl std::fmt::Display) -> ! {
@@ -104,6 +126,11 @@ fn main() {
     let probe = take("--probe");
     let jobs: usize = take("--jobs").map_or(3, |n| n.parse().unwrap_or_else(|_| die(2, "--jobs needs a number")));
     let limit: usize = take("--limit").map_or(20, |n| n.parse().unwrap_or_else(|_| die(2, "--limit needs a number")));
+    let mut time = |flag: &str| take(flag).map(|t| seconds(&t).unwrap_or_else(|| die(2, format!("{flag} needs a time such as 90, 1:30 or 1:02:03"))));
+    let (from, to) = (time("--from"), time("--to"));
+    let stop_after = time("--stop-after").map(|s| s.ceil() as u64);
+    let stop_at = take("--stop-at").map(|t| t.parse().unwrap_or_else(|_| die(2, "--stop-at needs a Unix time in seconds, as `date -d 21:30 +%s` prints")));
+    let timing = (from, to, stop_after, stop_at);
     let listen = take("--listen");
     let web = take("--web").map(PathBuf::from);
     let mut batch = take("--batch-file").or_else(|| take("-a")).map(|f| {
@@ -135,6 +162,9 @@ fn main() {
     if sub.is_some() {
         args.remove(0);
     }
+    if timing != (None, None, None, None) && !matches!(sub.as_deref(), None | Some("get" | "paste")) {
+        die(2, "--from, --to, --stop-after and --stop-at go with a link to save");
+    }
     // `download -`: links from standard input.
     if matches!(sub.as_deref(), None | Some("get")) && args.iter().any(|a| a == "-") {
         args.retain(|a| a != "-");
@@ -145,7 +175,7 @@ fn main() {
     let move_all = out_flag.is_some() && matches!(sub.as_deref(), Some("run" | "resume" | "retry" | "now"));
     let out = PathBuf::from(out_flag.unwrap_or_else(|| ".".into()));
     let ui = Ui::new(json, &out);
-    let ctx = Ctx { out, move_all, data, jobs, ffmpeg, ui };
+    let ctx = Ctx { out, move_all, data, jobs, ffmpeg, ui, timing };
     let one_arg = |args: &[String], what: &str| -> String {
         match args {
             [a] => a.clone(),
@@ -457,7 +487,8 @@ impl Runner<'_> {
 
 /// Queue every link in `text` and name the ones left out. `Ok(true)` when some were.
 fn submit(ctx: &Ctx, engine: &Engine, text: &str) -> Result<bool, String> {
-    let options = engine.preview(text, &engine.prefs())?.options;
+    let (start, end, stop_after, stop_at) = ctx.timing;
+    let options = engine.preview(text, &engine.prefs().timed(start, end, stop_after, stop_at))?.options;
     let done = engine.stash(text, &options, None)?;
     if let Ok(dir) = std::path::absolute(&ctx.out) {
         engine.save_to(&done.jobs, &dir);
@@ -804,6 +835,16 @@ fn clipboard() -> Result<String, String> {
 #[cfg(test)]
 mod paths_tests {
     use super::without_paths;
+
+    #[test]
+    fn times_are_read_as_seconds_or_clocks() {
+        for (s, want) in [("90", 90.0), ("1:30", 90.0), ("1:02:03", 3723.0), ("0:01.5", 1.5), ("90:00", 5400.0)] {
+            assert_eq!(super::seconds(s), Some(want), "{s}");
+        }
+        for s in ["", "1:", ":30", "1:60", "-5", "1:2:3:4", "1e3", "nan", "5s", "1.5:00", "+1"] {
+            assert_eq!(super::seconds(s), None, "{s}");
+        }
+    }
 
     #[test]
     fn local_paths_become_file_names() {

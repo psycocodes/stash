@@ -1,7 +1,7 @@
 //! Filesystem finaliser for desktop platforms (Linux, Windows).
 //! Android has its own finaliser in Kotlin (MediaMuxer + Storage Access Framework).
 
-use crate::jobs::{ExpectedMedia, Output, Role};
+use crate::jobs::{Cut, ExpectedMedia, Output, Role};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -113,6 +113,52 @@ fn sweep_partials(dir: &Path) {
     }
 }
 
+/// Copy the part `cut` out of `whole`, whose first moment is `begins` seconds into the video, to a temp file
+/// in `dir`. Returns it with where it really starts: MP4 plays from the exact moment (an edit list hides
+/// what comes before), the other video containers from the keyframe before it.
+fn cut_out(bin: &Path, ffprobe: Option<&Path>, whole: &Path, begins: f64, cut: &Cut, video: bool, dir: &Path, ext: &str) -> Result<(PathBuf, f64), String> {
+    let source = whole.to_string_lossy();
+    // Past the end ffmpeg would quietly copy the last keyframe's stretch.
+    if let Some(length) = ffprobe.and_then(|p| probe_file(p, whole).ok()).and_then(|p| probe_seconds(&p["format"]["duration"])) {
+        crate::part::check_start(cut.start, begins + length)?;
+    }
+    let from = format!("{:.3}", (cut.start - begins).max(0.0));
+    let mut start = cut.start;
+    let edit_list = matches!(ext, "mp4" | "m4a" | "mov");
+    if video && !edit_list {
+        // The first packet ffmpeg will copy.
+        let first = ffmpeg(bin, &["-ss", &from, "-copyts", "-i", &source, "-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-f", "framecrc", "pipe:1"])?;
+        start = keyframe(&String::from_utf8_lossy(&first)).map_or(start, |t| (begins + t).min(start));
+    }
+    let length = cut.end.map(|end| format!("{:.3}", end - cut.start));
+    crate::storage::preflight(dir, size(&source))?;
+    let tmp = partial_path(dir, ext);
+    let to = tmp.to_string_lossy();
+    let mut args = vec!["-ss", &from, "-i", &source];
+    if let Some(length) = &length {
+        args.extend(["-t", length]);
+    }
+    args.extend(["-map", "0:v?", "-map", "0:a?", "-c", "copy"]);
+    if ext == "flac" {
+        args.extend(["-c:a", "flac"]); // a copy keeps the whole file's length in its header; this loses nothing
+    }
+    if !edit_list {
+        args.extend(["-avoid_negative_ts", "make_zero"]);
+    }
+    args.push(&to);
+    ffmpeg(bin, &args).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
+    Ok((tmp, start))
+}
+
+/// The time of the first video packet in `framecrc` output, in seconds.
+fn keyframe(crc: &str) -> Option<f64> {
+    let (n, d) = crc.lines().find_map(|l| l.strip_prefix("#tb 0: ")?.split_once('/'))?;
+    let mut row = crc.lines().find(|l| l.starts_with("0,"))?.split(',').map(str::trim);
+    Some(row.nth(2)?.parse::<f64>().ok()? * n.parse::<f64>().ok()? / d.parse::<f64>().ok()?)
+}
+
 pub struct LocalResult {
     pub files: Vec<String>,
     pub note: Option<&'static str>,
@@ -133,6 +179,12 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
         (Some(expected), Some(bin)) => validate_file(bin, path, expected),
         _ => Ok(()),
     };
+    if out.cut.is_some() && ffmpeg_bin.is_none() {
+        return Err("Saving a part needs ffmpeg; install it, or save the whole video".into());
+    }
+    // MPEG-TS cannot be cut at a keyframe: ffmpeg would begin at the next one.
+    let ext = if out.cut.is_some() && out.ext == "ts" { "mp4" } else { out.ext.as_str() };
+    let part_start = std::cell::Cell::new(out.cut.map_or(0.0, |c| c.start));
     let check_generated = |path: PathBuf| {
         if let Err(e) = check(&path) {
             let _ = std::fs::remove_file(&path);
@@ -140,19 +192,47 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
         }
         Ok(path)
     };
+    // Cut the joined file `whole` when only a part is wanted, check it and give it its name.
+    let finish = |whole: PathBuf, begins: f64, ext: &str| -> Result<PathBuf, String> {
+        let Some((cut, bin)) = out.cut.as_ref().zip(ffmpeg_bin) else {
+            return publish(&check_generated(whole)?, &dir, &out.stem, ext);
+        };
+        let done = cut_out(bin, ffprobe.as_deref(), &whole, begins, cut, expected.is_none_or(|e| e.video), &dir, ext);
+        let _ = std::fs::remove_file(&whole);
+        let (tmp, start) = done?;
+        part_start.set(start);
+        let expected = expected.map(|e| ExpectedMedia { duration_seconds: e.duration_seconds.map(|d| d + (cut.start - start).round() as u64), ..e.clone() });
+        if let Some((e, bin)) = expected.zip(ffprobe.as_deref()) {
+            validate_file(bin, &tmp, &e).inspect_err(|_| {
+                let _ = std::fs::remove_file(&tmp);
+            })?;
+        }
+        publish(&tmp, &dir, &out.stem, ext)
+    };
     let mut results = Vec::new();
     let mut gif_note = None;
     let main = match (part(Role::Video), part(Role::Audio), part(Role::Media)) {
         (Some(v), Some(a), _) => {
             let bin = ffmpeg_bin.ok_or("ffmpeg is needed to merge separate video and audio streams")?;
             crate::storage::preflight(&dir, size(&v.path) + size(&a.path))?;
-            let tmp = partial_path(&dir, &out.ext);
+            let tmp = partial_path(&dir, ext);
             let t = tmp.to_string_lossy();
-            let mut args = vec!["-i", &v.path, "-i", &a.path, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy"];
+            // ffmpeg starts each file at zero, but a part's sound and picture begin at different moments.
+            let starts = v.starts.zip(a.starts);
+            let begins = starts.map_or(0.0, |(v, a)| v.min(a));
+            let offsets = starts.map(|(v, a)| [v, a].map(|t| format!("{:.6}", t - begins)));
+            let mut args = Vec::new();
+            for (i, path) in [&v.path, &a.path].into_iter().enumerate() {
+                if let Some(o) = &offsets {
+                    args.extend(["-itsoffset", o[i].as_str()]);
+                }
+                args.extend(["-i", path]);
+            }
+            args.extend(["-map", "0:v:0", "-map", "1:a:0", "-c", "copy"]);
             if a.ext == "ts" || a.ext == "aac" {
                 args.extend(["-bsf:a", "aac_adtstoasc"]);
             }
-            if v.ext == "ts" || a.ext == "ts" {
+            if offsets.is_none() && (v.ext == "ts" || a.ext == "ts") {
                 // HLS cut from a longer stream keeps its source clock (Twitch VODs start at 62 s).
                 args.extend(["-avoid_negative_ts", "make_zero"]);
             }
@@ -160,13 +240,13 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
             ffmpeg(bin, &args).inspect_err(|_| {
                 let _ = std::fs::remove_file(&tmp);
             })?;
-            Some(publish(&check_generated(tmp)?, &dir, &out.stem, &out.ext)?)
+            Some(finish(tmp, begins, ext)?)
         }
         (None, Some(a), None) => {
             let bin = ffmpeg_bin.ok_or("Audio-only download needs ffmpeg to extract audio from the video; install ffmpeg and run without --no-ffmpeg")?;
             crate::storage::preflight(&dir, size(&a.path))?;
             let (tmp, ext) = extract_audio(bin, &a.path, &dir)?;
-            Some(publish(&check_generated(tmp)?, &dir, &out.stem, &ext)?)
+            Some(finish(tmp, a.starts.unwrap_or(0.0), &ext)?)
         }
         (_, _, Some(m)) if out.convert.as_deref() == Some("gif") => {
             let tmp = partial_path(&dir, "gif");
@@ -185,11 +265,11 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
         (_, _, Some(m)) => {
             // Fragmented MP4 (concatenated HLS fMP4 segments) keeps the source clock, e.g. a
             // Twitch VOD that "starts" at 62 s; a plain remux makes a regular, zero-based MP4.
-            let wanted = out.ext != m.ext || fragmented(&m.path);
+            let wanted = ext != m.ext || out.cut.is_some() || fragmented(&m.path);
             match ffmpeg_bin {
                 Some(bin) if wanted => {
                     crate::storage::preflight(&dir, size(&m.path))?;
-                    let tmp = partial_path(&dir, &out.ext);
+                    let tmp = partial_path(&dir, ext);
                     let t = tmp.to_string_lossy();
                     // Video and audio only: copying a data track (Kick's timed ID3) into MP4 makes
                     // ffmpeg exit 0 with a file that has no moov box.
@@ -204,7 +284,7 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
                     ffmpeg(bin, &args).inspect_err(|_| {
                         let _ = std::fs::remove_file(&tmp);
                     })?;
-                    Some(publish(&check_generated(tmp)?, &dir, &out.stem, &out.ext)?)
+                    Some(finish(tmp, m.starts.unwrap_or(0.0), ext)?)
                 }
                 _ => {
                     // No container change possible or needed: keep the bytes as served.
@@ -224,7 +304,12 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
         results.push(m.to_string_lossy().into_owned());
     }
     for s in out.parts.iter().filter(|p| p.role == Role::Subtitle) {
-        let target = move_file(Path::new(&s.path), &dir, &format!("{stem}.{}", s.lang.as_deref().unwrap_or("und")), &s.ext)?;
+        let mut file = PathBuf::from(&s.path);
+        if let Some(cut) = &out.cut {
+            let Some(part) = crate::part::cut_subtitle_file(&file, part_start.get(), cut.end)? else { continue };
+            file = part;
+        }
+        let target = move_file(&file, &dir, &format!("{stem}.{}", s.lang.as_deref().unwrap_or("und")), &s.ext)?;
         results.push(target.to_string_lossy().into_owned());
     }
     if results.is_empty() {
@@ -237,6 +322,10 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
 }
 
 fn validate_file(bin: &Path, path: &Path, expected: &ExpectedMedia) -> Result<(), String> {
+    validate_probe(&probe_file(bin, path)?, expected).map_err(|e| format!("Media validation failed: {e}"))
+}
+
+fn probe_file(bin: &Path, path: &Path) -> Result<Value, String> {
     let result = Command::new(bin)
         .args(["-v", "error", "-of", "json", "-show_entries", "stream=codec_type,duration:stream_disposition=attached_pic:format=duration", "-i"])
         .arg(path)
@@ -245,8 +334,11 @@ fn validate_file(bin: &Path, path: &Path, expected: &ExpectedMedia) -> Result<()
     if !result.status.success() {
         return Err(format!("Media validation failed: ffprobe could not read the file ({})", String::from_utf8_lossy(&result.stderr).trim()));
     }
-    let probe = serde_json::from_slice(&result.stdout).map_err(|e| format!("Media validation failed: invalid ffprobe output ({e})"))?;
-    validate_probe(&probe, expected).map_err(|e| format!("Media validation failed: {e}"))
+    serde_json::from_slice(&result.stdout).map_err(|e| format!("Media validation failed: invalid ffprobe output ({e})"))
+}
+
+fn probe_seconds(value: &Value) -> Option<f64> {
+    value.as_str()?.parse::<f64>().ok().filter(|d| d.is_finite() && *d > 0.0)
 }
 
 fn validate_probe(probe: &Value, expected: &ExpectedMedia) -> Result<(), String> {
@@ -263,10 +355,9 @@ fn validate_probe(probe: &Value, expected: &ExpectedMedia) -> Result<(), String>
         return Err("audio-only file contains a video track".into());
     }
     if let Some(wanted) = expected.duration_seconds {
-        let seconds = |value: &Value| value.as_str()?.parse::<f64>().ok().filter(|d| d.is_finite() && *d > 0.0);
-        let actual = seconds(&probe["format"]["duration"])
+        let actual = probe_seconds(&probe["format"]["duration"])
             .or_else(|| streams.iter().filter(|s| s["codec_type"] == "audio" || s["codec_type"] == "video")
-                .filter_map(|s| seconds(&s["duration"])).reduce(f64::max))
+                .filter_map(|s| probe_seconds(&s["duration"])).reduce(f64::max))
             .ok_or("could not determine the file duration")?;
         // Allow for rounded site metadata and timing differences introduced by remuxing.
         let tolerance = (wanted as f64 * 0.02).clamp(2.0, 10.0);
@@ -297,6 +388,7 @@ fn fragmented(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jobs::Part;
 
     #[test]
     fn audio_copy_uses_a_container_for_the_actual_codec() {
@@ -339,7 +431,7 @@ mod tests {
         let part = |ext: &str, role, lang| {
             let path = dir.join(format!("input.{ext}"));
             std::fs::write(&path, ext).unwrap();
-            Part { role, path: path.to_string_lossy().into_owned(), ext: ext.into(), lang }
+            Part { role, path: path.to_string_lossy().into_owned(), ext: ext.into(), lang, starts: None }
         };
         let out = Output {
             stem: sanitize(&"खेल🏏".repeat(25)),
@@ -348,6 +440,7 @@ mod tests {
             parts: vec![part("mp4", Role::Media, None), part("vtt", Role::Subtitle, Some("hi".into()))],
             expected_media: None,
             convert: None,
+                cut: None,
         };
         std::fs::write(dir.join(format!("{}.mp4", out.stem)), "original").unwrap();
         let files = local(&out, &dir, None).unwrap();
@@ -384,8 +477,8 @@ mod tests {
         let (work, out_dir) = (tmp_dir("remux-work"), tmp_dir("remux-out"));
         let path = work.join("in.ts");
         std::fs::write(&path, "ts").unwrap();
-        let part = Part { role: Role::Media, path: path.to_string_lossy().into_owned(), ext: "ts".into(), lang: None };
-        let out = Output { stem: "clip".into(), ext: "mp4".into(), folder: None, parts: vec![part], expected_media: None, convert: None };
+        let part = Part { role: Role::Media, path: path.to_string_lossy().into_owned(), ext: "ts".into(), lang: None, starts: None };
+        let out = Output { stem: "clip".into(), ext: "mp4".into(), folder: None, parts: vec![part], expected_media: None, convert: None, cut: None };
         assert!(local(&out, &out_dir, Some(&fake_ffmpeg(&work, false))).is_err());
         assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0, "no partial or final file after a failed remux");
         std::fs::write(out_dir.join("clip.mp4"), "mine").unwrap();
@@ -400,6 +493,39 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_first_packet_gives_the_keyframe() {
+        let crc = "#software: x\n#tb 0: 1/1000\n#media_type 0: video\n0,      10000,      10000,       40,     5000, 0x1\n";
+        assert_eq!(keyframe(crc), Some(10.0));
+        assert_eq!(keyframe("#tb 0: 1/1000\n"), None);
+    }
+
+    #[test]
+    fn a_part_is_cut_out_with_its_subtitles() {
+        // Needs the real programs.
+        let Some(bin) = find_ffmpeg().filter(|_| find_program("ffprobe").is_some()) else { return };
+        let d = tmp_dir("part");
+        let (whole, subs) = (d.join("whole.mp4"), d.join("s.vtt"));
+        ffmpeg(&bin, &["-f", "lavfi", "-i", "testsrc=s=64x64:r=10:d=12", "-f", "lavfi", "-i", "sine=d=12", "-c:v", "mpeg4", "-g", "20", "-c:a", "aac", &whole.to_string_lossy()]).unwrap();
+        std::fs::write(&subs, "WEBVTT\n\n00:01.000 --> 00:02.000\nbefore\n\n00:06.000 --> 00:07.000\ninside\n").unwrap();
+        let part = |role, path: &Path, ext: &str| Part { role, path: path.to_string_lossy().into(), ext: ext.into(), lang: Some("en".into()), starts: None };
+        let out = |start, end: f64| Output {
+            stem: "x".into(), ext: "mp4".into(), folder: None, convert: None,
+            parts: vec![part(Role::Media, &whole, "mp4"), part(Role::Subtitle, &subs, "vtt")],
+            expected_media: Some(ExpectedMedia { video: true, audio: true, duration_seconds: Some((end - start) as u64) }),
+            cut: Some(Cut { start, end: Some(end) }),
+        };
+        let saved = local(&out(5.0, 9.0), &d.join("out"), Some(&bin)).unwrap().files;
+        let length = probe_seconds(&probe_file(&find_program("ffprobe").unwrap(), Path::new(&saved[0])).unwrap()["format"]["duration"]).unwrap();
+        assert!((length - 4.0).abs() < 0.2, "{length}");
+        let text = std::fs::read_to_string(&saved[1]).unwrap();
+        assert!(text.contains("00:00:01.000 --> 00:00:02.000") && !text.contains("before"), "{text}");
+        assert!(whole.exists() && std::fs::read_to_string(&subs).unwrap().contains("before"), "a second run must find both whole");
+        assert!(local(&out(20.0, 24.0), &d.join("late"), Some(&bin)).err().unwrap().contains("begins after the end"));
+        assert!(local(&out(5.0, 9.0), &d.join("none"), None).err().unwrap().contains("needs ffmpeg"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn a_gif_is_made_or_left_as_the_silent_video() {
         let dir = std::env::temp_dir().join(format!("dl-gif-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -411,9 +537,10 @@ mod tests {
                 stem: "post".into(),
                 ext: "gif".into(),
                 folder: None,
-                parts: vec![crate::jobs::Part { role: Role::Media, path: source.to_string_lossy().into(), ext: "mp4".into(), lang: None }],
+                parts: vec![crate::jobs::Part { role: Role::Media, path: source.to_string_lossy().into(), ext: "mp4".into(), lang: None, starts: None }],
                 expected_media: None,
                 convert: Some("gif".into()),
+                cut: None,
             };
             let bin = ok.map(|ok| fake_ffmpeg(&dir, ok));
             let r = local(&out, &dir.join("out"), bin.as_deref()).unwrap();

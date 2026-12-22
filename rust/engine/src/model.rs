@@ -11,7 +11,7 @@ pub enum Mode {
 }
 
 /// User-facing download options. Every field is validated by [`Options::validate`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
     pub mode: Mode,
@@ -24,11 +24,21 @@ pub struct Options {
     /// `Some(true)` expands a playlist link, `Some(false)` keeps only the linked item,
     /// `None` follows the link's shape.
     pub playlist: Option<bool>,
+    /// Save only the part of a video or audio from `start` to `end`, in seconds; see [`Options::part`].
+    pub start: Option<f64>,
+    pub end: Option<f64>,
+    /// End a live recording once it holds this many seconds. Time spent paused does not count.
+    pub stop_after: Option<u64>,
+    /// End a live recording at this Unix time, in seconds.
+    pub stop_at: Option<u64>,
 }
+
+/// The longest part or recording that can be asked for: a week.
+const LONGEST: u64 = 7 * 24 * 3600;
 
 impl Default for Options {
     fn default() -> Self {
-        Self { mode: Mode::Video, max_height: None, compat: false, subtitles: true, playlist: None }
+        Self { mode: Mode::Video, max_height: None, compat: false, subtitles: true, playlist: None, start: None, end: None, stop_after: None, stop_at: None }
     }
 }
 
@@ -39,9 +49,53 @@ impl Options {
                 return Err(format!("max height {h} is outside 144–4320"));
             }
         }
+        for t in [self.start, self.end].into_iter().flatten() {
+            if !(0.0..=LONGEST as f64).contains(&t) {
+                return Err("The start and end of a part are seconds from 0 to 604800 (a week)".into());
+            }
+        }
+        // Shorter than this can hold no picture at all.
+        if self.end.is_some_and(|end| end - self.start.unwrap_or(0.0) < 0.1) {
+            return Err("The end of a part must come after its start".into());
+        }
+        if self.part().is_some() && self.playlist == Some(true) {
+            return Err(PART_OF_PLAYLIST.into());
+        }
+        if self.stop_after.is_some_and(|s| !(1..=LONGEST).contains(&s)) {
+            return Err("A recording can stop after 1 to 604800 seconds (a week)".into());
+        }
+        if let Some(at) = self.stop_at {
+            let now = crate::jobs::now();
+            if at <= now {
+                return Err("The time to stop the recording has already passed".into());
+            }
+            if at > now + LONGEST {
+                return Err("The time to stop the recording is more than a week away; it is a Unix time in seconds".into());
+            }
+        }
         Ok(())
     }
+
+    /// The part to save, `(start, end)`, or `None` for the whole thing. Without an end it runs to the end.
+    pub fn part(&self) -> Option<(f64, Option<f64>)> {
+        let start = self.start.unwrap_or(0.0);
+        (start > 0.0 || self.end.is_some()).then_some((start, self.end))
+    }
+
+    /// These options for one download with a part or a stop time. A part is of the one video a link names, so
+    /// a saved wish for whole playlists does not apply.
+    pub fn timed(self, start: Option<f64>, end: Option<f64>, stop_after: Option<u64>, stop_at: Option<u64>) -> Options {
+        let o = Options { start, end, stop_after, stop_at, ..self };
+        if o.part().is_some() { Options { playlist: Some(false), ..o } } else { o }
+    }
+
+    /// These options without what belongs to one download only: a part and a stop time.
+    pub fn lasting(self) -> Options {
+        Options { start: None, end: None, stop_after: None, stop_at: None, ..self }
+    }
 }
+
+pub const PART_OF_PLAYLIST: &str = "A part can be saved from one video, not from a whole playlist";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -154,6 +208,31 @@ pub enum Extracted {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_and_a_stop_time_are_checked() {
+        let part = |start, end| Options { start, end, ..Options::default() };
+        for (start, end) in [(None, None), (Some(0.0), None), (Some(90.0), None), (None, Some(5.0)), (Some(1.5), Some(604800.0))] {
+            assert_eq!(part(start, end).validate(), Ok(()), "{start:?} {end:?}");
+        }
+        for (start, end) in [(Some(5.0), Some(5.0)), (Some(6.0), Some(5.0)), (Some(-1.0), None), (Some(f64::NAN), None), (None, Some(f64::NAN)),
+                             (None, Some(f64::INFINITY)), (Some(604801.0), None), (None, Some(0.0))] {
+            assert!(part(start, end).validate().is_err(), "{start:?} {end:?}");
+        }
+        assert_eq!((part(None, None).part(), part(Some(0.0), None).part()), (None, None), "from 0 to the end is the whole video");
+        assert_eq!((part(None, Some(5.0)).part(), part(Some(2.0), None).part()), (Some((0.0, Some(5.0))), Some((2.0, None))));
+        assert_eq!(Options { playlist: Some(true), ..part(Some(2.0), None) }.validate(), Err(PART_OF_PLAYLIST.into()));
+        let always = Options { playlist: Some(true), ..Options::default() };
+        assert_eq!(always.clone().timed(Some(2.0), None, None, None).validate(), Ok(()), "a saved preference does not refuse the part");
+        assert_eq!(always.timed(None, None, Some(60), None).playlist, Some(true));
+        let now = crate::jobs::now();
+        let stop = |stop_after, stop_at| Options { stop_after, stop_at, ..Options::default() }.validate().is_ok();
+        assert!(stop(Some(1), None) && stop(None, Some(now + 60)) && stop(Some(3600), Some(now + 60)));
+        assert!(!stop(Some(0), None) && !stop(Some(604801), None) && !stop(None, Some(now)) && !stop(None, Some(now * 1000)));
+        // Options saved before these fields existed.
+        let old: Options = serde_json::from_str(r#"{"mode":"audio","max_height":720,"compat":false,"subtitles":true,"playlist":null}"#).unwrap();
+        assert_eq!(old, Options { mode: Mode::Audio, max_height: Some(720), ..Options::default() });
+    }
 
     #[test]
     fn playlist_entry_kind_is_omitted_when_unknown() {

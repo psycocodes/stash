@@ -45,6 +45,7 @@ object Core {
     @JvmStatic external fun clearFinished(): String
     @JvmStatic external fun hasWork(): String
     @JvmStatic external fun sites(): String
+    @JvmStatic external fun cutSubtitle(path: String, from: Double, to: Double): String
     @JvmStatic external fun gifBegin(path: String, width: Int, height: Int, delayCs: Int): Long
     @JvmStatic external fun gifFrame(handle: Long, argb: IntArray): String
     @JvmStatic external fun gifEnd(handle: Long): String

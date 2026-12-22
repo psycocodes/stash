@@ -81,7 +81,7 @@ object Finalizer {
         dir.listFiles()?.filter { it.name.substringBefore('.') in SCRATCH || it.name.startsWith("cover-") }?.forEach { it.delete() }
     }
 
-    private val SCRATCH = setOf("merged", "extracted", "remux", "converted")
+    private val SCRATCH = setOf("merged", "extracted", "remux", "converted", "part")
 
     /** The chosen folder can no longer be opened: the grant is gone, or the folder is. */
     internal fun folderGone(ctx: Context, tree: Uri?): Boolean {
@@ -102,13 +102,17 @@ object Finalizer {
     private fun diskFull(e: Throwable, freeBytes: Long) = freeBytes < 16L shl 20 || generateSequence(e) { it.cause }
         .any { c -> c.message.orEmpty().let { "ENOSPC" in it || "No space left" in it } }
 
-    private class Part(val role: String, val file: File, val ext: String, val lang: String?)
+    private class Part(val role: String, val file: File, val ext: String, val lang: String?, val starts: Double?)
+
+    /** The part of a video to keep, in seconds of the whole one; `starts`: where each input file begins in it. */
+    class Cut(val start: Double, val end: Double?, val starts: List<Double>?)
 
     private fun finalize(ctx: Context, id: Long, out: JSONObject, destination: ShareOutput): List<String> {
         val cr = ctx.contentResolver
         val parts = out.getJSONArray("parts").let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.map {
-                Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.str("lang"))
+                Part(it.getString("role"), File(it.getString("path")), it.getString("ext"), it.str("lang"),
+                    if (it.isNull("starts")) null else it.getDouble("starts"))
             }
         }
         for (p in parts) if (p.ext == "mp4" || p.ext == "m4a") runCatching { Mp4Fix.clearCttsFlags(p.file) }
@@ -125,7 +129,17 @@ object Finalizer {
         val needsVideo = expected?.getBoolean("video") ?: legacyPair
         val needsAudio = expected?.getBoolean("audio") ?: legacyPair
         Core.ok(Core.stage(id, if (legacyPair) "joining" else "saving"))
-        val duration = expected?.optLong("duration_seconds", 0L) ?: 0L
+        var duration = expected?.optLong("duration_seconds", 0L) ?: 0L
+        val part = out.optJSONObject("cut")
+        fun cutFor(vararg inputs: Part) = part?.let { c ->
+            Cut(c.getDouble("start"), if (c.isNull("end")) null else c.getDouble("end"), inputs.mapNotNull { it.starts }.takeIf { it.size == inputs.size })
+        }
+        var begins = part?.getDouble("start") ?: 0.0
+        // A cut begins at the keyframe before the wanted moment, so it is a little longer.
+        fun begun(at: Double) {
+            if (duration > 0) duration += (begins - at).roundToInt()
+            begins = at
+        }
         fun validateMedia(file: File, removeOnError: Boolean) {
             if (needsVideo || needsAudio) {
                 try {
@@ -169,7 +183,7 @@ object Finalizer {
         if (video != null && audio != null) {
             val merged = File(video.file.parentFile, "merged.$wanted")
             try {
-                mux(listOf(video.file to "video/", audio.file to "audio/"), merged, containerFor(wanted))
+                mux(listOf(video.file to "video/", audio.file to "audio/"), merged, containerFor(wanted), cut = cutFor(video, audio))?.let(::begun)
             } catch (e: Exception) {
                 merged.delete()
                 throw CoreError("Could not merge video and audio on this device (${e.message})")
@@ -179,7 +193,7 @@ object Finalizer {
             val ext = audioContainer(audio.file)
             val target = File(audio.file.parentFile, "extracted.$ext")
             try {
-                mux(listOf(audio.file to "audio/"), target, containerFor(ext), firstTrackOnly = true)
+                mux(listOf(audio.file to "audio/"), target, containerFor(ext), firstTrackOnly = true, cut = cutFor(audio))?.let(::begun)
             } catch (e: Exception) {
                 target.delete()
                 throw CoreError("Could not extract audio on this device (${e.message})")
@@ -209,7 +223,18 @@ object Finalizer {
         } else if (media != null) {
             var file = media.file
             var ext = media.ext
-            if (wanted != media.ext) {
+            if (part != null) {
+                // Never the whole file under the part's name: what cannot be cut is an error.
+                ext = if (wanted == "ts") "mp4" else wanted
+                if (ext !in listOf("mp4", "m4a", "webm", "opus", "ogg")) throw CoreError("This phone cannot cut a .$ext file; save the whole one instead")
+                file = File(media.file.parentFile, "part.$ext")
+                try {
+                    mux(listOf(media.file to if (ext == "opus" || ext == "m4a") "audio/" else ""), file, containerFor(ext), cut = cutFor(media))?.let(::begun)
+                } catch (e: Exception) {
+                    file.delete()
+                    throw CoreError("Could not cut this file on this device (${e.message})")
+                }
+            } else if (wanted != media.ext) {
                 // Container change only (Opus WebM → .opus, HLS TS → MP4). Keep the original on failure.
                 val target = File(media.file.parentFile, "remux.$wanted")
                 val prefix = if (wanted == "opus" || wanted == "m4a") "audio/" else ""
@@ -225,7 +250,11 @@ object Finalizer {
         // Subtitles follow the media file's final name ("x (1).webm" → "x (1).en.vtt") so players pair them.
         results.firstOrNull()?.let { Saf.name(cr, it) }?.let { stem = it.substringBeforeLast('.') }
         for (s in parts.filter { it.role == "subtitle" }) {
-            results += s.file.inputStream().use {
+            val file = if (part == null) s.file else {
+                val cut = Core.ok(Core.cutSubtitle(s.file.path, begins, part.optDouble("end", -1.0)))
+                File(cut.str("path") ?: continue) // nothing is said in this part
+            }
+            results += file.inputStream().use {
                 destination.write(ctx, folder, "$stem.${s.lang ?: "und"}", s.ext, Saf.mimeFor(s.ext), it)
             }.also { Store.recordPublished(ctx, id, it) }
         }
@@ -322,10 +351,38 @@ object Finalizer {
         throw CoreError("No audio track in ${file.name}")
     }
 
-    private class Src(val ex: MediaExtractor, val tracks: MutableMap<Int, Int> = mutableMapOf())
+    /** `shift` moves the file's own clock (microseconds) to the whole video's, or to the cut's. */
+    private class Src(val ex: MediaExtractor, val tracks: MutableMap<Int, Int> = mutableMapOf(), var video: Int = -1, var shift: Long = 0) {
+        val time get() = ex.sampleTime + shift
+    }
 
-    /** Copy matching tracks into one container. An empty prefix selects all audio and video tracks. */
-    fun mux(inputs: List<Pair<File, String>>, out: File, format: Int, firstTrackOnly: Boolean = false) {
+    /** Move every source's clock so that zero is the last keyframe at or before the cut's start, and return that moment. */
+    private fun align(srcs: List<Src>, cut: Cut): Long {
+        val start = (cut.start * 1e6).toLong()
+        var key: Long? = null
+        var last = 0L
+        for ((i, s) in srcs.withIndex()) {
+            cut.starts?.let { s.shift = (it[i] * 1e6).toLong() - s.ex.sampleTime }
+            while (s.ex.sampleTrackIndex >= 0) {
+                val t = s.time
+                last = maxOf(last, t)
+                if (s.ex.sampleTrackIndex == s.video && t <= start && s.ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) key = maxOf(key ?: t, t)
+                s.ex.advance()
+            }
+            s.ex.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        }
+        if (last <= start) throw CoreError("the part begins after the end")
+        // Without a keyframe before the start, the picture begins with the file.
+        val zero = key ?: if (srcs.any { it.video >= 0 }) srcs.minOf { it.time } else start
+        srcs.forEach { it.shift -= zero }
+        return zero
+    }
+
+    /**
+     * Copy matching tracks into one container. An empty prefix selects all audio and video tracks. With a
+     * [cut] only that part, from the keyframe before it; returns where it begins, in seconds.
+     */
+    fun mux(inputs: List<Pair<File, String>>, out: File, format: Int, firstTrackOnly: Boolean = false, cut: Cut? = null): Double? {
         val muxer = MediaMuxer(out.path, format)
         val srcs = mutableListOf<Src>()
         try {
@@ -343,25 +400,39 @@ object Finalizer {
                         ex.selectTrack(i)
                         if (f.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) maxSize = maxOf(maxSize, f.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
                         src.tracks[i] = muxer.addTrack(f)
+                        if (mime.startsWith("video/")) src.video = i
                     }
                 }
                 if (src.tracks.isEmpty()) throw CoreError("no ${prefix.ifEmpty { "media" }} track in ${file.name}")
             }
+            val zero = cut?.let { align(srcs, it) }
+            val end = cut?.end?.let { (it * 1e6).toLong() - zero!! } ?: Long.MAX_VALUE
+            val ended = mutableSetOf<Int>()
             muxer.start()
             val buf = ByteBuffer.allocateDirect(maxOf(maxSize, 4 shl 20))
             val info = MediaCodec.BufferInfo()
             while (true) {
                 // Interleave by timestamp so players can stream the result.
-                val s = srcs.filter { it.ex.sampleTrackIndex >= 0 }.minByOrNull { it.ex.sampleTime } ?: break
+                val s = srcs.filter { it.ex.sampleTrackIndex >= 0 }.minByOrNull { it.time } ?: break
                 val track = s.tracks.getValue(s.ex.sampleTrackIndex)
+                if (cut != null) {
+                    // Samples come in decoding order, so a track cut at any of them still plays.
+                    if (s.time >= end) ended += track
+                    if (ended.size == srcs.sumOf { it.tracks.size }) break
+                    if (track in ended || s.time < 0) {
+                        s.ex.advance()
+                        continue
+                    }
+                }
                 val size = s.ex.readSampleData(buf, 0)
                 if (size < 0) throw CoreError("Could not read a media sample")
                 val flags = if (s.ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-                info.set(0, size, s.ex.sampleTime, flags)
+                info.set(0, size, s.time, flags)
                 muxer.writeSampleData(track, buf, info)
                 s.ex.advance()
             }
             muxer.stop()
+            return zero?.let { it / 1e6 }
         } finally {
             runCatching { muxer.release() }
             srcs.forEach { it.ex.release() }

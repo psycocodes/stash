@@ -78,6 +78,10 @@ internal object BridgeJson {
                 else -> throw CoreError("max_height must be a positive number")
             }
         }
+        // The engine checks their values. A saved wish for whole playlists does not apply to a part of one video.
+        for (key in listOf("start", "end")) if (req.has(key)) o.put(key, req.get(key))
+        for (key in listOf("stop_after", "stop_at")) if (req.has(key)) o.put(key, (req.get(key) as? Number)?.toLong() ?: req.get(key))
+        if (o.optDouble("start", 0.0) > 0.0 || !o.isNull("end")) o.put("playlist", false)
         (req.opt("playlist") as? Boolean)?.let { o.put("playlist", it) }
         return o
     }
