@@ -223,3 +223,7 @@ Reading it:
 - **Limits of the test.** One machine, one network, one day: the results can shift with CDN load, so each case was run 3–5 times and reported as median (min–max).
 
 - **Open issue: Dailymotion sometimes lists 480p only.** Twice during development the engine's Dailymotion metadata offered only 480p; six later samples all listed 380/480/720/1080. Not reproduced, so the 480p case is pinned for both tools.
+
+A closer check of YouTube after the merge, as three runs had left a slowdown open: one 80.1 MB 720p video, 8 pairs, old and new
+release builds in turn, machine load 20 to 28. Median 2.15 MB/s before (1.6 to 2.7) and 2.39 after (1.8 to 2.8). The ranges overlap:
+no slowdown, and no proven gain.
