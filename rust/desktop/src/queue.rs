@@ -260,7 +260,7 @@ pub fn ago(then: u64, now: u64) -> String {
     }
 }
 
-fn subtitles_note(missing: &[String]) -> Option<String> {
+pub fn subtitles_note(missing: &[String]) -> Option<String> {
     let name = |c: &String| match c.split(['-', '_']).next().unwrap_or(c) {
         "en" => "English".to_string(),
         "es" => "Spanish".into(),

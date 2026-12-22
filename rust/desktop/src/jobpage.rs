@@ -679,7 +679,8 @@ impl StashApp {
                     .child(row("Format", mono(format)))
                     .child(row("Took", mono(took)))
                     .child(row("Link", link.font_family(MONO).text_size(px(12.5)).font_weight(FontWeight::MEDIUM)))
-                    .child(row("Saved to", div().flex().items_center().gap(px(6.)).child(icon("folder", 13., MINI_FOLDER)).child(mono(folder)))),
+                    .child(row("Saved to", div().flex().items_center().gap(px(6.)).child(icon("folder", 13., MINI_FOLDER)).child(mono(folder))))
+                    .children(queue::subtitles_note(&j.missing_subtitles).map(|n| div().px(px(4.)).text_size(px(12.5)).text_color(rgb(T2)).child(n))),
             )
             .child(notch().left(px(-10.)))
             .child(notch().right(px(-10.)));
