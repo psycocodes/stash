@@ -70,6 +70,9 @@ stage, thumbnail, missing_subtitles, options, parent, index, created, updated, f
 items?}`. `state` is queued, running, paused, downloaded, done, failed or canceled. `paths` are the saved
 files below the base folder.
 
+A job's `options` are the ones it was sent with. `options.start` and `options.end` (seconds) are the chosen part;
+either is `null` or absent when not chosen: no `start` is the beginning, no `end` is the end.
+
 - `stage` is what a running or downloaded job is doing: details, video, audio, joining or saving. It is
   `null` otherwise, and never goes back within one attempt.
 - `error_code` comes and goes with `error`: refused, removed, sign_in, region, network, disk_full,

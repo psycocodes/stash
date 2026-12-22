@@ -74,7 +74,7 @@ class BridgeJsonTest {
     private val tree = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FStash"
 
     @Test fun jobHasTheHostShape() {
-        val engine = JSONObject("""{"id":4,"kind":"download","url":"https://youtu.be/x","options":{"mode":"video"},
+        val engine = JSONObject("""{"id":4,"kind":"download","url":"https://youtu.be/x","options":{"mode":"video","start":750.0,"end":1085.0},
             "state":"done","stage":null,"thumbnail":"https://i.ytimg.com/a.jpg","title":"Clip","site":"youtube","folder":"YouTube","index":null,"parent":null,
             "created":1,"updated":2,"progress":1.0,"bytes":900,"live_radio":true,"error":null,"attempts":2,"missing_subtitles":["de"],
             "formats":[],"output":null,"rev":9,"priority":true,
@@ -84,6 +84,9 @@ class BridgeJsonTest {
             "error_code", "stage", "thumbnail", "attempts", "missing_subtitles", "options", "parent", "index", "created", "updated", "folder", "priority", "paths")) {
             assertTrue("missing $key", j.has(key))
         }
+        // A chosen part comes back, for "12:30–18:05" next to the length.
+        assertEquals(750.0, j.getJSONObject("options").getDouble("start"), 0.0)
+        assertEquals(1085.0, j.getJSONObject("options").getDouble("end"), 0.0)
         assertTrue(j.getBoolean("live"))
         assertEquals(2, j.getInt("attempts"))
         assertTrue(j.isNull("error_code"))
