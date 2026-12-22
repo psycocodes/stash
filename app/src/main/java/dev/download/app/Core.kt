@@ -16,19 +16,29 @@ object Core {
     @JvmStatic external fun probeShare(url: String, opts: String): String
     @JvmStatic external fun safeName(name: String): String
     @JvmStatic external fun submit(text: String, opts: String): String
-    /** Like [submit] into `folder` below the base folder; "" lets the Vault rules choose. */
-    @JvmStatic external fun submitTo(text: String, opts: String, folder: String): String
+    /** Queue the links in `text` with exactly `opts` into `folder` ("": the Vault rules choose): `{jobs, skipped}`. */
+    @JvmStatic external fun stash(text: String, opts: String, folder: String): String
+    /** `{links:[{url, site}], options}`: what [stash] would take from `text`. No network. */
+    @JvmStatic external fun links(text: String): String
+    /** `{title, site, thumbnail, duration, kind, count}` of a link, read from its site. */
+    @JvmStatic external fun probe(url: String): String
     /** The Vault folder tree `{next_id, folders}`. */
     @JvmStatic external fun folders(): String
-    /** One folder operation (create, edit, remove; see rust/android/src/folders.rs); answers with `tree`. */
+    /** One folder operation (create, edit, remove, restore; see rust/android/src/folders.rs); answers with `tree`. */
     @JvmStatic external fun editFolders(op: String): String
-    /** `{folder}` a download of `url` with media type `type` is routed to (null: the base folder). */
+    /** `{folder, id, rule}` a new download of `url` is routed to; `type` may be "" (null folder: the base folder). */
     @JvmStatic external fun route(url: String, type: String): String
+    /** `{rules}` in the order they win. */
+    @JvmStatic external fun rules(): String
     @JvmStatic external fun jobs(): String
     @JvmStatic external fun changes(since: Long): String
     @JvmStatic external fun setPrefs(opts: String): String
     @JvmStatic external fun control(id: Long, action: String): String
     @JvmStatic external fun runNext(): String
+    /** How many workers call [runNext], so "Do it now" knows when it must make room. */
+    @JvmStatic external fun slots(n: Int): String
+    /** The finaliser's stage of a job: `joining` or `saving`. */
+    @JvmStatic external fun stage(id: Long, stage: String): String
     @JvmStatic external fun ready(): String
     @JvmStatic external fun finalized(id: Long, result: String): String
     @JvmStatic external fun recordImport(result: String): String

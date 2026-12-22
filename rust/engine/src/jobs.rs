@@ -2,6 +2,7 @@
 //! line per change since that snapshot. A save appends only what changed, and the log is folded into a
 //! new snapshot once it outgrows the old one. A store written before the log existed is a snapshot alone.
 
+use crate::errors::{EMPTY, ErrorCode};
 use crate::model::Options;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -37,6 +38,26 @@ pub enum Role {
     Video,
     Audio,
     Subtitle,
+}
+
+/// What a running download is doing. Ordered: within one attempt it only moves forward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Details,
+    /// The picture, with its sound when both come together; also a photo or any other single file.
+    Video,
+    Audio,
+    Joining,
+    Saving,
+}
+
+/// A playlist's items, without the ones that were cancelled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Items {
+    pub total: u32,
+    pub saved: u32,
+    pub failed: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,11 +115,24 @@ pub struct Job {
     /// Serialized as `live_radio`: the app reads that key, and saved jobs.log entries use it.
     #[serde(default, rename = "live_radio", skip_serializing_if = "std::ops::Not::not")]
     pub live: bool,
+    /// Only while the job is running or downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+    /// Picture address from the site.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
     pub error: Option<String>,
+    /// Set and cleared with `error`, through [`Job::fail`] and [`Job::clear_error`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<ErrorCode>,
     /// Requested caption languages that could not be saved alongside the media.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing_subtitles: Vec<String>,
+    /// Failed tries so far, a retry by hand included.
     pub attempts: u32,
+    /// Playlist only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Items>,
     /// Selected format IDs; a changed selection discards stale part files.
     pub formats: Vec<String>,
     pub output: Option<Output>,
@@ -107,9 +141,21 @@ pub struct Job {
     /// Store revision of this job's latest change (see [`Store::rev`]).
     #[serde(default)]
     pub rev: u64,
-    /// "Do it now": while this job waits or runs, other downloads (except live recordings) hold.
+    /// "Do it now": this job starts before every other waiting one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub priority: bool,
+}
+
+impl Job {
+    pub fn fail(&mut self, error: String) {
+        let code = ErrorCode::of(&error);
+        self.error = Some(if code == ErrorCode::Empty { EMPTY.into() } else { error });
+        self.error_code = Some(code);
+    }
+
+    pub fn clear_error(&mut self) {
+        (self.error, self.error_code) = (None, None);
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -278,8 +324,83 @@ impl Store {
         Ok(true)
     }
 
+    /// Bring the derived fields up to date: a stage only on a job in progress, and on a playlist's row
+    /// what its items add up to. Every read and save goes through here, so nothing else sets them.
+    pub fn settle(&mut self) {
+        #[derive(Default)]
+        struct Sum {
+            items: Items,
+            progress: f32,
+            bytes: u64,
+            updated: u64,
+            running: bool,
+            queued: bool,
+            paused: bool,
+            priority: bool,
+            code: Option<ErrorCode>,
+        }
+        let mut sums: HashMap<u64, Sum> = HashMap::new();
+        for j in &mut self.jobs {
+            if !matches!(j.state, State::Running | State::Downloaded) {
+                j.stage = None;
+            }
+            if let (Some(e), None) = (&j.error, j.error_code) {
+                j.error_code = Some(ErrorCode::of(e)); // saved before codes existed
+            }
+            let Some(parent) = j.parent else { continue };
+            let s = sums.entry(parent).or_default();
+            s.updated = s.updated.max(j.updated);
+            if j.state == State::Canceled {
+                continue;
+            }
+            s.items.total += 1;
+            s.bytes += j.bytes;
+            s.priority |= j.priority;
+            match j.state {
+                State::Done => s.items.saved += 1,
+                State::Failed => {
+                    s.items.failed += 1;
+                    s.code = s.code.or(j.error_code);
+                }
+                State::Running | State::Downloaded => s.running = true,
+                State::Queued => s.queued = true,
+                State::Paused | State::Canceled => s.paused = true,
+            }
+            s.progress += if matches!(j.state, State::Done | State::Failed) { 1.0 } else { j.progress.unwrap_or(0.0) };
+        }
+        for j in self.jobs.iter_mut().filter(|j| j.kind == Kind::Playlist) {
+            let Some(s) = sums.get(&j.id) else {
+                // Its items were all removed: nothing is left to wait for.
+                if !matches!(j.state, State::Done | State::Failed | State::Canceled) {
+                    j.state = State::Done;
+                }
+                continue;
+            };
+            j.state = match s.items {
+                _ if s.running => State::Running,
+                _ if s.queued => State::Queued,
+                _ if s.paused => State::Paused,
+                Items { total: 0, .. } => State::Canceled,
+                Items { saved: 0, .. } => State::Failed,
+                _ => State::Done,
+            };
+            j.items = Some(s.items);
+            j.progress = Some(if s.items.total == 0 { 0.0 } else { s.progress / s.items.total as f32 });
+            j.bytes = s.bytes;
+            j.updated = j.updated.max(s.updated);
+            j.priority = s.priority;
+            if j.state == State::Failed {
+                j.error = Some("Nothing in this playlist could be saved".into());
+                j.error_code = s.code.or(Some(ErrorCode::Internal));
+            } else {
+                j.clear_error();
+            }
+        }
+    }
+
     /// Find everything that differs from the last commit and stamp it with the next revision.
     fn commit(&mut self) {
+        self.settle();
         let rev = self.rev + 1;
         let (known, mut found) = (self.seen.len(), 0);
         let mut out = std::mem::take(&mut self.pending);
@@ -398,9 +519,13 @@ impl Store {
             progress: None,
             bytes: 0,
             live: false,
+            stage: None,
+            thumbnail: None,
             error: None,
+            error_code: None,
             missing_subtitles: vec![],
             attempts: 0,
+            items: None,
             formats: vec![],
             output: None,
             results: vec![],
@@ -489,6 +614,49 @@ mod tests {
         s.save(&dir).unwrap();
         assert_eq!(ids(&Store::load(&dir).unwrap()), vec![(4, State::Queued), (5, State::Queued)]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Before playlists followed their items, one was `done` as soon as its items were queued.
+    #[test]
+    fn an_old_playlist_takes_the_state_of_its_items() {
+        let dir = scratch("oldlist");
+        let line = |id: u64, kind: &str, state: &str, parent: &str| {
+            format!(r#"{{"job":{{"id":{id},"kind":"{kind}","url":"https://a/{id}","options":{{}},"state":"{state}","title":"T (3 items)","site":null,"folder":null,"index":null,"parent":{parent},"created":1,"updated":2,"progress":1.0,"bytes":0,"error":null,"attempts":0,"formats":[],"output":null,"results":[],"rev":{id}}}}}"#)
+        };
+        let log = [line(1, "playlist", "done", "null"), line(2, "download", "done", "1"), line(3, "download", "running", "1"), line(4, "download", "failed", "1"), line(5, "playlist", "done", "null")];
+        std::fs::write(dir.join("jobs.log"), log.join("\n") + "\n").unwrap();
+        let mut s = Store::load(&dir).unwrap();
+        s.save(&dir).unwrap();
+        assert_eq!(s.jobs[0].state, State::Queued);
+        assert_eq!(s.jobs[0].items, Some(Items { total: 3, saved: 1, failed: 1 }));
+        assert_eq!((s.jobs[4].state, s.jobs[4].items), (State::Done, None), "items cleared long ago: left as it was");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_playlist_follows_its_items() {
+        use State::*;
+        let mut s = Store::default();
+        s.add(Kind::Playlist, "https://p".into(), Options::default());
+        for i in 0..4 {
+            s.add(Kind::Download, format!("https://p/{i}"), Options::default()).parent = Some(1);
+        }
+        let mut with = |states: [State; 4]| {
+            for (j, state) in s.jobs[1..].iter_mut().zip(states) {
+                (j.state, j.progress) = (state, Some(0.5));
+            }
+            s.settle();
+            let i = s.jobs[0].items.unwrap();
+            (s.jobs[0].state, (i.total, i.saved, i.failed), s.jobs[0].progress.unwrap(), s.jobs[0].error_code)
+        };
+        assert_eq!(with([Done, Running, Queued, Paused]), (Running, (4, 1, 0), 0.625, None));
+        assert_eq!(with([Done, Downloaded, Queued, Failed]).0, Running, "still being saved");
+        assert_eq!(with([Done, Queued, Queued, Paused]).0, Queued);
+        assert_eq!(with([Done, Failed, Paused, Paused]), (Paused, (4, 1, 1), 0.75, None));
+        assert_eq!(with([Done, Failed, Failed, Done]), (Done, (4, 2, 2), 1.0, None), "partly saved");
+        assert_eq!(with([Failed; 4]), (Failed, (4, 0, 4), 1.0, Some(ErrorCode::Internal)));
+        assert_eq!(with([Done, Canceled, Done, Done]), (Done, (3, 3, 0), 1.0, None));
+        assert_eq!(with([Canceled; 4]).0, Canceled);
     }
 
     #[test]

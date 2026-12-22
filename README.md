@@ -12,7 +12,7 @@ stash is an on-device media downloader with a shared Rust engine, a Linux CLI an
 
 - [Context handoff](docs/CONTEXT.md): decisions, research history, and remaining device validation.
 - [Agent guidance](AGENTS.md): repository workflow and validation expectations.
-- Private repository: [psycocodes/download](https://github.com/psycocodes/download).
+- Private repository: [psycocodes/stash](https://github.com/psycocodes/stash).
 
 ## Historical research conclusions
 

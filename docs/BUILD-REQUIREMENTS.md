@@ -26,7 +26,12 @@ Update this table in the same commit as the work. "Tested" names what was run, a
 
 | Item | State | Tested |
 | --- | --- | --- |
-| Everything below | Not started | |
+| [Shared data contract](#shared-data-contract) | Done in the engine, `/v1`, the Android bridge and the web hosts. Screens do not use the new fields yet, except the CLI's | Unit tests; `download serve` on Linux; the bridge called from the page on an Android 15 emulator |
+| N1 GIFs, X5 | Done. X marks its MP4s in a way that hid the video track from Android (repaired since 17 December); desktop and CLI never made the GIF. Without `ffmpeg` they keep the MP4 and say so | Three posts, one with four items, through `serve` and on the emulator; `ffprobe` read every GIF. Not on a real phone; not in the desktop window |
+| N2 playlists | Done in the engine and hosts | YouTube playlist, `watch?v=&list=` and Bandcamp through `serve`; `watch?v=&list=` on the emulator, with pause and resume. Remove and a failed item by engine tests only. Not on a real phone; not in the desktop window |
+| N3 several links | Done in the engine, `/v1`, the bridge and the CLI. The web, Android and desktop input bars are open | Unit tests, `serve`, emulator |
+| E1, E2, E3, E4, E6 | Done in the engine and hosts | Engine tests; E1 stages and E6 also through `serve` or the emulator |
+| Everything else | Not started, or not recorded here | |
 
 ## Added by the owner on 22 December 2026
 
@@ -516,7 +521,7 @@ file downloads and folder rules (`rust/cli/src/serve.rs`). It has its own backlo
    email, a separate public issues repository, or both.
 2. **Which tip page** does "Buy me a coffee" open?
 3. **PeerTube captions:** save them by default, or only when captions are turned on?
-4. **An empty YouTube playlist:** an error, or finished with nothing to save?
+4. ~~**An empty YouTube playlist:** an error, or finished with nothing to save?~~ Settled: an error with the code `empty`.
 
 ## Before calling it finished
 

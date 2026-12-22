@@ -15,12 +15,12 @@ The UI only ever calls `window.stashHost`. Every method returns a Promise. Error
 | --- | --- |
 | `kind` | `"web"` or `"android"` (a plain property) |
 | `info()` | `{app:"stash", version, folder}`: `folder` is the base folder's display name |
-| `submit({url \| text, mode?, max_height?, folder?, playlist?})` | `{job, jobs, skipped:[{url, reason}]}`: `text` may hold several links, `reason` is an `error_code` word |
-| `links(text)` | `{links:[{url, site}], options}`: what a paste would stash. No network |
-| `probe(url)` | `{title, site, thumbnail, duration, kind, count}` for the preview |
-| `route(url, type?)` | `{folder, id, rule}`, `folder` null for the base folder |
+| `submit({url or text, mode?, max_height?, folder?, playlist?})` | `{job, jobs:[job], skipped:[{url, reason}]}`. `text` may hold several links, each taken once; `job` is the first new job, or `null` when every link was skipped. `reason` is an `error_code` word. `playlist:true` takes the whole playlist behind a video link |
+| `links(text)` | `{links:[{url, site}], options}`: what `submit({text})` would stash, without asking any site. `site` may be `null` |
+| `probe(url)` | `{title, site, thumbnail, duration, kind, count}`, read from the site before stashing. `kind` is video, audio, photo, gif, file or playlist; `count` is a playlist's length; `thumbnail` is a `data:` URL. Unknown values are `null` |
+| `route(url, type?)` | `{folder, id, rule}`: where a new download would go now (`folder: null` is the base folder), and the rule that decided |
 | `rules()` | `{rules:[{id, folder, host, type, origin, conflict?}]}` in the order they win |
-| `restoreFolder()` | tree, with the last removed folder back |
+| `restoreFolder()` | the tree with the last removed folder back; an error when there is none |
 | `control(id, action)` | the job, or `{removed:id}`; action is pause, resume, retry, cancel, remove, now, stop |
 | `changes(since, waitMs)` | `{rev, full, jobs:[job], removed:[id]}`; `full` replaces the list |
 | `vault(path)` | `{path, folders:[{name,path,items,size,id?,rule?,colour?}], files:[{name,path,ext,type?,size,modified}]}` |
@@ -34,7 +34,7 @@ The UI only ever calls `window.stashHost`. Every method returns a Promise. Error
 | `permission(kind)` / `requestPermission(kind)` | `"granted"`, `"denied"` or `"ask"`; kind is `notifications` or `storage` |
 | `chooseFolder()` | `{label}` of the newly chosen base folder, or `null` (web: always `null`) |
 | `settings()` / `setSettings(obj)` | client settings, listed under [Settings keys](#settings-keys). The answer is the whole stored object |
-| `thumb({path} \| {job})` | a small cached picture the page can show (a `blob:`, `data:` or app-served URL, never a remote one), or `null` |
+| `thumb({path} or {job})` | a small picture of a Vault file or of a job as a URL for an `<img>` (web: `blob:`, Android: `data:`), or `null` |
 
 The web host has three more, used only by its pairing screen: `paired()`, `pair(token)` and
 `unpair()`. The token is kept in `localStorage` (`stash.token`); a 401 from the host fires a
@@ -48,7 +48,7 @@ The page picks the Android host when `window.StashNative` exists. Each call is
 window.StashNative.call(callId, method, argsJson)
 ```
 
-`callId` is a number, unique per call; `method` is a name from the table above; `argsJson` is a
+`callId` is a number as a string, unique per call; `method` is a name from the table above; `argsJson` is a
 JSON array of the method's arguments in order (`"[]"` for none, `"[42,\"pause\"]"` for
 `control(42, "pause")`). The native side answers later, on the UI thread, with
 
@@ -62,17 +62,32 @@ gesture and it returns `true` if the page handled it (closed a sheet, left a fol
 page) and `false` when the app should go to the background.
 
 A rule is `{host?, type?, origin:"inferred"|"explicit"}`. A rule choice sent to the host is
-`{kind:"auto"}`, `{kind:"none"}` or `{kind:"set", site?, type?}`.
+`{kind:"auto"}`, `{kind:"none"}` or `{kind:"set", site?, type?}`. A new or changed rule only affects
+new downloads: it never moves saved files or changes where a waiting job goes.
 
-A job is `{id, kind, state, url, title, site, progress, bytes, live, files, error, options, parent,
-index, created, updated, folder, priority, paths, items?, stage?, thumbnail?, error_code?, attempts?, missing_subtitles?}`. `state` is queued, running, paused,
-downloaded, done, failed or canceled. `paths` are the saved files below the base folder. The new fields are
-the ones in the shared data contract of [docs/BUILD-REQUIREMENTS.md](../../docs/BUILD-REQUIREMENTS.md);
-`items` is `{total, saved, failed}` on a playlist.
+A job is `{id, kind, state, url, title, site, progress, bytes, live, files, error, error_code, attempts,
+stage, thumbnail, missing_subtitles, options, parent, index, created, updated, folder, priority, paths,
+items?}`. `state` is queued, running, paused, downloaded, done, failed or canceled. `paths` are the saved
+files below the base folder.
+
+- `stage` is what a running or downloaded job is doing: details, video, audio, joining or saving. It is
+  `null` otherwise, and never goes back within one attempt.
+- `error_code` comes and goes with `error`: refused, removed, sign_in, region, network, disk_full,
+  folder_lost, unsupported, empty or internal. `attempts` counts the tries that failed so far.
+- `thumbnail` is the site's own picture address. Show it through `thumb({job})`: the Android page may
+  not load anything from the network.
+- `missing_subtitles` are the languages asked for that the site did not give.
+- A playlist (`kind: "playlist"`) has `items: {total, saved, failed}` and follows its items: running
+  while any runs, queued while the rest wait, paused when only paused ones are left, then done. Done
+  with `items.failed` above 0 means partly saved; failed means nothing was saved. Pause, resume and
+  cancel act on every unfinished item, retry on the failed ones only, and remove takes the items off
+  the list but leaves saved files alone.
 
 ## Settings keys
 
 `setSettings` must keep every key, or the switch resets when the app reopens.
+Today `AppSettings.kt` keeps only `atOnce`, `wifiOnly`, `background`, `tabBar` and `onboarded`: the
+other keys below are dropped until it learns them.
 
 | Key | Type, default | Who acts on it |
 | --- | --- | --- |
@@ -114,8 +129,6 @@ The host also owes, with no method:
 - **Keyboard.** Set `IME_FLAG_NO_EXTRACT_UI` on the WebView's input connection, so the landscape keyboard
   does not cover Home with a full-screen editor.
 - **Back.** `window.__stashBack()` as above; it also closes the page's own dialogs.
-- **Thumbnails.** `thumb` returns `null` in `host-android.js` today: marbles, tickets and Vault tiles stay
-  plain until the host returns a local picture.
 
 `web/dev/fake-host.js`, outside the shipped bundle, implements the whole contract for developing the page
 in a browser.

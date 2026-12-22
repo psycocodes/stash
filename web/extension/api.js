@@ -29,7 +29,9 @@ export async function stash(url, format = 'default') {
   if (format === 'best') { b.mode = 'video'; b.max_height = 'best' }
   else if (format === 'smallest') { b.mode = 'video'; b.max_height = 360 }
   else if (format === 'audio') b.mode = 'audio';
-  return (await call('POST', '/downloads', b)).job;
+  const { job } = await call('POST', '/downloads', b);
+  if (!job) throw Object.assign(new Error('stash does not support this link.'), { code: 'invalid' });
+  return job;
 }
 /** Why a link cannot be stashed before asking the host, or null. */
 export function refuse(url) {

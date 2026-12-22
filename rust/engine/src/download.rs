@@ -135,7 +135,7 @@ pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progres
                 None => match open_progressive(client, &f.url, &f.headers, Some((0, Some(PART - 1))), cancel, &AtomicBool::new(false)) {
                     Ok(first) if first.0.status == 206 => (first.0.total, Some(first)),
                     Ok((s, _)) if matches!(s.status, 403 | 410) => {
-                        return Err(Error::Failed(format!("HTTP {} while downloading", s.status)));
+                        return Err(Error::Expired(s.status));
                     }
                     Err(Error::Canceled) => return Err(Error::Canceled),
                     _ => (None, None),
@@ -267,7 +267,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<(Stream, connec
             // With If-Range, a whole file instead of the range means it changed.
             200 if if_range => return Err(Error::Failed(CHANGED.into())),
             200 => return Err(Error::Failed(NO_RANGES.into())),
-            code @ (403 | 410) if done.load(Ordering::Relaxed) > 0 => return Err(Error::Expired(code)),
+            code @ (403 | 410) => return Err(Error::Expired(code)),
             code => {
                 *after = s.retry_after;
                 return Err(Error::Failed(format!("HTTP {code} while downloading")));
@@ -448,7 +448,7 @@ fn sequential_from(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, 
                 total = s.content_length.or(total);
                 origin = Origin::default();
             }
-            code @ (403 | 410) if done > 0 => return Err(Error::Expired(code)),
+            code @ (403 | 410) => return Err(Error::Expired(code)),
             416 if s.total == Some(done) && !origin.differs(&s.validator) && total.or(origin.total).is_none_or(|t| t == done) => return Ok(done),
             code => return Err(Error::Failed(format!("HTTP {code} while downloading"))),
         }

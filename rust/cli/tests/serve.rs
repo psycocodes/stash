@@ -109,8 +109,8 @@ fn refuses_bad_requests() {
     assert_eq!(raw(a, page.as_bytes()).0, 403);
 
     // Sizes and framing.
-    let big = format!("{{\"url\":\"https://example.com/{}\"}}", "a".repeat(5000));
-    assert_eq!(post(a, &t, &big).0, 413, "body over 4 KiB");
+    let big = format!("{{\"url\":\"https://example.com/{}\"}}", "a".repeat(70_000));
+    assert_eq!(post(a, &t, &big).0, 413, "body over 64 KiB");
     let fat = format!("GET /v1/downloads HTTP/1.1\r\nAuthorization: Bearer {t}\r\nX-Pad: {}\r\n\r\n", "p".repeat(9000));
     assert_eq!(raw(a, fat.as_bytes()).0, 431, "headers over 8 KiB");
     let many: String = (0..40).map(|i| format!("X-{i}: 1\r\n")).collect();

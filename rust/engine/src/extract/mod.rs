@@ -119,6 +119,7 @@ pub mod zoom;
 
 use crate::http::Http;
 use crate::model::{Extracted, Format, Options, Protocol};
+use std::sync::LazyLock;
 
 /// A site extractor: owns the links whose host `matches`.
 struct Site {
@@ -264,6 +265,27 @@ pub fn site_for(url: &str) -> Option<&'static str> {
         None if mastodon::status_ref(url).is_some() => mastodon::NAME,
         None => generic::NAME,
     })
+}
+
+/// A longer link is not one a person means to save.
+const MAX_LINK: usize = 2048;
+
+/// Whether `url` can be refused without asking the network: not a web link, or a known site's page of
+/// a kind stash does not handle (a profile, a channel). Any other page is only known once it is read.
+pub fn unsupported(url: &str, opts: &Options) -> bool {
+    static OFFLINE: LazyLock<Http> = LazyLock::new(Http::offline);
+    let web = url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty()));
+    if url.len() > MAX_LINK || !web && bluesky::post_ref(url).is_none() {
+        return true;
+    }
+    site_for(url) != Some(generic::NAME) && extract(&OFFLINE, url, opts).is_err_and(|e| e.starts_with("Unsupported "))
+}
+
+/// Forget what was kept between requests to `url`'s site, after it refused an address made with it.
+pub fn forget_session(url: &str) {
+    if site_for(url) == Some(youtube::NAME) {
+        youtube::forget_visitor();
+    }
 }
 
 /// Whether the broadcast is on air now. Extractors set it where they know; radio needs ICY headers for a direct link.
