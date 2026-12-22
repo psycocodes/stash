@@ -50,6 +50,8 @@ class BridgeJsonTest {
         assertEquals("video", prefs.getString("mode"))
         assertEquals(720, BridgeJson.submitOptions(prefs, JSONObject("""{"max_height":720}""")).getInt("max_height"))
         assertEquals("video", BridgeJson.submitOptions(prefs, JSONObject("""{"mode":"rm -rf"}""")).getString("mode"))
+        assertTrue(BridgeJson.submitOptions(prefs, JSONObject("""{"playlist":true}""")).getBoolean("playlist"))
+        assertTrue(o.isNull("playlist"))
     }
 
     @Test(expected = CoreError::class)
@@ -61,16 +63,19 @@ class BridgeJsonTest {
 
     @Test fun jobHasTheHostShape() {
         val engine = JSONObject("""{"id":4,"kind":"download","url":"https://youtu.be/x","options":{"mode":"video"},
-            "state":"done","title":"Clip","site":"youtube","folder":"YouTube","index":null,"parent":null,
-            "created":1,"updated":2,"progress":1.0,"bytes":900,"live_radio":true,"error":null,"attempts":0,
+            "state":"done","stage":null,"thumbnail":"https://i.ytimg.com/a.jpg","title":"Clip","site":"youtube","folder":"YouTube","index":null,"parent":null,
+            "created":1,"updated":2,"progress":1.0,"bytes":900,"live_radio":true,"error":null,"attempts":2,"missing_subtitles":["de"],
             "formats":[],"output":null,"rev":9,"priority":true,
             "results":["$tree/document/primary%3ADownload%2FStash%2FYouTube%2FClip.mp4","content://media/external/downloads/12"]}""")
-        val j = BridgeJson.job(engine, null) { BridgeJson.relBelowTree(tree, it) }
+        val j = BridgeJson.job(engine) { BridgeJson.relBelowTree(tree, it) }
         for (key in listOf("id", "kind", "state", "url", "title", "site", "progress", "bytes", "live", "files", "error",
-            "options", "parent", "index", "created", "updated", "folder", "priority", "paths")) {
+            "error_code", "stage", "thumbnail", "attempts", "missing_subtitles", "options", "parent", "index", "created", "updated", "folder", "priority", "paths")) {
             assertTrue("missing $key", j.has(key))
         }
         assertTrue(j.getBoolean("live"))
+        assertEquals(2, j.getInt("attempts"))
+        assertTrue(j.isNull("error_code"))
+        assertEquals("de", j.getJSONArray("missing_subtitles").getString(0))
         assertTrue(j.getBoolean("priority"))
         assertEquals("YouTube", j.getString("folder"))
         assertEquals(JSONArray(listOf("YouTube/Clip.mp4")).toString(), j.getJSONArray("paths").toString())
@@ -81,14 +86,10 @@ class BridgeJsonTest {
         assertFalse(j.has("output"))
     }
 
-    @Test fun playlistCountsItsItems() {
-        val list = JSONObject("""{"id":1,"kind":"playlist","state":"running","url":"u","results":[]}""")
-        val all = listOf(list,
-            JSONObject("""{"id":2,"parent":1,"state":"done"}"""),
-            JSONObject("""{"id":3,"parent":1,"state":"failed"}"""),
-            JSONObject("""{"id":4,"parent":1,"state":"queued"}"""),
-            JSONObject("""{"id":5,"parent":null,"state":"done"}"""))
-        val items = BridgeJson.job(list, all) { null }.getJSONObject("items")
+    @Test fun playlistKeepsTheEnginesCounts() {
+        val list = JSONObject("""{"id":1,"kind":"playlist","state":"running","url":"u","results":[],
+            "items":{"total":3,"saved":1,"failed":1}}""")
+        val items = BridgeJson.job(list) { null }.getJSONObject("items")
         assertEquals(3, items.getInt("total"))
         assertEquals(1, items.getInt("saved"))
         assertEquals(1, items.getInt("failed"))
@@ -96,7 +97,7 @@ class BridgeJsonTest {
 
     @Test fun changesKeepRevAndRemovals() {
         val c = JSONObject("""{"rev":12,"full":false,"jobs":[{"id":3,"kind":"download","state":"queued","url":"u"}],"removed":[7],"prefs":{}}""")
-        val out = BridgeJson.changes(c, null) { null }
+        val out = BridgeJson.changes(c) { null }
         assertEquals(12L, out.getLong("rev"))
         assertFalse(out.getBoolean("full"))
         assertEquals(7, out.getJSONArray("removed").getInt(0))

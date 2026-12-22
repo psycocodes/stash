@@ -33,6 +33,10 @@ fn respond(env: &mut JNIEnv, f: impl FnOnce() -> Result<Value, String> + std::pa
     env.new_string(v.to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
+fn value(v: impl serde::Serialize) -> Result<Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
 fn options(s: &str) -> Result<Options, String> {
     if s.trim().is_empty() {
         return engine().map(|e| e.prefs());
@@ -85,12 +89,26 @@ pub extern "system" fn Java_dev_download_app_Core_submit(mut env: JNIEnv, _: JCl
     respond(&mut env, move || Ok(json!({ "jobs": engine()?.submit(&text, &options(&opts)?)? })))
 }
 
-/// Queue every link in `text` into `folder` below the base folder; an empty folder lets the Vault
-/// rules choose, as `submit` does.
+/// Queue every link in `text` with exactly `opts` into `folder` below the base folder; an empty folder
+/// lets the Vault rules choose. Answers `{jobs, skipped:[{url, reason}]}`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_download_app_Core_submitTo(mut env: JNIEnv, _: JClass, text: JString, opts: JString, folder: JString) -> jstring {
+pub extern "system" fn Java_dev_download_app_Core_stash(mut env: JNIEnv, _: JClass, text: JString, opts: JString, folder: JString) -> jstring {
     let (text, opts, folder) = (arg(&mut env, &text), arg(&mut env, &opts), arg(&mut env, &folder));
-    respond(&mut env, move || Ok(json!({ "jobs": engine()?.submit_to(&text, &options(&opts)?, Some(folder.as_str()))? })))
+    respond(&mut env, move || value(engine()?.stash(&text, &options(&opts)?, Some(folder.as_str()))?))
+}
+
+/// What a paste would queue, without asking any site: `{links:[{url, site}], options}`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_links(mut env: JNIEnv, _: JClass, text: JString) -> jstring {
+    let text = arg(&mut env, &text);
+    respond(&mut env, move || value(engine()?.links(&text)?))
+}
+
+/// What a link leads to, read from its site: `{title, site, thumbnail, duration, kind, count}`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_probe(mut env: JNIEnv, _: JClass, url: JString) -> jstring {
+    let url = arg(&mut env, &url);
+    respond(&mut env, move || value(engine()?.probe(&url)?))
 }
 
 /// The Vault folder tree: `{next_id, folders}`.
@@ -112,14 +130,42 @@ pub extern "system" fn Java_dev_download_app_Core_editFolders(mut env: JNIEnv, _
     })
 }
 
-/// Where a download of `url` with media type `kind` (video, audio, photo, gif, playlist, captions)
-/// is saved: `{folder}`, a path below the base folder, or null for the base folder itself.
+/// Where a new download of `url` with media type `kind` (video, audio, photo, gif, playlist, captions; ""
+/// for the usual one) is saved: `{folder, id, rule}`. A null folder is the base folder.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_download_app_Core_route(mut env: JNIEnv, _: JClass, url: JString, kind: JString) -> jstring {
     let (url, kind) = (arg(&mut env, &url), arg(&mut env, &kind));
     respond(&mut env, move || {
-        let media = download_engine::rules::MediaType::parse(&kind).ok_or_else(|| format!("unknown type “{kind}”"))?;
-        Ok(json!({ "folder": engine()?.route(&url, media) }))
+        let media = match kind.as_str() {
+            "" => None,
+            k => Some(download_engine::rules::MediaType::parse(k).ok_or_else(|| format!("unknown type “{k}”"))?),
+        };
+        value(engine()?.place(&url, media))
+    })
+}
+
+/// The folder rules in the order they win.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_rules(mut env: JNIEnv, _: JClass) -> jstring {
+    respond(&mut env, || Ok(json!({ "rules": engine()?.rules() })))
+}
+
+/// How many workers run the queue, so "Do it now" knows when it must make room.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_slots(mut env: JNIEnv, _: JClass, n: jint) -> jstring {
+    respond(&mut env, move || {
+        engine()?.set_slots(n.max(1) as usize);
+        Ok(json!({}))
+    })
+}
+
+/// The Kotlin finaliser reports its stage: `joining` or `saving`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_stage(mut env: JNIEnv, _: JClass, id: jlong, stage: JString) -> jstring {
+    let stage = arg(&mut env, &stage);
+    respond(&mut env, move || {
+        engine()?.stage(id as u64, serde_json::from_value(json!(stage)).map_err(|e| e.to_string())?);
+        Ok(json!({}))
     })
 }
 

@@ -31,7 +31,7 @@ object Finalizer {
             val result = try {
                 // Without a chosen folder, files go to the default base folder, Downloads/Stash.
                 val destination = Store.shareOutputForJob(ctx, job) ?: Store.shareOutput(ctx)
-                JSONObject().put("files", JSONArray(finalize(ctx, job.getJSONObject("output"), destination)))
+                JSONObject().put("files", JSONArray(finalize(ctx, id, job.getJSONObject("output"), destination)))
             } catch (e: Exception) {
                 Log.w("Finalizer", "job $id failed", e)
                 JSONObject().put("error", e.message ?: e.javaClass.simpleName)
@@ -43,7 +43,7 @@ object Finalizer {
 
     private class Part(val role: String, val file: File, val ext: String, val lang: String?)
 
-    private fun finalize(ctx: Context, out: JSONObject, destination: ShareOutput): List<String> {
+    private fun finalize(ctx: Context, id: Long, out: JSONObject, destination: ShareOutput): List<String> {
         val cr = ctx.contentResolver
         val parts = out.getJSONArray("parts").let { a ->
             (0 until a.length()).map { a.getJSONObject(it) }.map {
@@ -78,6 +78,7 @@ object Finalizer {
             // MediaExtractor cannot read GIF; toGif fails if the source has no decodable frames.
             if (ext != "gif") validateMedia(file, removeOnError = file != media?.file)
             stem = destination.stem(defaultStem, ext)
+            Core.ok(Core.stage(id, "saving"))
             fun write(source: File) = source.inputStream().use { destination.write(ctx, folder, stem, ext, Saf.mimeFor(ext), it) }
             val cover = destination.coverUrl
             if (cover == null || ext == "gif") {
@@ -103,6 +104,7 @@ object Finalizer {
             }
         }
         if (video != null && audio != null) {
+            Core.ok(Core.stage(id, "joining"))
             val merged = File(video.file.parentFile, "merged.$wanted")
             try {
                 mux(listOf(video.file to "video/", audio.file to "audio/"), merged, containerFor(wanted))

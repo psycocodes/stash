@@ -182,6 +182,7 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
             } catch (_: InterruptedException) {
             }
         }.apply { isDaemon = true; start() }
+        Core.ok(Core.slots(1))
         try {
             while (!isStopped) {
                 Finalizer.runAll(ctx)
