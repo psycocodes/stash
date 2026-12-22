@@ -360,7 +360,8 @@ impl StashApp {
             return div().size_full().pl(px(RAIL + SIDE)).pt(px(40.)).text_color(rgb(RED_SOFT)).child(e.clone());
         }
         let empty = self.vault.root.folders.is_empty() && self.vault.root.files.is_empty() && self.vault.rel.is_empty();
-        if !still && (self.vault.moving() || (empty && window.is_visible())) {
+        let bare = !self.vault.rel.is_empty() && self.vault.listing.as_ref().is_ok_and(|l| l.folders.is_empty() && l.files.is_empty());
+        if !still && (self.vault.moving() || ((empty || bare) && window.is_visible())) {
             window.request_animation_frame();
         }
         let area = w - RAIL;
@@ -501,7 +502,7 @@ impl StashApp {
         let still = self.reduce_motion();
         let appear = self.vault.appear.map(|t| t.elapsed().as_secs_f32()).unwrap_or(9.);
         let content = if bare {
-            div().pt(px(48.)).flex().justify_center().child(line("This folder is empty."))
+            div().h(px(420.)).child(crate::glyph::empty(crate::glyph::Glyph::Folder, self.vault.empty_since, self.reduce_motion()))
         } else if cells.is_empty() {
             let what = match chip {
                 "Folders" => "folders",

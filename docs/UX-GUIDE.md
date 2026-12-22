@@ -507,7 +507,7 @@ The client picks the words from `error_code`. A code it does not know counts as 
 | Empty place | Words | Action |
 | --- | --- | --- |
 | Queue, Vault | As in BUILD-REQUIREMENTS, with their glyphs | none |
-| A folder in the Vault | "This folder is empty." | none |
+| A folder in the Vault | "Nothing in this folder" and "What you stash into it shows up here.", with the Vault's glyph | none |
 | Vault filter | "No audio here." (video, photos, GIFs, playlists) | none |
 | Search | "Nothing called “coast”." | none |
 | Rules | "Everything lands in Downloads/stash. Rules sort it into folders for you." and the starter folders | "Add these folders", "Make my own" |

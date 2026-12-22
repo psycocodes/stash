@@ -164,6 +164,7 @@ export function glyph(x, W, H, t, kind) {
 export const EMPTY = {
   queue: ['tea', 'Nothing in the queue', 'Paste a link on Home and it shows up here.'],
   vault: ['peek', 'Nothing stashed yet', 'What you stash lands here, sorted by your rules.'],
+  folder: ['peek', 'Nothing in this folder', 'What you stash into it shows up here.'],
 };
 export const emptyHTML = k => `<canvas class="gly" aria-hidden="true"></canvas><b>${EMPTY[k][1]}</b><span>${EMPTY[k][2]}</span>`;
 export const emptyStart = (el, k) => { const c = el.querySelector('canvas.gly'); if (c) paint(c, (x, W, H, t) => glyph(x, W, H, t, EMPTY[k][0])) };

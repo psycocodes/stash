@@ -19,6 +19,8 @@ const STILL: f32 = 1.9;
 pub enum Glyph {
     Tea,
     Peek,
+    /// The same glyph, for one empty folder.
+    Folder,
 }
 
 /// Moves between stops: hold for a while, then ease over.
@@ -81,7 +83,7 @@ fn paint(kind: Glyph, t: f32) -> Canvas<()> {
                 for r in 0..ROWS {
                     let v = match kind {
                         Glyph::Tea => tea(c, r, t),
-                        Glyph::Peek => peek(c, r, t),
+                        Glyph::Peek | Glyph::Folder => peek(c, r, t),
                     }
                     .clamp(0., 1.);
                     let (x, y) = ((c + 1) as f32 * P, (r + 1) as f32 * P);
@@ -107,6 +109,7 @@ pub fn empty(kind: Glyph, since: Instant, still: bool) -> Div {
     let (title, text) = match kind {
         Glyph::Tea => ("Nothing in the queue", "Paste a link on Home and it shows up here."),
         Glyph::Peek => ("Nothing stashed yet", "What you stash lands here, sorted by your rules."),
+        Glyph::Folder => ("Nothing in this folder", "What you stash into it shows up here."),
     };
     div()
         .size_full()

@@ -217,7 +217,7 @@ function draw(p, quiet) {
   const q = p === panes[panes.length - 1] && SQ?.q.trim().toLowerCase(); // a search shows matches from the whole Vault in this pane
   if (p.path == null && !q) { el.innerHTML = `<div class="vw pick" style="${ins}"><p class="none">Pick a folder to see it here.</p></div>`; return }
   const hits = q && (SQ.items || []).filter(x => x.name.toLowerCase().includes(q)), d = q ? { folders: hits.filter(x => x.isF), files: hits.filter(x => !x.isF) } : p.data; if (!d) { el.innerHTML = ''; return }
-  const isRoot = q || !p.path, fs = d.folders.map(q ? found : node), xs = d.files.map(q ? found : fnode), emp = !q && isRoot && !fs.length && !xs.length;
+  const isRoot = q || !p.path, fs = d.folders.map(q ? found : node), xs = d.files.map(q ? found : fnode), bare = !q && !fs.length && !xs.length, emp = bare && isRoot;
   if (isRoot && wasWide) root.classList.toggle('split', !emp);
   const CH = q ? ['All', 'Folders', 'Video', 'Audio', 'Photo', 'GIF'] : isRoot ? ['All', 'Video', 'Audio', 'GIF', 'Playlists'] : ['All', 'Folders', 'Video', 'Audio'], at = q ? SQ : p, ch = CH.includes(at.chip) ? at.chip : 'All';
   const want = { Video: 'video', Audio: 'audio', Photo: 'photo', GIF: 'gif', Playlists: 'playlist' }[ch];
@@ -227,7 +227,7 @@ function draw(p, quiet) {
   const count = q ? `${hits.length} match${hits.length === 1 ? '' : 'es'}` : `${size(bytes)}, ${nItems} item${nItems === 1 ? '' : 's'}`;
   const cells = list.map((n, i) => `<div class="cell${MENU && MENU.n.path === n.path ? ' held' : ''}" data-p="${esc(n.path)}" data-f="${n.isF}" style="--i:${Math.min(i, 6)}" role="button" tabindex="0" aria-label="${esc(n.n)}${n.isF ? ', folder, ' + n.c + ' items' : ''}">${n.isF ? folder(n, W) : fileTile(n, W, tall(W), k)}</div>`).join('');
   const so = `<small class="so">Sorted by ${SOK[SO.k]}</small>`;
-  const grid = list.length ? `<div class="grid" style="${gs}">${cells}</div>` : `<p class="none">${q ? !SQ.items ? 'Looking through the Vault…' : hits.length ? NONE[ch] : `Nothing called “${esc(SQ.q.trim())}”.` : NONE[ch] || 'This folder is empty.'}</p>`;
+  const grid = list.length ? `<div class="grid" style="${gs}">${cells}</div>` : `<p class="none">${q ? !SQ.items ? 'Looking through the Vault…' : hits.length ? NONE[ch] : `Nothing called “${esc(SQ.q.trim())}”.` : NONE[ch]}</p>`;
   let body;
   if (isRoot) {
     body = `${header({ title: 'Vault', count: emp ? '' : count, buttons: [btn('rules', 'Rules', IC.rules), ...(emp ? [] : [btn('sort', 'Sort', IC.sort)])] })}
@@ -237,12 +237,12 @@ function draw(p, quiet) {
     const me = tree.folders.find(x => x.id === idOf(p.path)), r = me && me.rule ? ruleOf(me) : null;
     body = `${header({ title: name, count, back: true, buttons: [btn('more', 'Edit folder', IC.more), btn('sort', 'Sort', IC.sort)] })}
     <div class="hs"><small>${r ? 'auto · ' + (r.k === 'site' ? esc(r.v) : 'every ' + esc(r.v)) : 'moved by hand'}</small>${so}</div>
-    ${fs.length || xs.length ? chips + grid : grid}`;
+    ${bare ? `<div class="em">${emptyHTML('folder')}</div>` : chips + grid}`;
   }
   const animIn = !quiet && !reduced() && p.first;
   el.classList.toggle('ap-rise', animIn);
   el.innerHTML = `<div class="vw" style="${ins}">${body}</div>`;
-  if (emp) emptyStart(el, 'vault');
+  if (bare) emptyStart(el, emp ? 'vault' : 'folder');
   const v = $('.vw', el); v.scrollTop = y;
   if (p.open && !reduced()) anim(v, p.open > 0 ? [{ opacity: 0, transform: 'translateX(28px)' }, { opacity: 1, transform: 'none' }] : [{ opacity: 0, transform: 'translateX(-28px)' }, { opacity: 1, transform: 'none' }], { duration: p.open > 0 ? 340 : 260, easing: p.open > 0 ? EASE_IN : 'cubic-bezier(.4,0,1,1)' });
   p.first = false; p.open = 0;
