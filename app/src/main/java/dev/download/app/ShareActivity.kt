@@ -1977,6 +1977,7 @@ class ShareActivity : Activity() {
                                 state.deferred = true
                                 state.update?.invoke()
                             } else {
+                                Feedback.stashed()
                                 val hold = if (reduceMotion) 0L else (450L - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
                                 mainHandler.postDelayed({
                                     state.busy = false
@@ -2007,6 +2008,7 @@ class ShareActivity : Activity() {
             mainHandler.post {
                 result.fold(
                     onSuccess = { receipt ->
+                        Feedback.stashed()
                         val addedText = if (data.kind == ShareKind.LIVE) "Recording" else "Added"
                         val hold = if (reduceMotion) 0L else (450L - (SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L)
                         mainHandler.postDelayed({

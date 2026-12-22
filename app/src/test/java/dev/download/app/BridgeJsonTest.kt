@@ -203,13 +203,39 @@ class BridgeJsonTest {
     }
 
     @Test fun onlyAWatchedDownloadCountsAsFinished() {
-        fun job(id: Long, state: String, parent: Long? = null) =
-            CoreJobSnapshot(id, "download", null, state, null, null, parent, null, 0, false)
-        val seen = HashMap<Long, String>()
-        assertFalse(Feedback.finishedNow(seen, listOf(job(1, "done"), job(2, "running"), job(3, "running", parent = 9))))
-        assertFalse(Feedback.finishedNow(seen, listOf(job(1, "done"), job(2, "running"), job(3, "done", parent = 9))))
-        assertTrue(Feedback.finishedNow(seen, listOf(job(2, "done"))))
-        assertFalse(Feedback.finishedNow(seen, listOf(job(2, "done"))))
+        fun job(id: Long, state: String, parent: Long? = null, items: Items? = null) =
+            CoreJobSnapshot(id, "download", null, state, null, null, parent, null, 0, false, items)
+        val watch = Watch()
+        fun news(vararg jobs: CoreJobSnapshot) = watch.see(jobs.toList())
+        assertEquals(Watch.News(emptyList(), emptyList(), false), news(job(1, "done"), job(2, "running"), job(3, "running", parent = 9)))
+        assertEquals(Watch.News(emptyList(), emptyList(), false), news(job(2, "running"), job(3, "done", parent = 9), job(4, "queued")))
+        assertEquals(Watch.News(listOf(2), emptyList(), false), news(job(2, "done"), job(4, "running")))
+        // A playlist with a failed item needs the person; the second ending with nothing left is "all done".
+        assertEquals(Watch.News(emptyList(), listOf(4), true), news(job(2, "done"), job(4, "done", items = Items(3, 2, 1))))
+        assertEquals(Watch.News(emptyList(), emptyList(), false), news(job(2, "done")))
+    }
+
+    @Test fun soundsThatLandTogetherAreOne() {
+        var time = 10_000L
+        val waiting = mutableListOf<Pair<Long, Runnable>>()
+        val played = mutableListOf<String>()
+        val sounder = Sounder({ played += it }, { task, delay -> waiting += time + delay to task }, { time })
+        fun pass(ms: Long) {
+            time += ms
+            waiting.filter { it.first <= time }.also { waiting.removeAll(it) }.forEach { it.second.run() }
+        }
+        sounder.sound("stash")
+        sounder.sound("done")
+        sounder.sound("fail")
+        sounder.sound("all-done")
+        sounder.sound("stash") // something is playing
+        pass(300)
+        assertEquals(listOf("stash", "fail"), played)
+        pass(1000)
+        sounder.sound("done") // inside the 4 s of quiet: dropped
+        sounder.sound("all-done") // waits them out
+        pass(5000)
+        assertEquals(listOf("stash", "fail", "all-done"), played)
     }
 
     @Test fun pageBackgroundColour() {

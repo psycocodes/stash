@@ -192,7 +192,10 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
         val folderRel = BridgeJson.cleanRel(folder) ?: throw CoreError("That folder is outside the base folder")
         val done = Core.ok(Core.stash(links, opts.toString(), folderRel))
         val jobs = done.getJSONArray("jobs").objects().map { BridgeJson.job(it, ::rel) }
-        if (jobs.isNotEmpty()) DownloadWorker.kick(app)
+        if (jobs.isNotEmpty()) {
+            DownloadWorker.kick(app)
+            Feedback.stashed()
+        }
         return JSONObject().put("job", jobs.firstOrNull() ?: JSONObject.NULL).put("jobs", JSONArray(jobs))
             .put("skipped", done.getJSONArray("skipped"))
     }

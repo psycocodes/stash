@@ -576,7 +576,8 @@ internal object StashNotifications {
                 continue
             }
             // One event, one sound: what needs the person wins over what was saved.
-            val alert = !silent && added.isNotEmpty() && (needs || !settings.nfail || fresh.none { it.first.stuck })
+            val alert = !silent && added.any { !Feedback.wasHeard(it.first.id) } &&
+                (needs || !settings.nfail || fresh.none { it.first.stuck })
             runCatching { nm.notify(notifyId, buildResult(ctx, needs, all, notifyId, alert)) }
         }
     }
