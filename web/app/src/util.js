@@ -1,7 +1,9 @@
 // Small helpers shared by every screen.
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** The system setting, or Settings > Less motion. */
+export const reduced = () => calm.matches || document.documentElement.classList.contains('less');
 export const EASE_IN = 'cubic-bezier(.2,.8,.2,1)';
 export const EASE_OUT = 'cubic-bezier(.4,0,1,1)';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,14 +19,6 @@ export function anim(el, frames, opts) {
 
 export const sv = (p, sw = 1.8, w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 
-// The four tabs (Home, Queue, Vault, Settings), from the Home and Settings artifacts.
-export const TAB_ICONS = {
-  home: sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>'),
-  queue: sv('<path d="M5 7h14M5 12h14M5 17h9"/>'),
-  vault: sv('<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>'),
-  settings: sv('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
-};
-
 export const IC = {
   paste: sv('<rect x="6" y="4.5" width="12" height="16" rx="2.5"/><path d="M9.5 4.5V3.8c0-.7.5-1.3 1.2-1.3h2.6c.7 0 1.2.6 1.2 1.3v.7M9.5 11h5M9.5 14.5h5"/>'),
   dl: sv('<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>', 2.2, 18),
@@ -38,6 +32,9 @@ export const IC = {
   pause: sv('<path d="M9 6v12M15 6v12"/>', 2, 16),
   bolt: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2 4.5 13.5h6.5l-1 8.5 9-11.5h-6.5z"/></svg>',
   check: sv('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 2.8, 14),
+  x: sv('<path d="M6 6l12 12M18 6L6 18"/>', 2, 16),
+  retry: sv('<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>', 2, 16),
+  resume: sv('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>', 1.8, 14),
 };
 
 /** Bytes as the artifacts write them: 212 MB, 1.4 GB, 48 KB. */
@@ -67,10 +64,25 @@ export const marble = key => MARBLES[hash(key) % MARBLES.length];
 /** Type colours from DESIGN.md. */
 export const TYPE_COLOUR = { video: '#ff6b5e', audio: '#5fd39a', photo: '#7fa8ff', gif: '#ffc466', playlist: '#b08cff', captions: '#d8d2c4' };
 
-/** One toast at a time, above the tab bar. */
-export function toast(msg, ms = 2200) {
+/** One message at a time, above the tab bar. `sub` is a second line; `open` makes the whole message a button. */
+export function toast(msg, { sub = '', open = null, ms = open ? 5000 : 2600 } = {}) {
   let t = $('#toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.getElementById('app').appendChild(t) }
-  t.textContent = msg; t.classList.add('on');
+  const b = document.createElement(open ? 'button' : 'span'); b.textContent = msg;
+  if (sub) b.appendChild(Object.assign(document.createElement('small'), { textContent: sub }));
+  if (open) { b.type = 'button'; b.onclick = () => { t.classList.remove('on'); open() } }
+  t.replaceChildren(b); t.classList.add('on');
   clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('on'), ms);
 }
+
+/** A sheet from the bottom (a dialog with the rail). The browser traps focus, closes on Escape and gives focus back. */
+export function sheet(label, html) {
+  const d = document.createElement('dialog'); d.className = 'sheet'; d.setAttribute('aria-label', label); d.innerHTML = html;
+  document.getElementById('app').appendChild(d); d.showModal();
+  d.addEventListener('close', () => d.remove());
+  d.addEventListener('click', e => { if (e.target === d) d.close() });
+  return d;
+}
+
+/** The one header every page but Home has. `buttons`: {a, label, icon?, off?}; no icon shows the label as a pill. */
+export const header = ({ title = '', count = '', back = false, buttons = [] }) => `<header class="top">${back ? `<button class="tb" type="button" data-h="back" aria-label="Back">${IC.back}</button>` : ''}<div class="tt">${title ? `<h1>${esc(title)}</h1>` : ''}${count ? `<small>${esc(count)}</small>` : ''}</div>${buttons.map(b => `<button class="tb${b.icon ? '' : ' txt'}" type="button" data-h="${b.a}"${b.icon ? ` aria-label="${esc(b.label)}"` : ''}${b.off ? ' disabled' : ''}>${b.icon || esc(b.label)}</button>`).join('')}</header>`;

@@ -1,16 +1,6 @@
-/* Lifted from the locked artifact design/artifacts/vault (scoped to .s-v). Do not edit by hand: change the overrides in app.css. */
-.s-v{--bg:#0b0b0b;--s1:#111;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#7f7f7f;--ln:#262626;--e:cubic-bezier(.2,.8,.2,1)}
 .s-v *{box-sizing:border-box}
 .s-v button{font:inherit;font-size:13px;color:var(--tx);background:#161616;border:1px solid var(--ln);border-radius:99px;padding:6px 12px;cursor:pointer;white-space:nowrap}
 .s-v button.on{background:var(--tx);color:#111;border-color:var(--tx)}
-.s-v{width:360px;height:760px;border-radius:44px;background:#0e0e0e;box-shadow:inset 0 0 0 1px #ffffff14;position:relative;overflow:hidden;flex:none}
-.s-v .sb{position:absolute;left:28px;top:16px;font:600 13px Geist;z-index:5}
-.s-v .vw{position:absolute;inset:44px 18px 86px;overflow:hidden}
-.s-v .hd{display:flex;align-items:center;gap:10px;margin:4px 0 12px}
-.s-v .hd h4{margin:0;font-size:26px;letter-spacing:-.02em;flex:1}
-.s-v .hd small{display:block;font:400 11px 'Geist Mono',monospace;color:var(--t3)}
-.s-v .rb{width:40px;height:40px;border-radius:50%;background:#1a1a1a;display:grid;place-items:center;flex:none}
-.s-v .rb svg{width:18px;height:18px}
 .s-v .chips{display:flex;gap:6px;margin:0 0 16px}
 .s-v .chips span{font-size:12.5px;padding:6px 12px;border-radius:99px;background:#1a1a1a;color:var(--t2)}
 .s-v .chips span.on{background:var(--tx);color:#111}
@@ -23,7 +13,6 @@
 .s-v .tabs i{width:56px;height:40px;border-radius:20px;display:grid;place-items:center;color:var(--t3)}
 .s-v .tabs i.on{background:#222;color:var(--tx)}
 .s-v .tabs svg{width:20px;height:20px}
-.s-v .crumb{font:500 11px 'Geist Mono',monospace;color:var(--t3);letter-spacing:.1em;flex:1}
 .s-v .hero{margin:0 0 14px}
 .s-v .file{position:relative;overflow:hidden;background:#161616;box-shadow:inset 0 0 0 1px #ffffff10;display:flex;flex-direction:column;justify-content:flex-end;padding:10px 12px}
 .s-v .file>span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -183,18 +172,10 @@
 .s-v .ths>div{position:relative;width:64px;height:64px;border-radius:12px;overflow:hidden;cursor:pointer;flex:none}
 .s-v .ths>div.on{box-shadow:0 0 0 2px #151515,0 0 0 3.5px var(--tx)}
 .s-v .sht .fn{font-size:11px;color:var(--t3);margin:10px 0 0;line-height:1.4}
-.s-v .vw{overflow:hidden auto;scrollbar-width:none}
-.s-v .vw::-webkit-scrollbar{display:none}
-.s-v .vw.pb{padding-bottom:58px}
 .s-v .cell{position:relative}
 .s-v .hs{display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin:0 0 12px;min-width:0}
-.s-v .hd .hs{margin:0}
 .s-v .hs small{display:block;font:400 11px 'Geist Mono',monospace;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .s-v .hs small.so{flex:none;opacity:.85;font-size:10px;letter-spacing:-.01em}
-.s-v .crumb{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.s-v .hd.sh{min-height:52px;margin:4px 0 12px}
-.s-v .hd.sh b{flex:1;font-size:17px;font-weight:600;letter-spacing:-.01em}
-.s-v .hd.sh button{font-size:12.5px;padding:7px 13px}
 .s-v .tk{position:absolute;right:8px;top:8px;width:22px;height:22px;border-radius:7px;background:#161616;box-shadow:inset 0 0 0 1.5px #ffffff55;display:grid;place-items:center;z-index:4;pointer-events:none;color:#111;transition:background .15s ease}
 .s-v .tk svg{width:13px;height:13px;opacity:0;transition:opacity .15s ease}
 .s-v .cell.sel .tk{background:var(--tx);box-shadow:none}
@@ -266,23 +247,43 @@
 .s-v .sk{font:500 10px 'Geist Mono',monospace;color:var(--t3);flex:none}
 .s-v .sx mark{background:#ffffff1f;color:var(--tx);font-weight:600;border-radius:4px;padding:0 2px;margin:0 -2px}
 .s-v .sn{margin:22px 2px;font-size:13px;color:var(--t3)}
-.s-v .sn0{text-align:center;padding:56px 24px 0}
-.s-v .sn0 b{display:block;font-size:15px;font-weight:500;margin:0 0 6px}
-.s-v .sn0 p{margin:0 0 14px;font-size:12.5px;color:var(--t3)}
-.s-v .sn0 button{font-size:12.5px}
 .s-v .sr{animation:none}
 .s-v .sr.op-fade{animation:v-fade28 .3s ease both}
-.s-v .em{display:flex;flex-direction:column;align-items:center;text-align:center;padding:44px 14px 0}
-.s-v .em img{display:block;width:172px;height:auto;opacity:.82;margin:0 0 20px}
-.s-v .em h3{margin:0 0 6px;font-size:18px;font-weight:600;letter-spacing:-.01em}
-.s-v .em p{margin:0 0 22px;font-size:13.5px;color:var(--t2);max-width:250px;line-height:1.45}
-.s-v .em p em{font-style:normal;color:var(--tx)}
-.s-v .em .go{background:var(--tx);color:#111;border-color:var(--tx);height:40px;padding:0 22px;font-weight:500;font-size:14px}
-.s-v .em.sm{padding-top:36px}
-.s-v .em.sm img{width:104px;margin-bottom:14px}
-.s-v .em.sm h3{font-size:16px}
-.s-v .em.sm p{font-size:12.5px;margin:0;max-width:230px}
 .s-v .tgl{font-family:'Geist Mono',monospace;font-size:12px}
 @media (prefers-reduced-motion:reduce){
 .s-v .bar,.s-v .mnw,.s-v .mn,.s-v .sr,.s-v .sw2:after,.s-v .tk,.s-v .tk svg{animation:none!important;transition:none!important}
 }
+
+/* ---- Vault: panes; on wide screens the Vault root on the left and the open folder on the right ---- */
+.s-v{background:#0e0e0e}
+.s-v .vov{position:absolute;inset:0;pointer-events:none;z-index:60}
+.s-v .vov.on{pointer-events:auto}
+.s-v .vov>*{pointer-events:auto}
+.s-v .cell,.s-v .sw,.s-v .rw56,.s-v .chips span{cursor:pointer}
+
+/* ---- layout: the shared header, side 14 (24 on a small tablet), two floating buttons ---- */
+.s-v .vp{position:absolute;inset:0;overflow:hidden}
+.s-v.split .vp:first-of-type{right:auto;width:340px;border-right:1px solid #1f1f1f}
+.s-v.split .vp+.vp{left:340px}
+@media (min-width:980px){.s-v.split .vp:first-of-type{width:420px}.s-v.split .vp+.vp{left:420px}}
+.s-v:not(.split) .vp+.vp{display:none}
+.s-v .vw{position:absolute;inset:0;overflow:hidden auto;scrollbar-width:none;padding:calc(var(--sat) + 9px) calc(var(--side,14px) + var(--sar)) calc(var(--under) + 120px) calc(var(--side,14px) + var(--sal))}
+.s-v .vw::-webkit-scrollbar{display:none}
+.s-v.split .vp:first-of-type .vw{padding-right:var(--side)}
+.s-v.split .vp+.vp .vw{padding-left:var(--side)}
+.s-v .hs{margin:4px 0 12px;justify-content:flex-end}
+.s-v .hs small:not(.so){margin-right:auto}
+.s-v .grid{align-items:start}
+.s-v .none{margin:0;padding:48px 24px;text-align:center;font-size:14px;color:var(--t3);overflow-wrap:anywhere}
+.s-v .vw.pick{display:grid;place-items:center}
+.s-v .em{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-height:calc(100% - 120px)}
+.s-v .em b{font-size:16px;font-weight:600}
+.s-v .em span{font-size:14px;color:var(--t3)}
+.s-v .srw{max-width:588px;margin:0 auto;padding-bottom:var(--under)}
+.s-v .vfab{position:absolute;z-index:45;right:calc(16px + var(--sar));bottom:var(--under);display:flex;flex-direction:column;gap:10px}
+.s-v .vfab button{width:52px;height:52px;padding:0;border:0;border-radius:26px;display:grid;place-items:center;background:var(--s2)}
+.s-v .vfab svg{width:20px;height:20px}
+.s-v .top svg{width:19px;height:19px}
+.s-v .sht{max-height:100%;overflow:auto;max-width:520px;margin:0 auto;padding-bottom:calc(24px + var(--sab))}
+.s-v .sht .sent{font-size:16px;line-height:2.3}
+.s-v .sht .sent b{color:var(--tx);overflow-wrap:anywhere}

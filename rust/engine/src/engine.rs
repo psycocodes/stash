@@ -375,6 +375,19 @@ impl Engine {
         Ok(Submitted { jobs, skipped: bad.into_iter().map(|url| Skipped { url, reason: ErrorCode::Unsupported }).collect() })
     }
 
+    /// Remember `dir` as where these jobs are saved; see [`Job::save_to`].
+    pub fn save_to(&self, jobs: &[Job], dir: &Path) {
+        {
+            let mut st = self.store.lock().unwrap();
+            for j in jobs {
+                if let Some(j) = st.get(j.id) {
+                    j.save_to = Some(dir.into());
+                }
+            }
+        }
+        self.save();
+    }
+
     pub fn jobs(&self) -> Vec<Job> {
         let mut st = self.store.lock().unwrap();
         st.settle();
