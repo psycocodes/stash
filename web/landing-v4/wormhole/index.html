@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash · wormhole</title>
+<meta name="claude:search" content="Opening screen of a landing page for stash, a personal downloader. Pieces of a made-up internet, a video, a photo, a post, a GIF, a song and a playlist, pour out of a glowing 3D wormhole in the middle of a dark page and float with real depth and light. Tapping one pulls it into a folder and says what stash did; when all are in, the wormhole closes and the download appears.">
+<style>
+@font-face{font-family:Geist;src:url(fonts/Geist.ttf) format("truetype");font-weight:100 900;font-display:block}
+@font-face{font-family:'Geist Mono';src:url(fonts/GeistMono.ttf) format("truetype");font-weight:100 900;font-display:block}
+:root{color-scheme:dark;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;--acc:#9FF0E4;--in:cubic-bezier(.2,.8,.2,1);--mono:'Geist Mono',ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:#050607;color:var(--tx);font:16px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:manipulation}
+.ui{position:fixed;inset:0;pointer-events:none;z-index:2;--fw:210px}
+.ui>*{pointer-events:auto}
+.top{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) clamp(16px,3vw,32px) 0;pointer-events:none}
+.top>*{pointer-events:auto}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;letter-spacing:-.02em}
+.lnk{border:0;background:none;cursor:pointer;color:var(--t2);font-size:14.5px;height:44px;padding:0 4px;text-decoration:underline;text-decoration-color:#4a4a4a;text-underline-offset:4px}
+.lnk:hover{color:var(--tx)}
+.copy{position:absolute;left:clamp(16px,4vw,56px);bottom:calc(clamp(20px,4vw,52px) + env(safe-area-inset-bottom));width:min(560px,58vw);pointer-events:none}
+.copy>*{pointer-events:auto}
+h1{margin:0;font-size:clamp(40px,6.2vw,96px);line-height:.92;letter-spacing:-.05em;font-weight:600;text-shadow:0 2px 30px #000}
+h1 .b{display:none}.done h1 .a{display:none}.done h1 .b{display:inline}
+.sub{margin:16px 0 0;color:var(--t2);font-size:clamp(15px,1.25vw,18px);max-width:28em;text-shadow:0 1px 12px #000}
+.sub b{color:var(--tx);font-weight:500}
+.acts{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+/* keyboard and screen-reader way in: one button per piece, shown when focused */
+.keys{display:flex;gap:6px;flex-wrap:wrap}
+.keys button{position:absolute;left:-9999px;height:40px;border:0;border-radius:99px;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:13.5px;padding:0 14px;cursor:pointer}
+.keys button:focus-visible{position:static}
+/* folder */
+.fold{position:absolute;right:clamp(16px,4vw,56px);bottom:calc(clamp(20px,4vw,52px) + env(safe-area-inset-bottom));width:var(--fw);perspective:520px;pointer-events:none}
+.shape{position:relative;aspect-ratio:1/.8}
+.back{position:absolute;left:0;right:0;top:0;height:52%}.back svg{display:block;width:100%;height:100%}
+.sleeve{position:absolute;left:0;right:0;top:calc(28% - 10px);bottom:0;border-radius:16px;background:linear-gradient(#3a3a3a,#262626);box-shadow:inset 0 1px 0 #ffffff1f;transition:transform .35s var(--in)}
+.front{position:absolute;left:0;right:0;top:28%;bottom:0;border-radius:16px;background:#1c1c1c;box-shadow:inset 0 1px 0 #ffffff14,0 20px 40px -18px #000;transform-origin:50% 100%;transform:rotateX(-1deg);transition:transform .35s var(--in);padding:11px 13px 12px;display:flex;flex-direction:column;justify-content:space-between}
+.gulp .front{transform:rotateX(-20deg)}.gulp .sleeve{transform:translateY(-5px)}
+.front b{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.front .k{display:block;font-size:12.5px;color:var(--t3)}
+.dots{display:flex;gap:4px}.dots i{width:7px;height:7px;border-radius:50%;background:#333;transition:background .3s}
+.bot{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.cnt{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1}.cnt small{font-size:12.5px;font-weight:400;color:var(--t3);margin-left:3px}
+.sz{font:500 12px var(--mono);color:var(--t3);white-space:nowrap}
+.say{position:absolute;right:calc(clamp(16px,4vw,56px) + var(--fw) + 14px);bottom:calc(clamp(20px,4vw,52px) + env(safe-area-inset-bottom) + 18px);max-width:300px;font-size:14.5px;line-height:1.4;background:#121414e6;box-shadow:inset 0 0 0 1px #ffffff14;border-radius:14px;padding:10px 14px;opacity:0;transform:translateX(8px);transition:opacity .3s var(--in),transform .3s var(--in);pointer-events:none}
+.say.on{opacity:1;transform:none}.say em{font-style:normal;color:var(--t3)}
+.out{position:absolute;right:clamp(16px,4vw,56px);bottom:calc(clamp(20px,4vw,52px) + env(safe-area-inset-bottom) + var(--fw) * .8 + 14px);width:min(400px,calc(100vw - 32px));transform:translateY(60px) scale(.6);transform-origin:85% 100%;opacity:0;pointer-events:none;
+  background:linear-gradient(#1e1e1e,#151515);border-radius:24px;padding:20px;box-shadow:inset 0 0 0 1px #ffffff12,inset 0 1px 0 #ffffff14,0 40px 80px -30px #000;transition:transform .7s var(--in),opacity .5s var(--in)}
+.out.on{transform:none;opacity:1;pointer-events:auto}
+.out .l{font-size:13px;color:var(--t3)}.out h2{margin:4px 0 14px;font-size:24px;letter-spacing:-.025em;font-weight:600}
+.dl{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:52px;border-radius:26px;border:0;cursor:pointer;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:16px}
+.dl small{font:500 12px var(--mono);color:#555}
+.others{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.others button{border:0;cursor:pointer;background:#232323;color:var(--t2);font-size:13.5px;height:44px;padding:0 14px;border-radius:99px}
+.again{display:block;margin:8px auto -8px;border:0;background:none;cursor:pointer;color:var(--t3);font-size:13.5px;height:44px;text-decoration:underline;text-decoration-color:#444;text-underline-offset:4px}
+.toast{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translate(-50%,-8px);opacity:0;background:var(--tx);color:#0b0b0b;font-weight:500;font-size:14px;padding:10px 16px;border-radius:99px;z-index:5;transition:opacity .25s,transform .25s var(--in);pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.nogl{position:fixed;inset:0;display:none;place-items:center;padding:24px;text-align:center;color:var(--t2)}
+@media (max-width:640px){
+  .ui{--fw:146px}
+  .sub{transition:opacity .25s}.saying .sub{opacity:0}
+  .copy{width:calc(100vw - 32px)}
+  .copy .sub,.copy .acts{width:calc(100% - 146px - 12px)}
+  h1{font-size:clamp(38px,11.4vw,50px);margin-bottom:4px}
+  .sub{font-size:14.5px;margin-top:10px}
+  .say{left:16px;right:calc(16px + 146px + 12px);max-width:none;bottom:calc(20px + env(safe-area-inset-bottom) + 52px);transform:translateY(6px);background:#121414f2}
+  .out{right:16px;left:16px;width:auto;bottom:calc(20px + env(safe-area-inset-bottom) + 146px * .8 + 12px)}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="nogl" id="nogl"><p>This browser can't draw the 3D scene, so here is stash straight away.</p></div>
+<div class="ui" id="ui">
+  <div class="top"><div class="brand"><svg width="18" height="22" viewBox="0 0 22 26" aria-hidden="true" id="mark"></svg>stash</div><button class="lnk" id="get" type="button">Get stash</button></div>
+  <div class="copy" id="copy">
+    <h1><span class="a">Stash away<br>the internet.</span><span class="b">The internet,<br>stashed.</span></h1>
+    <p class="sub" id="sub">stash saves <b>videos, songs, photos and whole playlists</b> from a link to your own device. Tap the pieces coming through to stash them.</p>
+    <div class="acts"><button class="lnk" id="skip" type="button">Skip to the download</button><div class="keys" id="keys"></div></div>
+  </div>
+  <div class="say" id="say" role="status" aria-live="polite"></div>
+  <div class="fold" id="fold" aria-hidden="true"><div class="shape">
+    <div class="back"><svg viewBox="0 0 100 40" preserveAspectRatio="none"><defs><linearGradient id="fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4ab8ac"/><stop offset=".55" stop-color="#1a5650"/><stop offset="1" stop-color="#0e2a27"/></linearGradient></defs><path d="M0 9 Q0 0 9 0 H55 Q59 0 61 4 L64 11 Q66 15 71 15 H91 Q100 15 100 24 V40 H0Z" fill="url(#fg)"/></svg></div>
+    <div class="sleeve"></div>
+    <div class="front"><div><b>stash</b><span class="k" id="fk">Empty</span></div><div class="dots" id="fdots"></div><div class="bot"><span class="cnt" id="fc">0<small>of 6</small></span><span class="sz" id="fs">0 MB</span></div></div>
+  </div></div>
+  <div class="out" id="out" role="dialog" aria-labelledby="out-h" aria-hidden="true">
+    <div class="l">Your internet, in one folder</div><h2 id="out-h">Get stash for Android</h2>
+    <button class="dl" type="button" id="dl">Download <small id="dls">APK · 24.0 MB</small></button>
+    <div class="others" id="others"></div>
+    <button class="again" type="button" id="again">Open the wormhole again</button>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let ended=false,closing=0;const SUB0=document.getElementById('sub').innerHTML;
+const ARW=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]];
+$('#mark').innerHTML=ARW.map(([c,r])=>`<circle cx="${3+c*4}" cy="${3+r*4}" r="1.75" fill="#9FF0E4"/>`).join('');
+
+/* ---------------- the download card (also the fallback) ---------------- */
+const DEV={and:['Android','APK · 24.0 MB'],desk:['Linux','tar.gz · 13.3 MB'],cli:['the terminal','Linux · Windows'],ext:['your browser','Chrome · Firefox'],web:['the web','zip · 0.4 MB']};
+const ua=navigator.userAgent,me=/Android/i.test(ua)?'and':/Windows/i.test(ua)?'cli':/Linux|X11/i.test(ua)?'desk':'and';
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+function show(k){$('#out-h').textContent='Get stash for '+DEV[k][0];$('#dls').textContent=DEV[k][1];
+  $('#others').innerHTML=Object.keys(DEV).filter(x=>x!==k).map(x=>`<button type="button" data-k="${x}">${cap(DEV[x][0])}</button>`).join('');
+  $$('#others button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.k)))}
+show(me);
+const toast=$('#toast');let tt;
+$('#dl').addEventListener('click',()=>{toast.textContent='This link goes live with the first release.';toast.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toast.classList.remove('on'),2400)});
+
+/* ---------------- the pieces: each one a small made-up artwork ---------------- */
+const C={video:'#ff6b5e',audio:'#5fd39a',photo:'#7fa8ff',gif:'#ffc466',list:'#b08cff'};
+function rr(x,X,Y,W,H,R){x.beginPath();x.moveTo(X+R,Y);x.arcTo(X+W,Y,X+W,Y+H,R);x.arcTo(X+W,Y+H,X,Y+H,R);x.arcTo(X,Y+H,X,Y,R);x.arcTo(X,Y,X+W,Y,R);x.closePath()}
+function base(x,W,H,col){x.clearRect(0,0,W,H);rr(x,0,0,W,H,30);x.save();x.clip();x.fillStyle='#141414';x.fillRect(0,0,W,H);x.fillStyle=col;x.fillRect(30,0,W-60,5)}
+function label(x,W,y,t,m){x.fillStyle='#F2F2F0';x.font='600 30px Geist';x.fillText(t,26,y);x.fillStyle='#8f8f8a';x.font='500 21px "Geist Mono"';x.fillText(m,26,y+32)}
+function grain(x,X,Y,W,H,a){const n=900;x.fillStyle=`rgba(255,255,255,${a})`;for(let i=0;i<n;i++){x.fillRect(X+Math.random()*W,Y+Math.random()*H,1.2,1.2)}}
+const DRAW={
+ video:{w:512,h:400,c:C.video,kind:'video',mb:94,say:'<b>Video saved.</b> <em>stash picked the best picture, with its sound.</em>',anim:true,
+  f(x,t){const W=512;base(x,W,400,C.video);
+   const g=x.createLinearGradient(0,0,0,288);g.addColorStop(0,'#1a2233');g.addColorStop(.55,'#c8704c');g.addColorStop(1,'#f3b47a');x.fillStyle=g;x.fillRect(0,5,W,283);
+   const sy=196-Math.sin(t*.25)*10;const sg=x.createRadialGradient(330,sy,4,330,sy,120);sg.addColorStop(0,'#fff3d6');sg.addColorStop(.2,'#ffd59a');sg.addColorStop(1,'#ffd59a00');x.fillStyle=sg;x.fillRect(0,5,W,283);
+   x.fillStyle='#fff6e2';x.beginPath();x.arc(330,sy,26,0,7);x.fill();
+   const hill=(o,yb,a,col,sp)=>{x.fillStyle=col;x.beginPath();x.moveTo(0,288);for(let i=0;i<=W;i+=8)x.lineTo(i,yb+Math.sin((i+t*sp)/a)*14+Math.sin((i+t*sp)/(a*.37))*5);x.lineTo(W,288);x.fill()};
+   hill(0,220,70,'#5a3a36',12);hill(0,242,52,'#2c1e1c',22);
+   // the city on the far hill
+   x.fillStyle='#1b1413';for(let i=0;i<14;i++){const bx=40+i*30,bh=12+((i*37)%28);x.fillRect(bx,232-bh,18,bh+20)}
+   hill(0,262,40,'#120d0c',36);
+   // a runner, small, crossing
+   const rx=((t*30)%(W+60))-30,ph=Math.sin(t*9);x.strokeStyle='#0a0707';x.lineWidth=4;x.lineCap='round';x.beginPath();x.arc(rx,232,6,0,7);x.fillStyle='#0a0707';x.fill();
+   x.beginPath();x.moveTo(rx,238);x.lineTo(rx-2,256);x.moveTo(rx-2,256);x.lineTo(rx-2+ph*9,272);x.moveTo(rx-2,256);x.lineTo(rx-2-ph*9,272);x.moveTo(rx,242);x.lineTo(rx+ph*8,252);x.moveTo(rx,242);x.lineTo(rx-ph*8,250);x.stroke();
+   x.fillStyle='#0008';x.beginPath();x.arc(256,140,34,0,7);x.fill();x.fillStyle='#fff';x.beginPath();x.moveTo(246,124);x.lineTo(246,156);x.lineTo(272,140);x.fill();
+   const p=.43+((t*.02)%.5);x.fillStyle='#ffffff40';x.fillRect(26,268,W-52,5);x.fillStyle=C.video;x.fillRect(26,268,(W-52)*p,5);
+   label(x,W,334,'Morning run, Lisbon','Video · 1080p · 4:12');x.restore()}},
+ photo:{w:400,h:500,c:C.photo,kind:'photo',mb:6.2,say:'<b>Photo saved</b> <em>at full size, not a screenshot.</em>',
+  f(x){const W=400;base(x,W,500,C.photo);
+   const g=x.createLinearGradient(0,0,0,210);g.addColorStop(0,'#0f1a33');g.addColorStop(1,'#6a7fb0');x.fillStyle=g;x.fillRect(0,5,W,205);
+   for(let i=0;i<60;i++){x.fillStyle=`rgba(255,255,255,${Math.random()*.7})`;x.fillRect(Math.random()*W,5+Math.random()*150,1.5,1.5)}
+   x.fillStyle='#f4f0e6';x.beginPath();x.arc(282,88,22,0,7);x.fill();
+   const s=x.createLinearGradient(0,210,0,390);s.addColorStop(0,'#2b3f66');s.addColorStop(1,'#0b1424');x.fillStyle=s;x.fillRect(0,210,W,180);
+   for(let i=0;i<26;i++){const y=214+i*7,w=60-i*1.6+Math.random()*14;x.fillStyle=`rgba(244,240,230,${.55-i*.018})`;x.fillRect(282-w/2+Math.sin(i)*6,y,w,2)}
+   x.fillStyle='#0a1220';x.beginPath();x.moveTo(0,330);x.quadraticCurveTo(120,300,220,350);x.quadraticCurveTo(320,390,400,360);x.lineTo(400,390);x.lineTo(0,390);x.fill();
+   grain(x,0,5,W,385,.05);label(x,W,432,'Low tide','Photo · full size');x.restore()}},
+ post:{w:512,h:470,c:C.gif,kind:'post',mb:3.8,say:'<b>Post saved.</b> <em>In any app, tap Share, then stash. Same result.</em>',
+  f(x){const W=512;base(x,W,470,C.gif);
+   const a=x.createRadialGradient(46,44,2,56,56,30);a.addColorStop(0,'#ffd9a8');a.addColorStop(.6,'#e07a52');a.addColorStop(1,'#6b2d1d');x.fillStyle=a;x.beginPath();x.arc(56,58,28,0,7);x.fill();
+   x.fillStyle='#F2F2F0';x.font='600 26px Geist';x.fillText('Marisol',98,54);x.fillStyle='#8f8f8a';x.font='500 19px "Geist Mono"';x.fillText('@marisol.cooks · 2h',98,80);
+   x.fillStyle='#e4e4e0';x.font='400 25px Geist';x.fillText('Tried every pasta shape so you',26,128);x.fillText("don't have to. This one wins.",26,160);
+   rr(x,26,184,W-52,256,22);x.save();x.clip();const b=x.createRadialGradient(330,260,10,300,300,300);b.addColorStop(0,'#f6c66e');b.addColorStop(.5,'#c9672e');b.addColorStop(1,'#3b1c12');x.fillStyle=b;x.fillRect(26,184,W-52,256);
+   // fusilli: wavy twists in a bowl
+   x.fillStyle='#f3e7cf22';x.beginPath();x.ellipse(256,330,170,82,0,0,7);x.fill();
+   for(let k=0;k<9;k++){const cx=150+(k%3)*100+((k/3|0)%2)*30,cy=290+(k/3|0)*34;x.strokeStyle='#ffe2a0';x.lineWidth=9;x.lineCap='round';x.beginPath();for(let i=0;i<=40;i++){const u=i/40;x.lineTo(cx-40+u*80,cy+Math.sin(u*Math.PI*4+k)*9-u*6)}x.stroke();x.strokeStyle='#d9a454';x.lineWidth=3;x.stroke()}
+   x.fillStyle='#3b8f3a';for(let k=0;k<5;k++){x.beginPath();x.ellipse(190+k*38,262+(k%2)*60,9,5,k,0,7);x.fill()}
+   x.restore();x.restore()}},
+ gif:{w:340,h:360,c:C.gif,kind:'GIF',mb:1.1,say:'<b>GIF saved as a GIF,</b> <em>so it still loops.</em>',anim:true,
+  f(x,t){const W=340;base(x,W,360,C.gif);x.fillStyle='#1d1a14';x.fillRect(0,5,W,355);
+   const f=Math.floor(t*7),bob=f%8<4?0:6,blink=f%20>17,P=14,ox=58,oy=60+bob;
+   const body=['......####......','....########....','...##########...','..############..','..############..','.##############.','.##############.','.##############.','.##############.','..############..','..############..','...##########...'];
+   x.fillStyle='#ffc466';body.forEach((row,r)=>[...row].forEach((ch,c)=>{if(ch==='#')x.fillRect(ox+c*P,oy+r*P,P,P)}));
+   x.fillStyle='#1d1a14';if(blink){x.fillRect(ox+5*P,oy+5*P,2*P,P/2);x.fillRect(ox+9*P,oy+5*P,2*P,P/2)}else{x.fillRect(ox+5*P,oy+4*P,2*P,2*P);x.fillRect(ox+9*P,oy+4*P,2*P,2*P)}
+   x.fillRect(ox+7*P,oy+8*P,2*P,P);x.fillStyle='#ffffff10';x.fillRect(ox+70,oy+250,90,12);
+   x.fillStyle=C.gif;rr(x,20,22,64,30,7);x.fill();x.fillStyle='#0b0b0b';x.font='700 19px "Geist Mono"';x.fillText('GIF',32,44);x.restore()}},
+ song:{w:512,h:300,c:C.audio,kind:'song',mb:56.3,say:'<b>Song saved,</b> <em>and filed in Music because it is audio.</em>',anim:true,
+  f(x,t){const W=512;base(x,W,300,C.audio);
+   rr(x,24,30,150,150,18);x.save();x.clip();const g=x.createLinearGradient(24,30,174,180);g.addColorStop(0,'#0f3d33');g.addColorStop(1,'#071512');x.fillStyle=g;x.fillRect(24,30,150,150);
+   for(let i=8;i>0;i--){x.strokeStyle=`rgba(95,211,154,${.12+i*.06})`;x.lineWidth=2;x.beginPath();x.arc(99,105,i*9+Math.sin(t*1.5+i)*2,0,7);x.stroke()}
+   x.fillStyle='#5fd39a';x.beginPath();x.arc(99,105,6,0,7);x.fill();x.restore();
+   x.fillStyle='#F2F2F0';x.font='600 30px Geist';x.fillText('Late set (live)',196,72);x.fillStyle='#8f8f8a';x.font='500 21px "Geist Mono"';x.fillText('Night Bus · 58:40',196,104);
+   const n=36,p=.38+((t*.01)%.4);for(let i=0;i<n;i++){const h=10+Math.abs(Math.sin(i*1.7+t*3*(i<n*p?1:0))*34+Math.sin(i*.43)*16);x.fillStyle=i<n*p?C.audio:'#3a3a3a';rr(x,196+i*8.4,148-h/2,5,h,2.5);x.fill()}
+   x.fillStyle='#8f8f8a';x.font='500 19px "Geist Mono"';x.fillText('Audio · m4a',26,232);x.fillText('22:14',W-90,232);
+   x.fillStyle='#ffffff18';x.fillRect(26,256,W-52,4);x.fillStyle=C.audio;x.fillRect(26,256,(W-52)*p,4);x.restore()}},
+ list:{w:512,h:450,c:C.list,kind:'playlist',mb:612,say:'<b>All 12 videos queued.</b> <em>Three download at a time.</em>',
+  f(x){const W=512;base(x,W,450,C.list);
+   const covers=[['#7b62c4','#241b40'],['#c45f9a','#2a1028'],['#4f7be0','#121c3a'],['#3fb59c','#0c2a25']];
+   covers.forEach(([a,b],i)=>{const cx=26+(i%2)*236,cy=26+(i/2|0)*134;rr(x,cx,cy,224,124,14);x.save();x.clip();const g=x.createLinearGradient(cx,cy,cx+224,cy+124);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(cx,cy,224,124);
+    x.strokeStyle='#ffffff55';x.lineWidth=3;x.beginPath();for(let k=0;k<=56;k++){const u=k/56;x.lineTo(cx+u*224,cy+70+Math.sin(u*Math.PI*(2+i))*24*(i%2?1:-1))}x.stroke();
+    x.fillStyle='#000a';rr(x,cx+174,cy+92,40,24,6);x.fill();x.fillStyle='#fff';x.font='500 16px "Geist Mono"';x.fillText(['8:02','11:40','6:15','9:58'][i],cx+178,cy+109);x.restore()});
+   x.fillStyle='#000c';rr(x,W-98,256,72,32,9);x.fill();x.fillStyle='#fff';x.font='600 20px "Geist Mono"';x.fillText('+8',W-78,279);
+   label(x,W,350,'Synth basics','Playlist · 12 videos');x.fillStyle='#8f8f8a';x.font='400 21px Geist';x.fillText('A course in twelve short parts',26,420);x.restore()}},
+};
+const ORDER=['video','photo','post','gif','song','list'];
+// where each piece rests, as a share of the screen ([-1..1]) and its depth; phone and wide
+const SPOTS={wide:{video:[-.6,.42,2.2,.25],photo:[.66,.36,-.5,.14],post:[-.06,.7,-3.5,.16],gif:[.3,.6,-5.5,.09],song:[.6,-.22,1,.21],list:[-.36,.12,-2.6,.15]},
+ narrow:{video:[-.44,.64,1.2,.5],photo:[.58,.66,-1.2,.3],gif:[.66,.28,-3.2,.2],post:[-.56,.2,-3,.4],song:[.46,-.08,-.6,.42],list:[-.5,-.16,-2.2,.36]}};
+
+/* ---------------- WebGL ---------------- */
+let R;try{R=new THREE.WebGLRenderer({canvas:$('#gl'),antialias:true,powerPreference:'high-performance'})}catch(e){R=null}
+if(!R){$('#nogl').style.display='grid';$('#gl').style.display='none';finish(true)}
+else{
+await document.fonts.load('600 30px Geist');await document.fonts.load('500 21px "Geist Mono"');
+const DPR=Math.min(2,devicePixelRatio||1);R.setPixelRatio(DPR);R.setClearColor(0x050607,1);
+const scene=new THREE.Scene();scene.fog=new THREE.Fog(0x050607,14,52);
+const cam=new THREE.PerspectiveCamera(50,1,.1,120);cam.position.set(0,0,10);
+let narrow=false,hole=new THREE.Vector2(0,0);
+
+// the wormhole: rings of dots streaming toward you along a spiral
+const N=RM?1600:(innerWidth<=640?2400:3400),pos=new Float32Array(N*3),col=new Float32Array(N*3),seed=new Float32Array(N*2);
+for(let i=0;i<N;i++){seed[i*2]=Math.random();seed[i*2+1]=Math.random()}
+const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pos,3));pg.setAttribute('color',new THREE.BufferAttribute(col,3));
+const dot=document.createElement('canvas');dot.width=dot.height=64;{const x=dot.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'#fff');g.addColorStop(.35,'#ffffffcc');g.addColorStop(1,'#fff0');x.fillStyle=g;x.fillRect(0,0,64,64)}
+const pm=new THREE.PointsMaterial({size:.09,map:new THREE.CanvasTexture(dot),vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,sizeAttenuation:true});
+const pts=new THREE.Points(pg,pm);pts.frustumCulled=false;scene.add(pts);
+// rings of light that make the tunnel: wobbly loops riding toward you with the dots
+const RN=RM?10:22,rings=[];for(let j=0;j<RN;j++){const g=new THREE.BufferGeometry(),M=96,a=new Float32Array(M*3);g.setAttribute('position',new THREE.BufferAttribute(a,3));
+  const l=new THREE.LineLoop(g,new THREE.LineBasicMaterial({color:0x7fe6d8,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false}));l.frustumCulled=false;scene.add(l);rings.push({l,a,M,o:j/RN,w:Math.random()*9})}
+// the glow at the opening
+const gc=document.createElement('canvas');gc.width=gc.height=256;{const x=gc.getContext('2d'),g=x.createRadialGradient(128,128,0,128,128,128);g.addColorStop(0,'#ffffff');g.addColorStop(.12,'#cffff8');g.addColorStop(.35,'#3fbfb0aa');g.addColorStop(.7,'#0d4a4422');g.addColorStop(1,'#0000');x.fillStyle=g;x.fillRect(0,0,256,256)}
+const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(gc),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));glow.position.z=-9;scene.add(glow);
+const light=new THREE.PointLight(0xbffcf2,46,40,1.6);light.position.set(0,0,-2);scene.add(light);
+const key=new THREE.DirectionalLight(0xffffff,.35);key.position.set(-3,4,8);scene.add(key);
+scene.add(new THREE.AmbientLight(0x9aa3b8,.5));
+
+// the cards
+const cards=ORDER.map(id=>{const d=DRAW[id],cv=document.createElement('canvas');cv.width=d.w;cv.height=d.h;const x=cv.getContext('2d');d.f(x,0);
+  const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
+  const m=new THREE.MeshStandardMaterial({map:tex,transparent:true,alphaTest:.4,roughness:.55,metalness:.05,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:.55,side:THREE.DoubleSide});
+  const mesh=new THREE.Mesh(new THREE.PlaneGeometry(1,d.h/d.w),m);
+  // a soft rim of light behind each card, stronger when it faces the opening
+  const halo=new THREE.Mesh(new THREE.PlaneGeometry(1.18,d.h/d.w+.18),new THREE.MeshBasicMaterial({map:glowTex(),color:new THREE.Color(d.c),transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false}));
+  halo.position.z=-.02;mesh.add(halo);scene.add(mesh);
+  return {id,d,cv,x,tex,mesh,halo,state:'wait',t:0,p:new THREE.Vector3(0,0,-40),v:new THREE.Vector3(),rot:new THREE.Euler(),born:0,hover:0}});
+function glowTex(){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');const g=x.createRadialGradient(64,64,30,64,64,64);g.addColorStop(0,'#fff0');g.addColorStop(.78,'#ffffff55');g.addColorStop(1,'#fff0');x.fillStyle=g;x.fillRect(0,0,128,128);return new THREE.CanvasTexture(c)}
+
+function size(){const w=innerWidth,h=innerHeight;narrow=w<=640;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();hole.set(0,narrow?.26:.08)}
+addEventListener('resize',size);size();
+// a point on screen ([-1..1]) at depth z, in the world
+const tmp=new THREE.Vector3();
+function at(nx,ny,z){const d=cam.position.z-z,hh=Math.tan(THREE.MathUtils.degToRad(cam.fov/2))*d,hw=hh*cam.aspect;return tmp.set(nx*hw,ny*hh,z).clone()}
+function widthAt(f,z){const d=cam.position.z-z,hh=Math.tan(THREE.MathUtils.degToRad(cam.fov/2))*d;return f*2*hh*cam.aspect}
+
+// stashing
+const fold=$('#fold'),say=$('#say'),total=ORDER.length;let n=0,mb=0,sayT;
+$('#fdots').innerHTML=ORDER.map(id=>`<i data-k="${id}"></i>`).join('');
+$('#keys').innerHTML=ORDER.map(id=>`<button type="button" data-k="${id}">Stash the ${DRAW[id].kind}</button>`).join('');
+const fmt=m=>m>=100?Math.round(m)+' MB':m.toFixed(1)+' MB';
+function folderWorld(z=4){const r=fold.getBoundingClientRect(),nx=((r.left+r.width/2)/innerWidth)*2-1,ny=-(((r.top+r.height*.5)/innerHeight)*2-1);return at(nx,ny,z)}
+function stash(c,quiet){if(!c||c.state==='gone'||c.state==='going')return;c.state='going';c.quiet=quiet;c.t=0;c.from=c.mesh.position.clone();c.fromS=c.mesh.scale.x;
+  $(`#keys button[data-k="${c.id}"]`)?.remove();if(RM){arrive(c)}}
+function arrive(c){c.state='gone';c.mesh.visible=false;n++;mb+=c.d.mb;
+  $('#fc').innerHTML=`${n}<small>of ${total}</small>`;$('#fs').textContent=fmt(mb);$('#fk').textContent=n===total?'Everything':n+' saved';
+  $(`#fdots i[data-k="${c.id}"]`).style.background=c.d.c;fold.classList.add('gulp');setTimeout(()=>fold.classList.remove('gulp'),340);
+  if(!c.quiet){say.innerHTML=c.d.say;say.classList.add('on');document.body.classList.add('saying');clearTimeout(sayT);sayT=setTimeout(()=>{say.classList.remove('on');document.body.classList.remove('saying')},3000)}
+  if(n===total)setTimeout(()=>finish(),RM?0:c.quiet?300:900)}
+$('#keys').addEventListener('click',e=>{const b=e.target.closest('button');if(b)stash(cards.find(c=>c.id===b.dataset.k))});
+const all=()=>{cards.filter(c=>c.state!=='gone'&&c.state!=='going').forEach((c,i)=>setTimeout(()=>stash(c,true),RM?0:i*120));if(n===total)finish()};
+$('#skip').addEventListener('click',all);$('#get').addEventListener('click',all);
+addEventListener('keydown',e=>{if(e.key.toLowerCase()==='s'&&!e.metaKey&&!e.ctrlKey){stash(cards.find(c=>c.state==='float'||c.state==='come'))}});
+$('#again').addEventListener('click',()=>{ended=false;closing=0;$('#sub').innerHTML=SUB0;$('#skip').hidden=false;n=0;mb=0;document.body.classList.remove('done');$('#copy').classList.remove('done');
+  $('#out').classList.remove('on');$('#out').setAttribute('aria-hidden','true');$('#fc').innerHTML=`0<small>of ${total}</small>`;$('#fs').textContent='0 MB';$('#fk').textContent='Empty';$$('#fdots i').forEach(i=>i.style.background='');
+  $('#keys').innerHTML=ORDER.map(id=>`<button type="button" data-k="${id}">Stash the ${DRAW[id].kind}</button>`).join('');
+  cards.forEach((c,i)=>{c.state='wait';c.mesh.visible=true;c.born=clock+.3+i*.45})});
+
+// pointer: hover, tap, and a little parallax so the depth reads
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2(9,9),par=new THREE.Vector2();let hovered=null;
+const pick=()=>{ray.setFromCamera(ptr,cam);const h=ray.intersectObjects(cards.filter(c=>c.mesh.visible&&c.state!=='going').map(c=>c.mesh),false)[0];return h?cards.find(c=>c.mesh===h.object):null};
+addEventListener('pointermove',e=>{ptr.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);if(e.pointerType==='mouse')par.copy(ptr)});
+$('#gl').addEventListener('pointerdown',e=>{ptr.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);const c=pick();if(c)stash(c)});
+
+let clock=0,last=performance.now(),frames=0;
+cards.forEach((c,i)=>c.born=RM?0:.5+i*.5);
+const ease=t=>1-Math.pow(1-t,3);
+function tick(now){const dt=Math.min(.05,(now-last)/1000);last=now;clock+=RM?0:dt;frames++;
+  const spd=RM?0:1+closing*5;
+  // camera drifts toward the pointer a little
+  cam.position.x+=(par.x*.45-cam.position.x)*.04;cam.position.y+=(par.y*.3-cam.position.y)*.04;cam.lookAt(0,0,-4);
+  const hx=hole.x,hy=hole.y,hw=at(hx,hy,-9);glow.position.set(hw.x,hw.y,-9);
+  const gs=(narrow?7:9)*(1-closing*.92)*(1+Math.sin(clock*1.3)*.03);glow.scale.set(gs,gs,1);light.position.set(hw.x*.4,hw.y*.4,-1.5);light.intensity=46*(1-closing);
+  // the dots: each sits on a ring and rides toward the camera, turning as it comes
+  for(let i=0;i<N;i++){const a=seed[i*2],b=seed[i*2+1];let z=-60+((a*60+clock*7*spd)%60);const k=(z+60)/60,r=.35+Math.pow(k,2.4)*9*(1-closing*.7);
+    const ang=b*Math.PI*2+clock*(.35+k*.4)+k*3.2;pos[i*3]=hw.x*(1-k)+Math.cos(ang)*r;pos[i*3+1]=hw.y*(1-k)+Math.sin(ang)*r*.82;pos[i*3+2]=z;
+    const f=Math.min(1,k*1.6)*(1-closing),tc=1-k;col[i*3]=(.55+.45*k)*f;col[i*3+1]=(.85+.15*k)*f;col[i*3+2]=(.8+.2*k)*f*(1-tc*.1)}
+  pg.attributes.position.needsUpdate=true;pg.attributes.color.needsUpdate=true;
+  for(const g of rings){const z=-60+((g.o*60+clock*7*spd)%60),k=(z+60)/60,r=.35+Math.pow(k,2.4)*9*(1-closing*.7);
+    for(let m=0;m<g.M;m++){const an=m/g.M*Math.PI*2,wob=1+Math.sin(an*3+g.w+clock*.7)*.05+Math.sin(an*5-g.w)*.03;g.a[m*3]=hw.x*(1-k)+Math.cos(an+k*3.2+clock*.3)*r*wob;g.a[m*3+1]=hw.y*(1-k)+Math.sin(an+k*3.2+clock*.3)*r*.82*wob;g.a[m*3+2]=z}
+    g.l.geometry.attributes.position.needsUpdate=true;g.l.material.opacity=Math.sin(Math.min(1,k*1.15)*Math.PI)*.32*(1-closing)}
+  // hover
+  ray.setFromCamera(ptr,cam);const h=pick();if(h!==hovered){hovered=h;$('#gl').style.cursor=h?'pointer':'default'}
+  const S=SPOTS[narrow?'narrow':'wide'];
+  for(const c of cards){const [nx,ny,z,fw]=S[c.id],W=widthAt(fw,z);
+   if(c.state==='wait'&&clock>=c.born){c.state='come';c.t=0}
+   if(c.state==='wait'){c.mesh.visible=false;continue}
+   c.mesh.visible=c.state!=='gone';if(c.state==='gone')continue;
+   c.hover+=((hovered===c?1:0)-c.hover)*.15;
+   if(c.state==='come'||c.state==='float'){
+     // out of the opening: from deep and small along a turning path to its resting spot
+     c.t=Math.min(1,c.t+dt/2.4);const e=RM?1:ease(c.t),tgt=at(nx,ny,z),src=at(hx,hy,-38);
+     const sw=Math.sin(e*Math.PI)*(1-e)*2.2;c.mesh.position.set(src.x+(tgt.x-src.x)*e+Math.cos(e*5+ny)*sw,src.y+(tgt.y-src.y)*e+Math.sin(e*5+nx)*sw,src.z+(tgt.z-src.z)*e);
+     const bob=Math.sin(clock*.8+nx*4)*.08*e;c.mesh.position.y+=bob;
+     const s=W*(.25+.75*e)*(1+c.hover*.05);c.mesh.scale.set(s,s,1);
+     c.mesh.rotation.set((1-e)*-1.2+Math.sin(clock*.5+ny*3)*.08+c.hover*(ptr.y*.15),(1-e)*1.8*Math.sign(nx||1)-nx*.28+Math.sin(clock*.4+nx*3)*.1+c.hover*(ptr.x*.2),(1-e)*1.4-nx*.05);
+     if(c.t>=1)c.state='float'}
+   else if(c.state==='going'){
+     // into the folder: a soft lift toward you, then a fall into the opening of the folder
+     c.t=Math.min(1,c.t+dt/(c.quiet?.7:.95));const e=c.t,end=folderWorld(4),lift=Math.sin(e*Math.PI)*(narrow?.5:1);
+     const k=e<.5?2*e*e:1-Math.pow(-2*e+2,2)/2;c.mesh.position.set(c.from.x+(end.x-c.from.x)*k,c.from.y+(end.y-c.from.y)*k+lift,c.from.z+(end.z-c.from.z)*k);
+     const s=c.fromS*(1-k*.9);c.mesh.scale.set(s,s,1);c.mesh.rotation.x+=(-.6-c.mesh.rotation.x)*.12;c.mesh.rotation.y*=.9;c.mesh.rotation.z+=(-.2-c.mesh.rotation.z)*.1;
+     c.mesh.material.opacity=1-Math.max(0,(e-.8)/.2);if(c.t>=1)arrive(c)}
+   // light from the opening falls on faces that turn toward it, and on the rim
+   const toHole=Math.max(0,1-c.mesh.position.distanceTo(glow.position)/18);c.halo.material.opacity=(.12+toHole*.45+c.hover*.4)*(1-closing);
+   c.mesh.material.emissiveIntensity=.42+toHole*.25+c.hover*.15;
+   if(c.d.anim&&frames%3===0){c.d.f(c.x,clock);c.tex.needsUpdate=true}}
+  if(ended)closing=Math.min(.72,closing+dt*.9);
+  R.render(scene,cam);requestAnimationFrame(tick)}
+requestAnimationFrame(tick);
+window.__stash={all,frames:()=>frames,cards};
+}
+function finish(now){if(ended&&!now)return;ended=true;document.body.classList.add('done');$('#copy').classList.add('done');
+  $('#sub').innerHTML='That is stash: any link, saved to your device and sorted into the right folder.';$('#skip').hidden=true;
+  const o=$('#out');setTimeout(()=>{o.classList.add('on');o.setAttribute('aria-hidden','false');$('#dl').focus({preventScroll:true})},now||RM?0:500)}
+</script>
+</body>
+</html>
