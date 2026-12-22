@@ -4,18 +4,16 @@
 //! docs/UX-GUIDE.md sections 2 and 3.
 
 use crate::field::Key;
+use crate::queue::trouble;
 use crate::theme::*;
-use crate::ui::{StashApp, Tab, icon};
-use download_engine::http::Http;
-use download_engine::links::extract_links;
-use download_engine::model::Extracted;
+use crate::ui::{StashApp, Tab, icon, picture};
+use download_engine::{ErrorCode, Options};
+use download_engine::links::{extract_links, other_links};
 use download_engine::rules::MediaType;
-use download_engine::{Options, extract};
 use gpui::{
-    Bounds, ClickEvent, Context, Div, FontWeight, Image, ImageFormat, KeyDownEvent, ObjectFit, Task, Window, canvas, div, fill, img, point,
+    Bounds, ClickEvent, Context, Div, FontWeight, KeyDownEvent, ObjectFit, Task, Window, canvas, div, fill, img, point,
     prelude::*, px, size,
 };
-use std::io::Read;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -45,7 +43,7 @@ const BAR_UP: f32 = 44.;
 pub enum Probe {
     Idle,
     Loading(String),
-    Ready(String, Box<Extracted>),
+    Ready(String, Box<download_engine::Probe>),
     Failed(String, String),
 }
 
@@ -196,21 +194,6 @@ pub fn paint_dots(dots: &[Dot], window: &mut Window) {
     }
 }
 
-/// Read an image from the web (at most 8 MB) and tell GPUI its format from its first bytes.
-pub fn fetch_image(url: &str) -> Option<Image> {
-    let stream = Http::new().open(url, &[], None).ok().filter(|s| (200..300).contains(&s.status))?;
-    let mut bytes = Vec::new();
-    stream.reader.take(8 << 20).read_to_end(&mut bytes).ok()?;
-    let format = match bytes.as_slice() {
-        [0xFF, 0xD8, ..] => ImageFormat::Jpeg,
-        [0x89, b'P', b'N', b'G', ..] => ImageFormat::Png,
-        [b'G', b'I', b'F', ..] => ImageFormat::Gif,
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => ImageFormat::Webp,
-        _ => return None, // AVIF and others: keep the generic tile rather than a broken picture
-    };
-    Some(Image::from_bytes(format, bytes))
-}
-
 pub fn fmt_duration(s: u64) -> String {
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
@@ -290,18 +273,14 @@ impl StashApp {
                 self.home.since = Instant::now();
                 self.home.whole = false;
                 self.home.probe = Probe::Loading(url.clone());
-                let options = Options { playlist: video_in_list(&url).then_some(false), ..self.home.draft.clone() };
+                let Ok(core) = self.core.clone() else { return };
                 self.home.probe_task = Some(cx.spawn(async move |this, cx| {
                     let u = url.clone();
-                    let r = cx.background_spawn(async move { extract::extract(&Http::new(), &u, &options) }).await;
+                    let engine = core.engine.clone();
+                    let r = cx.background_spawn(async move { engine.probe(&u) }).await;
                     let _ = this.update(cx, |app, cx| {
                         if matches!(&app.home.probe, Probe::Loading(x) if *x == url) {
-                            let thumb = match &r {
-                                Ok(Extracted::Media(m)) => m.thumbnail.clone(),
-                                Ok(Extracted::Playlist(p)) => download_engine::model::first_thumbnail(&p.entries),
-                                Err(_) => None,
-                            };
-                            if let Some(t) = thumb {
+                            if let Some(t) = r.as_ref().ok().and_then(|p| p.thumbnail.clone()) {
                                 app.load_thumb(url.clone(), t, cx);
                             }
                             app.home.probe = match r {
@@ -317,10 +296,11 @@ impl StashApp {
         cx.notify();
     }
 
-    /// Fetch a link's thumbnail off the UI thread, with the engine's own HTTP client.
+    /// A link's picture, from the engine's cache, off the UI thread.
     fn load_thumb(&mut self, link: String, url: String, cx: &mut Context<Self>) {
+        let Ok(core) = self.core.clone() else { return };
         self.home.thumb_task = Some(cx.spawn(async move |this, cx| {
-            let image = cx.background_spawn(async move { fetch_image(&url) }).await;
+            let image = cx.background_spawn(async move { core.engine.thumb_url(&url, core.ffmpeg.as_deref()).and_then(picture) }).await;
             if let Some(i) = image {
                 let _ = this.update(cx, |app, cx| {
                     app.thumbs.insert(link, Arc::new(i));
@@ -340,18 +320,24 @@ impl StashApp {
             return;
         }
         let links = extract_links(&text);
-        if links.is_empty() {
+        if links.is_empty() && other_links(&text).is_empty() {
             self.home.note = Some("There is no link in that text.".into());
             cx.notify();
             return;
         }
-        let mut options = self.home.draft.clone();
+        // Words beside the links ("as mp3", "720p") still count; `stash` itself does not read them.
+        let mut options = core.engine.links(&text).map(|l| l.options).unwrap_or_else(|_| self.home.draft.clone());
         if links.len() == 1 && video_in_list(&links[0]) {
             options.playlist = Some(self.home.whole);
         }
-        match core.engine.submit(&text, &options) {
-            Ok(_) => {
+        match core.engine.stash(&text, &options, None) {
+            Ok(done) if done.jobs.is_empty() => {
+                self.home.note = Some(format!("stash does not support {}.", if done.skipped.len() > 1 { "these links" } else { "this link" }));
+            }
+            Ok(done) => {
                 core.runner.kick();
+                self.skipped = done.skipped.into_iter().map(|s| s.url).collect();
+                self.skipped_all = false;
                 self.home.clip_seen = links;
                 self.home.clip.clear();
                 self.link.clear();
@@ -394,17 +380,12 @@ impl StashApp {
         let listed = video_in_list(url);
         let (mut title, mut length, mut playlist, mut failed) = (url.clone(), None, false, None);
         match &self.home.probe {
-            Probe::Ready(u, x) if u == url => match x.as_ref() {
-                Extracted::Media(m) => {
-                    title = m.title.clone();
-                    length = m.duration.map(fmt_duration);
-                }
-                Extracted::Playlist(p) => {
-                    title = p.title.clone();
-                    playlist = true;
-                }
-            },
-            Probe::Failed(u, e) if u == url => failed = Some(crate::ui::short(e, 70)),
+            Probe::Ready(u, p) if u == url => {
+                title = p.title.clone();
+                length = p.duration.map(fmt_duration);
+                playlist = p.kind == "playlist";
+            }
+            Probe::Failed(u, e) if u == url => failed = Some(trouble(Some(ErrorCode::of(e))).row),
             _ => {}
         }
         let playlist = playlist || (listed && self.home.whole);

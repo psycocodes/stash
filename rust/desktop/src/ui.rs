@@ -15,12 +15,12 @@ use crate::rail::Rail;
 use crate::settings_ui::SettingsUi;
 use crate::theme::*;
 use crate::vault_ui::VaultUi;
-use download_engine::Engine;
+use download_engine::{Engine, State};
 use gpui::{
-    App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, Image, KeyBinding, RenderImage, SharedString, Stateful,
+    App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, Image, ImageFormat, KeyBinding, RenderImage, SharedString, Stateful,
     MouseButton, MouseMoveEvent, MouseUpEvent, Subscription, SystemNotification, Window, actions, div, prelude::*, px, svg,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -140,8 +140,13 @@ pub struct StashApp {
     pub jobs: Jobs,
     /// Download speed per job, worked out from how fast its size grows (the engine sends none).
     pub speed: HashMap<u64, crate::jobpage::Speed>,
-    /// Thumbnails fetched for links pasted on Home, by URL: the only real pictures the app has.
+    /// Small pictures of links and downloads, by URL.
     pub thumbs: HashMap<String, Arc<Image>>,
+    /// Downloads whose picture was already asked for: while it ran, and once saved.
+    pictured: HashSet<(u64, bool)>,
+    /// Links the last stash left out, until the note is closed.
+    pub skipped: Vec<String>,
+    pub skipped_all: bool,
     pub queue: crate::queue_ui::QueueUi,
     pub vault: VaultUi,
     pub settings_ui: SettingsUi,
@@ -199,6 +204,9 @@ impl StashApp {
             jobs: Jobs::default(),
             speed: HashMap::new(),
             thumbs: HashMap::new(),
+            pictured: HashSet::new(),
+            skipped: vec![],
+            skipped_all: false,
             queue: Default::default(),
             vault: VaultUi::default(),
             settings_ui: SettingsUi::default(),
@@ -243,11 +251,39 @@ impl StashApp {
                 });
             }
         }
+        self.load_pictures(cx);
         self.queue.on_feed(&self.jobs, now);
         if !finished.is_empty() || self.tab == Tab::Vault {
             self.refresh_vault(cx);
         }
         cx.notify();
+    }
+
+    /// The engine's cached picture for each download that has one, read off the UI thread.
+    fn load_pictures(&mut self, cx: &mut Context<Self>) {
+        let Ok(core) = self.core.clone() else { return };
+        let wanted: Vec<(u64, String)> = self
+            .jobs
+            .jobs
+            .values()
+            // A playlist's items are not listed, so they need no picture.
+            .filter(|j| j.parent.is_none() && (j.thumbnail.is_some() || j.state == State::Done))
+            .filter(|j| !self.thumbs.contains_key(&j.url) && self.pictured.insert((j.id, j.state == State::Done)))
+            .map(|j| (j.id, j.url.clone()))
+            .collect();
+        for (id, url) in wanted {
+            let core = core.clone();
+            cx.spawn(async move |this, cx| {
+                let bytes = cx.background_spawn(async move { core.engine.thumb_job(id, core.ffmpeg.as_deref()) }).await;
+                if let Some(i) = bytes.and_then(picture) {
+                    let _ = this.update(cx, |app, cx| {
+                        app.thumbs.insert(url, Arc::new(i));
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
     }
 
     pub fn show(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
@@ -294,6 +330,9 @@ impl StashApp {
         let before = s.workers;
         f(&mut s);
         let more = s.workers > before;
+        if s.workers != before {
+            core.engine.set_slots(s.workers);
+        }
         let saved = s.save(&core.data);
         drop(s);
         if let Err(e) = saved {
@@ -358,6 +397,12 @@ impl StashApp {
 }
 
 // ---- small building blocks shared by the pages ----
+
+/// Bytes from the engine's thumbnail cache as a picture GPUI can draw.
+pub fn picture(bytes: Vec<u8>) -> Option<Image> {
+    let format = ImageFormat::from_mime_type(download_engine::thumbs::image_type(&bytes)?)?;
+    Some(Image::from_bytes(format, bytes))
+}
 
 /// A round icon button (`.rb`): #232323 disc with a line icon.
 pub fn round(id: impl Into<ElementId>, icon: &str, label: &str, size: f32) -> Stateful<Div> {

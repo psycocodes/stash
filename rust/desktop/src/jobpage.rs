@@ -546,6 +546,18 @@ impl StashApp {
                 Ok(()) => {}
                 Err(e) => self.say(e, true),
             }
+        } else if a == Act::OpenLink {
+            if let Some(j) = self.jobs.jobs.get(&id) {
+                cx.open_url(&j.url);
+            }
+        } else if a == Act::ChooseFolder {
+            self.pick_folder(
+                move |app, folder, cx| {
+                    app.set_settings(|s| s.out_dir = folder, cx);
+                    app.act(id, Act::Retry, cx);
+                },
+                cx,
+            );
         } else if let Some(path) = self.jobs.jobs.get(&id).and_then(|j| j.results.first()) {
             let p = PathBuf::from(path);
             if a == Act::Open { cx.open_with_system(&p) } else { cx.reveal_path(&p) }

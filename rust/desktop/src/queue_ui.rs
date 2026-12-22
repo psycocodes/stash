@@ -433,9 +433,35 @@ impl StashApp {
                     .pt(px(22.))
                     .pb(px(28.))
                     .child(header)
+                    .children(self.skipped_links(cx))
                     .child(body),
             )
             .children(slim)
+    }
+
+    /// Links the last stash left out: a note on top of the list until it is closed.
+    fn skipped_links(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.skipped.is_empty() {
+            return None;
+        }
+        let (head, shown, more) = queue::skipped_note(&self.skipped, self.skipped_all);
+        let words = div()
+            .flex_1()
+            .min_w_0()
+            .py(px(13.))
+            .child(head)
+            .children(shown.into_iter().map(|u| div().truncate().child(u)))
+            .when(more > 0, |d| {
+                d.child(button("skipped-more", format!("and {more} more")).justify_start().h(px(24.)).text_color(rgb(TEXT)).child(format!("and {more} more")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.skipped_all = true;
+                    cx.notify();
+                })))
+            });
+        let close = button("skipped-close", "Close").size(px(44.)).rounded(px(22.)).hover(|s| s.bg(rgb(S3))).child(icon("x", 14., T2)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.skipped.clear();
+            cx.notify();
+        }));
+        Some(div().flex_none().mt(px(6.)).flex().items_start().gap(px(8.)).text_size(px(13.)).line_height(px(18.)).text_color(rgb(T2)).child(words).child(close))
     }
 
     fn queue_header(&mut self, entries: &[Entry], saving: usize, queued: usize, cx: &mut Context<Self>) -> Div {
@@ -756,7 +782,12 @@ impl StashApp {
             }))
         };
         let right: Option<Stateful<Div>> = match j.state {
-            State::Failed | State::Canceled => Some(act(Act::Retry, "retry", "Retry", cx)),
+            State::Failed | State::Canceled => match queue::actions(&j)[0] {
+                Act::Retry => Some(act(Act::Retry, "retry", "Retry", cx)),
+                Act::OpenLink => Some(act(Act::OpenLink, "link", "Open link", cx)),
+                Act::ChooseFolder => Some(act(Act::ChooseFolder, "choose", "Choose folder", cx)),
+                _ => None,
+            },
             State::Paused => Some(act(Act::Resume, "resume", "Resume", cx)),
             State::Queued if !j.priority => Some(
                 act_pill(("now", id), "Do it now")

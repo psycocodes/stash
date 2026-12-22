@@ -2,7 +2,7 @@
 //! rules the Queue page draws from: groups, the spotlight pick, row text and row actions.
 
 use download_engine::jobs::Changes;
-use download_engine::{Job, Kind, Options, State};
+use download_engine::{ErrorCode, Job, Kind, Options, State};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
@@ -134,37 +134,21 @@ pub struct Entry {
     pub items: Option<Items>,
 }
 
-// shortcut: the playlist's state is derived here from its items; take the engine's `items` and
-// `state` fields when the contract lands.
+/// A playlist's row. The engine settles its state and counts; the words for it are ours.
 fn playlist(p: &Job, kids: &[&Job]) -> Option<Entry> {
     if kids.is_empty() {
         return None;
     }
-    let count = |s: State| kids.iter().filter(|k| k.state == s).count();
-    let items = Items { total: kids.len(), saved: count(State::Done), failed: count(State::Failed), running: count(State::Running) + count(State::Downloaded) };
+    let i = p.items.unwrap_or_default();
+    let running = kids.iter().filter(|k| matches!(k.state, State::Running | State::Downloaded)).count();
+    let items = Items { total: i.total as usize, saved: i.saved as usize, failed: i.failed as usize, running };
     let mut job = p.clone();
-    job.state = if count(State::Running) > 0 {
-        State::Running
-    } else if count(State::Downloaded) > 0 {
-        State::Downloaded
-    } else if count(State::Queued) > 0 {
-        State::Queued
-    } else if items.failed > 0 {
-        State::Failed
-    } else if count(State::Paused) > 0 {
-        State::Paused
-    } else if items.saved == 0 {
-        State::Canceled
-    } else {
-        State::Done
-    };
-    job.progress = Some((items.saved + items.failed) as f32 / items.total as f32);
-    job.bytes = kids.iter().map(|k| k.bytes).sum();
-    job.updated = kids.iter().map(|k| k.updated).max().unwrap_or(p.updated);
-    job.priority = kids.iter().any(|k| k.priority);
-    job.live = false;
     job.folder = kids[0].folder.clone();
-    let count_suffix = format!(" ({} items)", items.total);
+    // A failed item needs you once nothing is left to run.
+    if items.failed > 0 && matches!(job.state, State::Done | State::Paused) {
+        job.state = State::Failed;
+    }
+    let count_suffix = format!(" ({} items)", kids.len());
     job.title = p.title.as_ref().map(|t| t.strip_suffix(&count_suffix).unwrap_or(t).to_string());
     job.error = (job.state == State::Failed).then(|| {
         if items.saved == 0 {
@@ -174,6 +158,43 @@ fn playlist(p: &Job, kids: &[&Job]) -> Option<Entry> {
         }
     });
     Some(Entry { job, items: Some(items) })
+}
+
+/// What a failed download says (UX-GUIDE 7), and the one action beside it.
+pub struct Trouble {
+    pub row: &'static str,
+    pub page: &'static str,
+    pub fix: Act,
+}
+
+pub fn trouble(code: Option<ErrorCode>) -> Trouble {
+    use ErrorCode as E;
+    let (row, page, fix) = match code.unwrap_or(E::Internal) {
+        E::Refused => ("The site refused it", "The site refused the download. This often passes. Try again in a few minutes.", Act::Retry),
+        E::Removed => ("No longer on the site", "This was removed from the site, or the link is wrong.", Act::Remove),
+        E::SignIn => ("Needs an account", "The site only shows this to people who are signed in. stash cannot sign in.", Act::OpenLink),
+        E::Region => ("Not available in your country", "The site does not show this in your country.", Act::Remove),
+        E::Network => ("No connection", "The connection dropped. What was downloaded is kept.", Act::Retry),
+        E::DiskFull => ("Not enough space", "There is not enough space left. Free some up, then try again. What was downloaded is kept.", Act::Retry),
+        E::FolderLost => ("Can't open the folder", "stash can no longer open the folder it saves to. Choose it again to carry on.", Act::ChooseFolder),
+        E::Unsupported => ("Not supported", "stash does not support this link.", Act::Remove),
+        E::Empty => (download_engine::errors::EMPTY, download_engine::errors::EMPTY, Act::Remove),
+        E::Internal => ("Something went wrong", "Something went wrong in stash.", Act::Retry),
+    };
+    Trouble { row, page, fix }
+}
+
+/// The note about links a stash left out (UX-GUIDE 2): the sentence, the addresses under it, and
+/// how many more there are until `all` of them are asked for.
+pub fn skipped_note(urls: &[String], all: bool) -> (String, Vec<String>, usize) {
+    let bare = |u: &String| u.split("://").last().unwrap_or(u).trim_start_matches("www.").to_string();
+    match urls {
+        [one] => (format!("1 link skipped: {} is not supported.", bare(one)), vec![], 0),
+        _ => {
+            let shown = if all { urls.len() } else { urls.len().min(3) };
+            (format!("{} links skipped. stash does not support them:", urls.len()), urls[..shown].iter().map(bare).collect(), urls.len() - shown)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -272,11 +293,12 @@ pub fn meta(e: &Entry, size: Option<u64>, base: &str, now: u64) -> (String, Tone
             None if j.bytes > 0 => format!("Waiting · {}", bytes(j.bytes)),
             None => "Waiting".into(),
         },
-        // shortcut: the engine's own words, one line; the error_code table replaces this.
         State::Failed => {
-            let first = j.error.as_deref().and_then(|e| e.lines().next()).unwrap_or("Stopped");
-            let short = if first.chars().count() > 80 { format!("{}…", first.chars().take(78).collect::<String>()) } else { first.to_string() };
-            return (short, Tone::Bad);
+            let words = match e.items {
+                Some(_) => j.error.clone().unwrap_or_default(),
+                None => trouble(j.error_code).row.into(),
+            };
+            return (words, Tone::Bad);
         }
         State::Canceled => "Canceled".into(),
         State::Done => {
@@ -308,6 +330,10 @@ pub enum Act {
     Remove,
     Open,
     Reveal,
+    /// Open the source link in the browser.
+    OpenLink,
+    /// Pick the folder to save into again, then retry.
+    ChooseFolder,
 }
 
 impl Act {
@@ -319,7 +345,7 @@ impl Act {
             Act::Retry => Some("retry"),
             Act::Cancel => Some("cancel"),
             Act::Remove => Some("remove"),
-            Act::Open | Act::Reveal => None,
+            Act::Open | Act::Reveal | Act::OpenLink | Act::ChooseFolder => None,
         }
     }
 }
@@ -330,6 +356,12 @@ pub fn actions(j: &Job) -> &'static [Act] {
     match j.state {
         State::Running | State::Queued => &[Act::Pause, Act::Cancel],
         State::Paused => &[Act::Resume, Act::Cancel],
+        State::Failed if j.kind != Kind::Playlist => match trouble(j.error_code).fix {
+            Act::Remove => &[Act::Remove],
+            Act::OpenLink => &[Act::OpenLink, Act::Remove],
+            Act::ChooseFolder => &[Act::ChooseFolder, Act::Remove],
+            _ => &[Act::Retry, Act::Remove],
+        },
         State::Failed | State::Canceled => &[Act::Retry, Act::Remove],
         State::Done if !j.results.is_empty() => &[Act::Open, Act::Reveal, Act::Remove],
         State::Done => &[Act::Remove],
@@ -380,7 +412,9 @@ mod tests {
     #[test]
     fn a_playlist_is_one_entry_summed_from_its_items() {
         let mut m = Jobs::default();
-        let mut p = job(1, State::Done);
+        // As the engine settles it: running while any item is.
+        let mut p = job(1, State::Running);
+        p.items = Some(download_engine::Items { total: 3, saved: 1, failed: 0 });
         p.kind = Kind::Playlist;
         p.title = Some("Road trip (3 items)".into());
         let mut kids = vec![job(2, State::Done), job(3, State::Running), job(4, State::Queued)];
@@ -398,6 +432,8 @@ mod tests {
         assert_eq!(m.badge(), 2, "the playlist counts once");
         m.jobs.get_mut(&3).unwrap().state = State::Failed;
         m.jobs.get_mut(&4).unwrap().state = State::Done;
+        let p = m.jobs.get_mut(&1).unwrap();
+        (p.state, p.items) = (State::Done, Some(download_engine::Items { total: 3, saved: 2, failed: 1 }));
         let e = m.entry(1).unwrap();
         assert_eq!(group(&e.job), Group::NeedsYou, "any failed item needs you");
         assert_eq!(e.job.error.as_deref(), Some("2 of 3 saved, 1 failed"));
@@ -471,8 +507,20 @@ mod tests {
         j.missing_subtitles = vec!["en".into()];
         assert_eq!(row(j.clone(), None), ("Saved without English captions".into(), Tone::Note));
         j.state = State::Failed;
-        j.error = Some("This video is private".into());
-        assert_eq!(row(j, None), ("This video is private".into(), Tone::Bad));
+        j.fail("This video is private".into());
+        assert_eq!(row(j.clone(), None), ("Needs an account".into(), Tone::Bad));
+        assert_eq!(actions(&j), [Act::OpenLink, Act::Remove]);
+        j.fail("HTTP 404".into());
+        assert_eq!(actions(&j), [Act::Remove], "when the action is Remove it is the only one");
+    }
+
+    #[test]
+    fn the_skipped_note_names_three_and_counts_the_rest() {
+        let urls: Vec<String> = (1..=5).map(|n| format!("https://www.example.com/{n}")).collect();
+        assert_eq!(skipped_note(&urls[..1], false), ("1 link skipped: example.com/1 is not supported.".into(), vec![], 0));
+        let (head, shown, more) = skipped_note(&urls, false);
+        assert_eq!((head.as_str(), shown.len(), more), ("5 links skipped. stash does not support them:", 3, 2));
+        assert_eq!(skipped_note(&urls, true).1.len(), 5);
     }
 
     #[test]
