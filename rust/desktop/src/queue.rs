@@ -176,10 +176,14 @@ pub struct Trouble {
     pub fix: Act,
 }
 
+/// A download that waits for YouTube's check to pass.
+pub const PUT_OFF: &str = "YouTube wants a sign-in check. Trying again soon";
+
 pub fn trouble(code: Option<ErrorCode>) -> Trouble {
     use ErrorCode as E;
     let (row, page, fix) = match code.unwrap_or(E::Internal) {
         E::Refused => ("The site refused it", "The site refused the download. This often passes. Try again in a few minutes.", Act::Retry),
+        E::BotCheck => ("YouTube wants a sign-in check", "YouTube asked for a sign-in check. This often passes. Try again in a few minutes.", Act::Retry),
         E::Removed => ("No longer on the site", "This was removed from the site, or the link is wrong.", Act::Remove),
         E::SignIn => ("Needs an account", "The site only shows this to people who are signed in. stash cannot sign in.", Act::OpenLink),
         E::Region => ("Not available in your country", "The site does not show this in your country.", Act::Remove),
@@ -299,6 +303,7 @@ pub fn meta(e: &Entry, size: Option<u64>, base: &str, now: u64) -> (String, Tone
         },
         State::Queued => match e.items {
             Some(i) => format!("Waiting, {} items", i.total),
+            None if j.error_code == Some(ErrorCode::BotCheck) => PUT_OFF.into(),
             None if j.bytes > 0 => format!("Waiting · {}", bytes(j.bytes)),
             None => "Waiting".into(),
         },

@@ -75,6 +75,7 @@ pub fn explain(code: Option<ErrorCode>, error: &str) -> (String, &'static str) {
     let (words, action) = match code {
         None => return (error.to_string(), "retry"),
         Some(Refused) => ("The site refused the download. This often passes. Try again in a few minutes.", "retry"),
+        Some(BotCheck) => ("YouTube asked for a sign-in check. This often passes. Try again in a few minutes.", "retry"),
         Some(Removed) => ("This was removed from the site, or the link is wrong.", "remove"),
         Some(SignIn) => ("The site only shows this to people who are signed in. stash cannot sign in.", "remove"),
         Some(Region) => ("The site does not show this in your country.", "remove"),

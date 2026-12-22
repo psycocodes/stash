@@ -98,7 +98,7 @@ unchanged, and [web/app/HOST.md](../web/app/HOST.md) documents them. All new fie
 | --- | --- |
 | `stage` | `details`, `video`, `audio`, `joining` or `saving`. Only while the job is running or `downloaded`. Never goes backwards within one attempt |
 | `thumbnail` | picture address from the site, or absent |
-| `error_code` | `refused`, `removed`, `sign_in`, `region`, `network`, `disk_full`, `folder_lost`, `unsupported`, `empty` or `internal`. Set with `error`, cleared with it |
+| `error_code` | `refused`, `bot_check`, `removed`, `sign_in`, `region`, `network`, `disk_full`, `folder_lost`, `unsupported`, `empty` or `internal`. Set with `error`, cleared with it |
 | `attempts` | failed tries so far |
 | `missing_subtitles` | caption languages that could not be saved |
 | `items` | playlist only: `{total, saved, failed}` |

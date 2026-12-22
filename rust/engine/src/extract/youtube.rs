@@ -8,6 +8,7 @@
 //! videos are not served to `VISIONOS`; age-restricted and members-only videos need sign-in,
 //! which v1 does not offer.
 
+use crate::errors::{BOT_CHECK, ErrorCode};
 use crate::http::{BROWSER_UA, Http};
 use crate::model::{Extracted, Format, Media, Options, Playlist, PlaylistEntry, Protocol, Subtitle, first_thumbnail};
 use regex::Regex;
@@ -17,6 +18,11 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 pub const NAME: &str = "youtube";
+
+/// Whether `url` leads here, without parsing all of it: asked for every waiting job.
+pub fn is_link(url: &str) -> bool {
+    matches(&crate::http::host_of(url))
+}
 
 pub fn matches(host: &str) -> bool {
     let h = host.trim_start_matches("www.").trim_start_matches("m.").trim_start_matches("music.");
@@ -47,7 +53,22 @@ const CLIENTS: &[Client] = &[
         ua: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
         extra: || json!({"deviceMake": "Apple", "deviceModel": "iPhone16,2", "osName": "iPhone", "osVersion": "18.3.2.22D82"}),
     },
+    // Last: YouTube refuses its media addresses now and then, and it has no live HLS playlist.
+    Client {
+        name: "ANDROID_VR",
+        number: "28",
+        version: "1.65.10",
+        ua: "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+        extra: || json!({"deviceMake": "Oculus", "deviceModel": "Quest 3", "androidSdkVersion": 32, "osName": "Android", "osVersion": "12L"}),
+    },
 ];
+
+#[cfg(not(test))]
+fn origin() -> String {
+    "https://www.youtube.com".into()
+}
+#[cfg(test)]
+use tests::origin;
 
 const WEB_VERSION: &str = "2.20260708.00.00";
 
@@ -117,7 +138,7 @@ pub(crate) fn forget_visitor() {
 
 fn visitor_data(http: &Http, vid: &str) -> Result<(String, Value), String> {
     let page = http.get(
-        &format!("https://www.youtube.com/watch?v={vid}&hl=en&bpctr=9999999999&has_verified=1"),
+        &format!("{}/watch?v={vid}&hl=en&bpctr=9999999999&has_verified=1", origin()),
         &[("Cookie", "SOCS=CAI; PREF=hl=en"), ("Accept-Language", "en"), ("User-Agent", BROWSER_UA)],
     )?;
     let vd = VISITOR_RE
@@ -140,7 +161,7 @@ fn player(http: &Http, c: &Client, vid: &str, vd: &str) -> Result<Value, String>
     m.insert("visitorData".into(), vd.into());
     let body = json!({"context": {"client": client}, "videoId": vid, "contentCheckOk": true, "racyCheckOk": true});
     http.post_json(
-        "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+        &format!("{}/youtubei/v1/player?prettyPrint=false", origin()),
         &[
             ("User-Agent", c.ua),
             ("X-YouTube-Client-Name", c.number),
@@ -152,26 +173,49 @@ fn player(http: &Http, c: &Client, vid: &str, vd: &str) -> Result<Value, String>
     )
 }
 
+/// YouTube asks this address or this visitor to prove it is a person; the video itself is fine.
+fn bot_check(e: &str) -> bool {
+    ErrorCode::of(e) == ErrorCode::BotCheck
+}
+
 fn video(http: &Http, vid: &str) -> Result<Media, String> {
     // A cached visitor ID skips the watch page; if YouTube rejects it, fetch a fresh one once.
     let cached = cached_visitor();
     let fresh = cached.is_none();
-    let (vd, initial) = match cached {
-        Some(vd) => (vd, None),
-        None => visitor_data(http, vid).map(|(v, i)| (v, Some(i)))?,
+    let first = match cached {
+        Some(vd) => video_with(http, vid, &vd, None, false),
+        None => fresh_video(http, vid, false),
     };
-    match video_with(http, vid, &vd, initial) {
-        Err(e) if !fresh => {
-            let (vd, initial) = visitor_data(http, vid)?;
-            video_with(http, vid, &vd, Some(initial)).map_err(|_| e)
+    let e = match first {
+        Err(e) if !fresh || bot_check(&e) => e,
+        r => return r,
+    };
+    let again = if bot_check(&e) {
+        // A new visitor from the other kind of address, as every client: the most that can differ.
+        match fresh_video(&http.ipv4(), vid, true) {
+            Err(e) if e.starts_with("request to ") => fresh_video(http, vid, true), // no IPv4 here
+            r => r,
         }
-        r => r,
-    }
+    } else {
+        fresh_video(http, vid, true)
+    };
+    again.map_err(|e2| {
+        if bot_check(&e2) {
+            forget_visitor();
+        }
+        if e2.starts_with("YouTube says: ") { e2 } else { e }
+    })
+}
+
+fn fresh_video(http: &Http, vid: &str, insist: bool) -> Result<Media, String> {
+    let (vd, initial) = visitor_data(http, vid)?;
+    video_with(http, vid, &vd, Some(initial), insist)
 }
 
 /// `initial` is the watch page's player response when it was fetched; it is fetched only if the
-/// API answer lacks details or captions.
-fn video_with(http: &Http, vid: &str, vd: &str, mut initial: Option<Value>) -> Result<Media, String> {
+/// API answer lacks details or captions. Unless told to `insist`, a bot check ends it: the other
+/// clients would only add requests from a visitor YouTube already doubts.
+fn video_with(http: &Http, vid: &str, vd: &str, mut initial: Option<Value>, insist: bool) -> Result<Media, String> {
     let mut last_reason = String::from("no client returned streams");
     for c in CLIENTS {
         let pr = match player(http, c, vid, vd) {
@@ -185,6 +229,12 @@ fn video_with(http: &Http, vid: &str, vd: &str, mut initial: Option<Value>) -> R
         if status != "OK" {
             let reason = pr.pointer("/playabilityStatus/reason").and_then(Value::as_str).unwrap_or(status);
             last_reason = format!("YouTube says: {reason}");
+            if bot_check(&last_reason) {
+                last_reason = BOT_CHECK.into();
+                if !insist {
+                    break;
+                }
+            }
             continue;
         }
         // A live stream is recorded from its HLS playlist (muxed TS); its adaptive formats are segmented.
@@ -444,6 +494,77 @@ fn playlist(http: &Http, list: &str) -> Result<Extracted, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! { static ORIGIN: std::cell::RefCell<String> = std::cell::RefCell::default(); }
+    pub(super) fn origin() -> String {
+        ORIGIN.with_borrow(|o| if o.is_empty() { "https://www.youtube.com".into() } else { o.clone() })
+    }
+
+    /// A YouTube that asks the first `doubted` visitors for a bot check. Returns what each request was.
+    fn fake(doubted: usize) -> std::sync::Arc<Mutex<Vec<String>>> {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        ORIGIN.set(format!("http://{}", server.local_addr().unwrap()));
+        let log = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let seen = log.clone();
+        std::thread::spawn(move || {
+            let mut visitors = 0;
+            for sock in server.incoming() {
+                let mut sock = BufReader::new(sock.unwrap());
+                let (mut len, mut first, mut line) = (0, String::new(), String::new());
+                while sock.read_line(&mut line).unwrap() > 2 {
+                    if first.is_empty() {
+                        first = line.clone();
+                    }
+                    if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        len = n.trim().parse().unwrap();
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; len];
+                sock.read_exact(&mut body).unwrap();
+                let answer = if first.starts_with("GET /watch") {
+                    visitors += 1;
+                    seen.lock().unwrap().push("page".into());
+                    format!(r#"{{"VISITOR_DATA":"v{visitors}"}}"#)
+                } else {
+                    let c = serde_json::from_slice::<Value>(&body).unwrap()["context"]["client"].take();
+                    seen.lock().unwrap().push(format!("{} {}", c["visitorData"].as_str().unwrap(), c["clientName"].as_str().unwrap()));
+                    let n: usize = c["visitorData"].as_str().unwrap()[1..].parse().unwrap();
+                    if n <= doubted {
+                        json!({"playabilityStatus": {"status": "LOGIN_REQUIRED", "reason": "Sign in to confirm you’re not a bot"}})
+                    } else {
+                        json!({"playabilityStatus": {"status": "OK"}, "videoDetails": {"title": "T"},
+                               "streamingData": {"formats": [{"itag": 18, "url": "https://x/v", "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\""}]}})
+                    }
+                    .to_string()
+                };
+                write!(sock.get_mut(), "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).unwrap();
+            }
+        });
+        log
+    }
+
+    // One test, not three: the visitor is remembered for the whole process.
+    #[test]
+    fn a_bot_check_gets_one_new_visitor_and_then_every_client() {
+        let http = Http::new();
+        forget_visitor();
+        let log = fake(1);
+        assert_eq!(video(&http, "aaaaaaaaaaa").unwrap().title, "T");
+        assert_eq!(*log.lock().unwrap(), ["page", "v1 VISIONOS", "page", "v2 VISIONOS"]);
+
+        // The visitor that passed is used again.
+        log.lock().unwrap().clear();
+        video(&http, "bbbbbbbbbbb").unwrap();
+        assert_eq!(log.lock().unwrap()[0], "v2 VISIONOS");
+
+        forget_visitor();
+        let log = fake(9);
+        assert_eq!(video(&http, "aaaaaaaaaaa").unwrap_err(), BOT_CHECK);
+        assert_eq!(*log.lock().unwrap(), ["page", "v1 VISIONOS", "page", "v2 VISIONOS", "v2 IOS_PRODUCER", "v2 ANDROID_VR"]);
+        assert_eq!(cached_visitor(), None, "a refused visitor is not kept for the next try");
+    }
 
     fn u(s: &str) -> url::Url {
         url::Url::parse(s).unwrap()

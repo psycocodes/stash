@@ -3,7 +3,7 @@
 import { $, $$, IC, sv, esc, anim, reduced, toast, header, size, fmtT, marble, EASE_IN, EASE_OUT, TYPE_COLOUR } from './util.js';
 import { store } from './store.js';
 import { vm, miniFolder, folderPath, speedText, pictureOf, paintPic } from './model.js';
-import { failure, playlistRow, captionsNote, shortLink, stagesOf, STAGES } from './logic.js';
+import { failure, putOff, playlistRow, captionsNote, shortLink, stagesOf, STAGES } from './logic.js';
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const T9 = [['open', 'Open', IC.play], ['share', 'Share', IC.share], ['vault', 'Folder', IC.folder], ['link', 'Link', IC.open]];
@@ -146,7 +146,7 @@ function upd(o, k) {
   const all = stagesOf(o.j), si = o.st === 'saving' ? all.length - 1 : all.indexOf(o.j.stage);
   $$('#stp span', root).forEach((s, i) => { s.className = i < si ? 'd' : i === si ? 'r' : ''; if (i === si) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current') });
   pc.innerHTML = o.st === 'saving' ? '100<small>%</small>' : `${Math.floor(o.p * 100)}<small>%</small>`;
-  cap.textContent = o.st === 'paused' ? `Paused at ${Math.floor(o.p * 100)}%` : DOING[o.j.stage] || WAIT[o.st] || '';
+  cap.textContent = o.st === 'paused' ? `Paused at ${Math.floor(o.p * 100)}%` : DOING[o.j.stage] || putOff(o.j) || WAIT[o.st] || '';
   put('Size', o.total ? `${Math.round(o.bytes / 1e6)}/${size(o.total)}` : size(o.bytes));
 }
 /** The playlist's items: in order while it runs, the failed ones first once it is over. */

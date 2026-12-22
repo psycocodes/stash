@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 pub enum ErrorCode {
     /// The site turned the request away; it often passes later.
     Refused,
+    /// YouTube wants proof that a person is asking. It comes and goes; stash waits and asks again.
+    BotCheck,
     Removed,
     SignIn,
     Region,
@@ -25,6 +27,9 @@ pub enum ErrorCode {
 /// What a job with [`ErrorCode::Empty`] says.
 pub const EMPTY: &str = "Nothing to save in this playlist";
 
+/// What a video says while YouTube answers "Sign in to confirm you're not a bot".
+pub const BOT_CHECK: &str = "YouTube is asking for a sign-in check. This often passes. Try again in a few minutes.";
+
 /// First match wins, so the specific reasons sit above the general ones.
 const WORDS: &[(ErrorCode, &[&str])] = {
     use ErrorCode::*;
@@ -33,7 +38,8 @@ const WORDS: &[(ErrorCode, &[&str])] = {
         (FolderLost, &["choose a folder", "choose it again", "choose your output folder again", "in the output folder", "permission denial", "permission denied", "cannot open the folder", "folder is gone", "read-only file system"]),
         (Empty, &["nothing to save in this playlist", "has no available videos", "has no public episodes", "has no public tracks", "album has no tracks", "collection has no tracks", "list has no files", "folder has no downloadable files", "playlist has no videos", "lists no track", "has no events"]),
         (Region, &["your country", "your region", "in this region", "region-locked", "not available here", "blocks this network", "only available in", "available inside japan", "geo-restricted", "blocked it in your"]),
-        (Refused, &["not a bot", "bot check", "rate-limited", "rate limit", "refused the download", "guest token", "did not include visitor data"]),
+        (BotCheck, &["asking for a sign-in check", "not a bot", "did not include visitor data"]),
+        (Refused, &["bot check", "rate-limited", "rate limit", "refused the download", "guest token"]),
         (Unsupported, &["drm", "sample-aes"]),
         (SignIn, &[
             "sign in", "sign-in", "log in", "login", "an account", "subscriber", "premium", "password", "passcode", "paid", "members", "member-only", "audiomack+",
@@ -73,7 +79,8 @@ mod tests {
         for (e, want) in [
             ("HTTP 403 while downloading", Refused),
             ("The site refused the download (HTTP 410)", Refused),
-            ("YouTube says: Sign in to confirm you’re not a bot", Refused),
+            ("YouTube says: Sign in to confirm you’re not a bot", BotCheck),
+            (BOT_CHECK, BotCheck),
             ("YouTube says: Sign in to confirm your age", SignIn),
             ("YouTube says: Video unavailable", Removed),
             ("YouTube says: This video has been removed by the uploader", Removed),

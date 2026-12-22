@@ -89,6 +89,7 @@ pub fn step(j: &Job) -> usize {
 pub fn caption(j: &Job, folder: &str) -> String {
     let percent = queue::percent(j).unwrap_or(0);
     match j.state {
+        State::Queued if j.error_code == Some(ErrorCode::BotCheck) => queue::PUT_OFF.into(),
         State::Queued => "Waiting for its turn".into(),
         State::Paused => format!("Paused at {percent}%"),
         State::Failed if j.bytes > 0 => format!("Stopped, kept {}", queue::bytes(j.bytes)),

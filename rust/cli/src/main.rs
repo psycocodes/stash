@@ -490,6 +490,7 @@ impl Runner<'_> {
             State::Queued | State::Running => {
                 let line = match j.error.as_deref().filter(|e| !e.is_empty()) {
                     _ if INTERRUPTED.load(Ordering::Relaxed) => format!("#{id} stopped; it continues next time"),
+                    _ if j.error_code == Some(stash_engine::ErrorCode::BotCheck) => format!("#{id} YouTube wants a sign-in check. Trying again in a few minutes"),
                     Some(e) => format!("#{id} will retry: {e}"),
                     None => format!("#{id} will retry"),
                 };

@@ -482,6 +482,7 @@ The client picks the words from `error_code`. A code it does not know counts as 
 | `error_code` | Row | Full page | Action |
 | --- | --- | --- | --- |
 | `refused` | "The site refused it" | "The site refused the download. This often passes. Try again in a few minutes." | Retry |
+| `bot_check` | "YouTube wants a sign-in check" | "YouTube asked for a sign-in check. This often passes. Try again in a few minutes." While it waits to try again by itself: "YouTube wants a sign-in check. Trying again soon" | Retry |
 | `removed` | "No longer on the site" | "This was removed from the site, or the link is wrong." | Remove |
 | `sign_in` | "Needs an account" | "The site only shows this to people who are signed in. stash cannot sign in." | Open link |
 | `region` | "Not available in your country" | "The site does not show this in your country." | Remove |

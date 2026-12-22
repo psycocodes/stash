@@ -261,7 +261,7 @@ internal data class Finished(
     /** Needs the person: it failed, or some of a playlist's items did. */
     val stuck get() = failed || (items?.failed ?: 0) > 0
 
-    val retryable get() = (items?.failed ?: 0) > 0 || errorCode in setOf(null, "refused", "network", "disk_full", "internal")
+    val retryable get() = (items?.failed ?: 0) > 0 || errorCode in setOf(null, "refused", "bot_check", "network", "disk_full", "internal")
 }
 
 internal data class ResultMessage(val title: String, val text: String)
@@ -290,6 +290,7 @@ internal fun needsMessage(stuck: List<Finished>): ResultMessage {
 /** The Queue's row line for an `error_code` (docs/UX-GUIDE.md 7). */
 internal fun errorLine(code: String?): String = when (code) {
     "refused" -> "The site refused it"
+    "bot_check" -> "YouTube wants a sign-in check"
     "removed" -> "No longer on the site"
     "sign_in" -> "Needs an account"
     "region" -> "Not available in your country"

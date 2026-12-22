@@ -30,6 +30,7 @@ export function pillShape(speed, press) {
 /* ---- failures ---- */
 export const ERRORS = {
   refused: ['The site refused it', 'The site refused the download. This often passes. Try again in a few minutes.', 'retry'],
+  bot_check: ['YouTube wants a sign-in check', 'YouTube asked for a sign-in check. This often passes. Try again in a few minutes.', 'retry'],
   removed: ['No longer on the site', 'This was removed from the site, or the link is wrong.', 'remove'],
   sign_in: ['Needs an account', 'The site only shows this to people who are signed in. stash cannot sign in.', 'open'],
   region: ['Not available in your country', 'The site does not show this in your country.', 'remove'],
@@ -40,6 +41,8 @@ export const ERRORS = {
   empty: ['Nothing to save in this playlist', 'Nothing to save in this playlist.', 'remove'],
   internal: ['Something went wrong', 'Something went wrong in stash.', 'retry'],
 };
+/** Why a waiting download was put off, or ''. */
+export const putOff = j => j.state === 'queued' && j.error_code === 'bot_check' ? 'YouTube wants a sign-in check. Trying again soon' : '';
 export function failure(j, web) {
   if (j.state === 'canceled') return { code: 'canceled', short: 'Canceled', long: 'You canceled it.', act: 'retry', detail: '' };
   const code = ERRORS[j.error_code] ? j.error_code : 'internal';

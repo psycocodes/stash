@@ -3,7 +3,7 @@
 import { $, $$, IC, esc, reduced, toast, sheet, header, size, fmtT, EASE_IN, EASE_OUT } from './util.js';
 import { store } from './store.js';
 import { vm, miniFolder, speedText, agoText, today, pictureOf, paintPic } from './model.js';
-import { failure, playlistRow, stageText, captionsNote, shortLink, ERRORS } from './logic.js';
+import { failure, putOff, playlistRow, stageText, captionsNote, shortLink, ERRORS } from './logic.js';
 import { emptyHTML, emptyStart } from './draw.js';
 import * as job from './job.js';
 
@@ -134,7 +134,7 @@ function row(o, g) {
     kind = 'fail'; m = `<span class="m bad">${esc(o.pl ? o.line : f.short)}</span>`;
     acts = (act === 'retry' ? btn(o, 'retry', `Retry ${o.t}`, IC.retry) : act === 'open' ? btn(o, 'link', `Open link for ${o.t}`, 'Open link', 'pill') : act === 'folder' ? btn(o, 'folder', 'Choose folder', 'Choose folder', 'pill') : '') + remove;
   } else if (g === 'now') { m = `<span class="m">Paused${o.pl ? '' : `<span>·</span><span class="mono">${pct(o)}</span>`}</span>`; num = items(o); acts = btn(o, 'resume', `Resume ${o.t}`, PLAY) }
-  else if (g === 'next') { m = `<span class="m">${o.pl ? esc(o.line) : `Waiting${o.bytes ? `<span>·</span><span class="mono">${size(o.bytes)}</span>` : ''}`}</span>`; acts = btn(o, 'now', `Do ${o.t} now`, BOLT + 'Do it now', 'pill bo') }
+  else if (g === 'next') { m = `<span class="m">${o.pl ? esc(o.line) : putOff(o.j) || `Waiting${o.bytes ? `<span>·</span><span class="mono">${size(o.bytes)}</span>` : ''}`}</span>`; acts = btn(o, 'now', `Do ${o.t} now`, BOLT + 'Do it now', 'pill bo') }
   else {
     const cc = captionsNote(o.j.missing_subtitles);
     kind = 'done'; m = `<span class="m">${miniFolder(15)} ${esc(o.fold)}${o.bytes ? `<span>·</span><span class="mono">${size(o.bytes)}</span>` : ''}${o.pl ? `<span>·</span>${esc(o.line)}` : `<span>·</span>${agoText(o.j.updated)}`}</span>${cc ? `<span class="m cc">${esc(cc)}</span>` : ''}`;

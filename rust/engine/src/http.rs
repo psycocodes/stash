@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use ureq::Agent;
+use ureq::config::IpFamily;
 
 type Response = ureq::http::Response<ureq::Body>;
 type RedirectCache = HashMap<String, (Instant, Option<String>)>;
@@ -116,7 +117,17 @@ impl Default for Http {
 
 impl Http {
     pub fn new() -> Self {
-        let agent: Agent = Agent::config_builder()
+        Self { agent: Self::agent(IpFamily::Any), cache: Arc::default(), redirects: Arc::default(), offline: false }
+    }
+
+    /// The same client over IPv4 only.
+    pub fn ipv4(&self) -> Self {
+        Self { agent: Self::agent(IpFamily::Ipv4Only), ..self.clone() }
+    }
+
+    fn agent(family: IpFamily) -> Agent {
+        Agent::config_builder()
+            .ip_family(family)
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_recv_response(Some(Duration::from_secs(30)))
@@ -131,8 +142,7 @@ impl Http {
             .input_buffer_size(64 * 1024)
             .output_buffer_size(32 * 1024)
             .build()
-            .into();
-        Self { agent, cache: Arc::default(), redirects: Arc::default(), offline: false }
+            .into()
     }
 
     /// A client whose every request fails at once: an extractor run with it gets as far as reading the link.

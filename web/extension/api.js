@@ -80,7 +80,7 @@ export async function send(request) {
 
 /** The row lines of UX-GUIDE section 7. A code we do not know counts as `internal`. */
 const ROW = {
-  refused: 'The site refused it', removed: 'No longer on the site', sign_in: 'Needs an account', region: 'Not available in your country',
+  refused: 'The site refused it', bot_check: 'YouTube wants a sign-in check', removed: 'No longer on the site', sign_in: 'Needs an account', region: 'Not available in your country',
   network: 'No connection', disk_full: 'Not enough space', folder_lost: "Can't open the folder", unsupported: 'Not supported',
   empty: 'Nothing to save in this playlist', internal: 'Something went wrong',
 };

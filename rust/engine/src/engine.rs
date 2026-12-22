@@ -2,7 +2,7 @@
 
 use crate::command::{self, Command};
 use crate::download::{self, Error as DlError};
-use crate::extract;
+use crate::extract::{self, youtube};
 use crate::http::Http;
 use crate::errors::{EMPTY, ErrorCode};
 use crate::jobs::{Cut, ExpectedMedia, Job, Kind, Output, Part, Role, Stage, State, Store, now, part_stem, sanitize};
@@ -20,8 +20,8 @@ const MAX_ATTEMPTS: u32 = 3;
 
 /// The job `run_next` starts: the oldest "Do it now" job that waits, else the oldest waiting one.
 /// `held` names jobs that are not to start yet. A playlist's own row never runs: its items do.
-fn next_queued(jobs: &[Job], held: impl Fn(u64) -> bool) -> Option<usize> {
-    let ready = |j: &Job| j.state == State::Queued && j.kind == Kind::Download && !held(j.id);
+fn next_queued(jobs: &[Job], held: impl Fn(&Job) -> bool) -> Option<usize> {
+    let ready = |j: &Job| j.state == State::Queued && j.kind == Kind::Download && !held(j);
     jobs.iter()
         .position(|j| j.priority && ready(j))
         .or_else(|| jobs.iter().position(ready))
@@ -117,6 +117,7 @@ pub struct Engine {
     slots: AtomicUsize,
     /// Failed jobs that try again on their own, and when.
     held: Mutex<HashMap<u64, Instant>>,
+    youtube: Mutex<YoutubePace>,
     /// When progress was last written to disk; progress ticks save at most every `PROGRESS_SAVE`.
     saved: Mutex<Instant>,
     /// Vault folders and their routing rules (`vault.json`).
@@ -147,6 +148,34 @@ fn space_needed(total: Option<u64>, plan: &Plan, on_disk: u64, copy_out: bool) -
 
 /// Seconds before a refused download is tried again; doubled for the last try.
 const REFUSED_WAIT: u64 = 5;
+
+/// The same after a YouTube bot check, which takes minutes to pass. Every YouTube job waits it out.
+const BOT_CHECK_WAIT: u64 = 180;
+
+/// YouTube doubts a guest who asks for video after video, so a long list starts one every `YOUTUBE_GAP`
+/// after the first `YOUTUBE_BURST`. About 300 an hour is the known limit for a guest.
+const YOUTUBE_GAP: Duration = Duration::from_secs(10);
+const YOUTUBE_BURST: u32 = 5;
+
+/// When YouTube jobs may start. "Do it now" does not wait for it.
+#[derive(Default)]
+struct YoutubePace {
+    /// When every start so far would have happened, had they all been `YOUTUBE_GAP` apart.
+    paid_until: Option<Instant>,
+    /// Set by a bot check.
+    blocked_until: Option<Instant>,
+}
+
+impl YoutubePace {
+    fn must_wait(&self, now: Instant) -> bool {
+        self.blocked_until.is_some_and(|t| t > now)
+            || self.paid_until.is_some_and(|t| t.saturating_duration_since(now) > YOUTUBE_GAP * (YOUTUBE_BURST - 1))
+    }
+
+    fn started(&mut self, now: Instant) {
+        self.paid_until = Some(self.paid_until.map_or(now, |t| t.max(now)) + YOUTUBE_GAP);
+    }
+}
 
 const PROGRESS_SAVE: Duration = Duration::from_secs(2);
 
@@ -191,6 +220,7 @@ impl Engine {
             draining: AtomicBool::new(false),
             slots: AtomicUsize::new(1),
             held: Mutex::default(),
+            youtube: Mutex::default(),
             saved: Mutex::new(Instant::now()),
             vault: Mutex::new(vault),
             thumbs: crate::thumbs::Thumbs::new(dir),
@@ -490,6 +520,9 @@ impl Engine {
         }
         drop(st);
         self.held.lock().unwrap().remove(&id);
+        if matches!(action, "resume" | "retry") {
+            self.youtube.lock().unwrap().blocked_until = None; // asked for by hand: try at once
+        }
         if let Some(f) = flag && matches!(action, "pause" | "cancel" | "remove") {
             f.store(true, Ordering::Relaxed);
         }
@@ -605,10 +638,15 @@ impl Engine {
                 let mut held = self.held.lock().unwrap();
                 held.retain(|_, until| *until > Instant::now());
                 let mut cancels = self.cancels.lock().unwrap();
+                let mut youtube = self.youtube.lock().unwrap();
+                let pause = youtube.must_wait(Instant::now());
                 // A job stopped and started again at once waits until its worker has let go of it.
-                match next_queued(&st.jobs, |id| held.contains_key(&id) || cancels.contains_key(&id)) {
+                match next_queued(&st.jobs, |j| held.contains_key(&j.id) || cancels.contains_key(&j.id) || pause && !j.priority && youtube::is_link(&j.url)) {
                     Some(i) => {
                         let j = &mut st.jobs[i];
+                        if youtube::is_link(&j.url) {
+                            youtube.started(Instant::now());
+                        }
                         j.state = State::Running;
                         j.clear_error();
                         j.stage = Some(Stage::Details);
@@ -617,7 +655,7 @@ impl Engine {
                         cancels.insert(j.id, flag.clone());
                         break (j.id, j.url.clone(), j.options.clone());
                     }
-                    // Nothing waits at all; otherwise a job is only held for a moment.
+                    // Nothing waits at all; otherwise a job is only held for a while.
                     None => _ = next_queued(&st.jobs, |_| false)?,
                 }
             }
@@ -644,39 +682,53 @@ impl Engine {
                     let _ = std::fs::remove_dir_all(self.work_dir(id));
                 }
             }
-            Err(error) => {
-                // A refusal gets longer: asking again at once is what got it refused.
-                let (e, wait) = match error {
-                    DlError::Failed(e) => {
-                        let wait = transient(&e).then_some(2);
-                        (e, wait)
-                    }
-                    DlError::Expired(code) => (format!("The site refused the download (HTTP {code})"), Some(REFUSED_WAIT)),
-                    DlError::Canceled => unreachable!(),
-                };
-                let mut st = self.store.lock().unwrap();
-                if let Some(j) = st.get(id) {
-                    // Count failures, not starts: a restart after process death must not use up retries.
-                    j.attempts += 1;
-                    let round = j.attempts % MAX_ATTEMPTS;
-                    let retry = wait.filter(|_| round > 0);
-                    if j.state == State::Running {
-                        j.state = if retry.is_some() { State::Queued } else { State::Failed };
-                    }
-                    j.fail(e);
-                    j.updated = now();
-                    if let Some(wait) = retry {
-                        self.held.lock().unwrap().insert(id, Instant::now() + Duration::from_secs(wait << (round - 1)));
-                    }
-                }
-                drop(st);
-                self.save();
+            Err(DlError::Expired(code)) => self.failed(id, format!("The site refused the download (HTTP {code})"), Some(REFUSED_WAIT)),
+            Err(DlError::Failed(e)) => {
+                let wait = if ErrorCode::of(&e) == ErrorCode::BotCheck { Some(BOT_CHECK_WAIT) } else { transient(&e).then_some(2) };
+                self.failed(id, e, wait);
             }
         }
         if self.store.lock().unwrap().get(id).is_none() {
             let _ = std::fs::remove_dir_all(self.work_dir(id)); // removed while it ran
         }
         Some(id)
+    }
+
+    /// Record a failed try of `id`. With `wait` seconds it is worth another, until its tries are used up.
+    fn failed(&self, id: u64, e: String, wait: Option<u64>) {
+        let mut st = self.store.lock().unwrap();
+        let mut gave_up = false;
+        if let Some(j) = st.get(id) {
+            // Count failures, not starts: a restart after process death must not use up retries.
+            j.attempts += 1;
+            let round = j.attempts % MAX_ATTEMPTS;
+            let retry = wait.filter(|_| round > 0);
+            if j.state == State::Running {
+                j.state = if retry.is_some() { State::Queued } else { State::Failed };
+            }
+            j.fail(e.clone());
+            j.updated = now();
+            let bot_check = j.error_code == Some(ErrorCode::BotCheck);
+            if let Some(wait) = retry {
+                // Longer each time: asking again at once is what got it refused.
+                let until = Instant::now() + Duration::from_secs(wait << (round - 1));
+                self.held.lock().unwrap().insert(id, until);
+                if bot_check {
+                    self.youtube.lock().unwrap().blocked_until = Some(until);
+                }
+            }
+            gave_up = bot_check && retry.is_none();
+        }
+        if gave_up {
+            // The check is about this address, not this video: the rest of the list would only prolong it.
+            for j in st.jobs.iter_mut().filter(|j| j.state == State::Queued && j.kind == Kind::Download && youtube::is_link(&j.url)) {
+                j.state = State::Failed;
+                j.fail(e.clone());
+                j.updated = now();
+            }
+        }
+        drop(st);
+        self.save();
     }
 
     /// Run queued jobs on `workers` threads until none is left (playlist items included, as
@@ -1158,6 +1210,50 @@ mod tests {
                   "This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported", "Unsupported link", "ARTE: Cette vidéo n'est plus disponible.", "HTTP 5"] {
             assert!(!super::transient(e), "{e}");
         }
+    }
+
+    #[test]
+    fn a_long_youtube_list_starts_a_few_and_then_one_at_a_time() {
+        use super::{YOUTUBE_BURST, YOUTUBE_GAP, YoutubePace};
+        let (mut pace, t) = (YoutubePace::default(), std::time::Instant::now());
+        for _ in 0..YOUTUBE_BURST {
+            assert!(!pace.must_wait(t));
+            pace.started(t);
+        }
+        assert!(pace.must_wait(t));
+        assert!(!pace.must_wait(t + YOUTUBE_GAP));
+        pace.started(t + YOUTUBE_GAP);
+        assert!(pace.must_wait(t + YOUTUBE_GAP));
+    }
+
+    #[test]
+    fn a_bot_check_makes_all_of_youtube_wait_and_then_give_up() {
+        use super::{BOT_CHECK_WAIT, Engine, ErrorCode, Options, State};
+        let dir = std::env::temp_dir().join(format!("dl-bot-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let e = Engine::open(&dir, Default::default()).unwrap();
+        let links = "https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb https://example.com/file";
+        let id: Vec<u64> = e.submit(links, &Options::default()).unwrap().iter().map(|j| j.id).collect();
+        let waits = || e.youtube.lock().unwrap().must_wait(std::time::Instant::now());
+        let state = |id: u64| e.jobs().into_iter().find(|j| j.id == id).map(|j| (j.state, j.error_code)).unwrap();
+        let refuse = || {
+            e.update(id[0], |j| j.state = State::Running);
+            e.failed(id[0], crate::errors::BOT_CHECK.into(), Some(BOT_CHECK_WAIT));
+        };
+        refuse();
+        assert_eq!(state(id[0]), (State::Queued, Some(ErrorCode::BotCheck)));
+        assert!(waits());
+        assert_eq!(state(id[1]), (State::Queued, None));
+        refuse();
+        assert_eq!(state(id[0]).0, State::Queued);
+        refuse();
+        for i in 0..2 {
+            assert_eq!(state(id[i]), (State::Failed, Some(ErrorCode::BotCheck)));
+        }
+        assert_eq!(state(id[2]), (State::Queued, None), "other sites carry on");
+        e.control(id[1], "retry").unwrap();
+        assert!(!waits(), "a retry by hand does not wait");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
