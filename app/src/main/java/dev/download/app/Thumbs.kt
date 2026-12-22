@@ -2,8 +2,10 @@ package dev.download.app
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
 import android.util.Size
@@ -28,11 +30,22 @@ internal object Thumbs {
 
     fun remote(ctx: Context, url: String): String? = cached(ctx, url) { StashThumbnails.fetch(url) }
 
-    /** Android makes the picture itself (photo, GIF, video frame, audio cover); a PDF's first page is drawn here. */
+    /** Android makes the picture of a photo or GIF; videos and audio covers too, but not from every folder. */
     fun file(ctx: Context, uri: Uri): String? = cached(ctx, "$uri ${stamp(ctx, uri)}") {
         val cr = ctx.contentResolver
         if (cr.getType(uri) == "application/pdf") cr.openFileDescriptor(uri, "r")?.use(::firstPage)
-        else cr.loadThumbnail(uri, Size(SIDE, SIDE), null)
+        else runCatching { cr.loadThumbnail(uri, Size(SIDE, SIDE), null) }.getOrNull() ?: fromMedia(ctx, uri)
+    }
+
+    private fun fromMedia(ctx: Context, uri: Uri): Bitmap? {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(ctx, uri)
+            val cover = r.embeddedPicture ?: return r.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, SIDE, SIDE)
+            return BitmapFactory.decodeByteArray(cover, 0, cover.size)
+        } finally {
+            r.release()
+        }
     }
 
     private fun stamp(ctx: Context, uri: Uri): Long =

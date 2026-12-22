@@ -63,6 +63,7 @@ object Finalizer {
         val legacyPair = video != null && audio != null
         val needsVideo = expected?.getBoolean("video") ?: legacyPair
         val needsAudio = expected?.getBoolean("audio") ?: legacyPair
+        Core.ok(Core.stage(id, if (legacyPair) "joining" else "saving"))
         val duration = expected?.optLong("duration_seconds", 0L) ?: 0L
         fun validateMedia(file: File, removeOnError: Boolean) {
             if (needsVideo || needsAudio) {
@@ -104,7 +105,6 @@ object Finalizer {
             }
         }
         if (video != null && audio != null) {
-            Core.ok(Core.stage(id, "joining"))
             val merged = File(video.file.parentFile, "merged.$wanted")
             try {
                 mux(listOf(video.file to "video/", audio.file to "audio/"), merged, containerFor(wanted))
