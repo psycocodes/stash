@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash: from a link to a file</title>
+<meta name="description" content="Scroll to watch a link come apart and come back together as a file: stash reads the page, fetches the best version, joins video and sound, and files it on your own device.">
+<meta property="og:title" content="stash: from a link to a file"><meta property="og:description" content="A link is just an address. stash turns it into the file, filed on your own device.">
+<meta property="og:image" content="og.jpg"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0d0d0d">
+<meta name="claude:search" content="stash landing page, storyboard version. One scroll-driven scene: a link's characters break into squares, split into video and audio streams, fill up as they download, join into the picture and drop into a Vault folder. It follows the scroll both ways and never pins you. Below: why stash exists, the ways in, the Vault, downloads and questions on a hairline grid.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Crect width='22' height='26' fill='%230d0d0d'/%3E%3Cg fill='%23ff6b5e'%3E%3Crect x='9' y='1' width='4' height='4'/%3E%3Crect x='9' y='5' width='4' height='4'/%3E%3Crect x='9' y='9' width='4' height='4'/%3E%3Crect x='1' y='13' width='4' height='4'/%3E%3Crect x='9' y='13' width='4' height='4'/%3E%3Crect x='17' y='13' width='4' height='4'/%3E%3Crect x='5' y='17' width='4' height='4'/%3E%3Crect x='9' y='17' width='4' height='4'/%3E%3Crect x='13' y='17' width='4' height='4'/%3E%3Crect x='9' y='21' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="fonts/syne.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="common/base.css">
+<style>
+@font-face{font-family:Syne;src:url(fonts/syne.woff2) format('woff2');font-weight:400 800;font-display:swap}
+@font-face{font-family:JBM;src:url(fonts/jbm-400.woff2) format('woff2');font-weight:400;font-display:swap}
+:root{--bg:#0d0d0d;--tx:#f2f2f0;--t2:#b4b4b0;--t3:#8a8a86;--gl:#ffffff1c;--sq:#ff6b5e;--cellbg:#0d0d0d;--video:#ff6b5e;--audio:#5fd39a;--photo:#7fa8ff;--gif:#ffc466;--list:#b08cff;--ac:#9FF0E4;--mono:JBM,ui-monospace,monospace;--in:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--tx);font-family:Syne,system-ui,sans-serif;-webkit-font-smoothing:antialiased;text-size-adjust:100%}
+body{overflow-x:hidden}
+a{color:inherit}button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--video);outline-offset:3px}
+#stash-toast{font-family:Syne,sans-serif}
+.tick{font:400 12px/1 var(--mono)!important;letter-spacing:.04em;text-transform:none;color:var(--t3)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:48px;padding:0 22px;border-radius:24px;border:0;cursor:pointer;font:700 15px Syne,sans-serif;text-decoration:none;white-space:nowrap;background:var(--tx);color:#0d0d0d}
+.btn small{font:400 12px var(--mono);opacity:.6}
+.btn.o{background:transparent;color:var(--tx);box-shadow:inset 0 0 0 1.5px #ffffff40}
+.bar{position:fixed;inset:0 0 auto;z-index:30;display:flex;align-items:center;gap:16px;padding:calc(12px + env(safe-area-inset-top)) clamp(18px,3vw,40px) 12px}
+.brand{display:flex;align-items:center;gap:9px;font:800 19px Syne,sans-serif;letter-spacing:-.02em;text-decoration:none}
+.brand svg{width:14px;height:17px}
+.bar nav{display:flex;gap:4px;margin-left:auto}
+.bar nav a{font:400 12px var(--mono);color:var(--t2);text-decoration:none;padding:10px}
+.bar .btn{height:40px;font-size:14px;padding:0 16px}
+.bar.solid{background:#0d0d0dd9;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 1px 0 var(--gl)}
+@media (max-width:760px){.bar nav{display:none}.bar .btn{margin-left:auto}}
+/* the scene */
+.scene{position:relative;height:560vh;height:560svh}
+.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
+.stage .grid{position:absolute;inset:0;background-image:linear-gradient(#ffffff0a 1px,transparent 1px),linear-gradient(90deg,#ffffff0a 1px,transparent 1px);background-size:48px 48px;background-position:center}
+.p{position:absolute;left:0;top:0;width:var(--s);height:var(--s);will-change:transform;display:grid;place-items:center;font:400 var(--fs) var(--mono);color:var(--tx);border-radius:2px;background-repeat:no-repeat}
+.caps{position:absolute;left:clamp(18px,3vw,40px);bottom:calc(28px + env(safe-area-inset-bottom));width:min(560px,calc(100% - 36px))}
+.cap{position:absolute;left:0;bottom:0;width:100%;opacity:0;transform:translateY(12px);transition:opacity .2s,transform .4s var(--in);pointer-events:none}
+.cap.on{pointer-events:auto;transition-delay:.12s}
+.cap.on{opacity:1;transform:none}
+.cap .n{font:400 12px var(--mono);color:var(--video)}
+.cap h1,.cap h2{font:800 clamp(36px,5vw,72px)/.94 Syne,sans-serif;letter-spacing:-.04em;margin-top:8px}
+.cap p{margin-top:12px;color:var(--t2);font:400 clamp(15px,1.3vw,18px)/1.5 Syne,sans-serif;max-width:36ch}
+.cap .ctas{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+.rail{position:absolute;right:clamp(18px,3vw,40px);top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:10px}
+.rail i{width:10px;height:10px;border:1.5px solid var(--t3);border-radius:2px;transition:background .3s,border-color .3s}
+.rail i.on{background:var(--video);border-color:var(--video)}
+.folder{position:absolute;width:var(--fw);height:calc(var(--fw)*.78);opacity:0;will-change:transform,opacity}
+.folder .back{position:absolute;inset:0;background:linear-gradient(150deg,#5b3cf0,#ff6b5e 70%,#ffc466);border-radius:14px;clip-path:polygon(0 10%,0 100%,100% 100%,100% 20%,42% 20%,36% 10%)}
+.folder .front{position:absolute;left:0;right:0;bottom:0;top:52%;background:#1c1c1c;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:inset 0 1px 0 #ffffff14}
+.folder .front b{font:700 15px Syne,sans-serif}.folder .front small{font:400 11px var(--mono);color:var(--t3)}
+.label{position:absolute;font:400 12px var(--mono);color:var(--t2);opacity:0;white-space:nowrap}
+.cue{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);font:400 11px var(--mono);color:var(--t3);transition:opacity .3s}
+@media (max-width:760px){.rail{top:auto;bottom:auto;top:76px;transform:none;flex-direction:row}.cue{display:none}}
+/* sections */
+.head{padding:clamp(64px,9vw,128px) clamp(22px,3vw,44px) clamp(28px,3vw,44px)}
+.head h2{font:800 clamp(40px,6vw,88px)/.92 Syne,sans-serif;letter-spacing:-.04em;margin-top:14px;max-width:15ch}
+.head p{margin-top:16px;color:var(--t2);font-size:17px;line-height:1.5;max-width:46ch}
+.pad{padding:clamp(22px,3vw,40px)}
+.c2{grid-template-columns:repeat(2,minmax(0,1fr))}.c3{grid-template-columns:repeat(3,minmax(0,1fr))}.c5{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:900px){.c5{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){.c2,.c3,.c5{grid-template-columns:1fr}}
+.quote{font:700 clamp(26px,3vw,40px)/1.15 Syne,sans-serif;letter-spacing:-.025em}
+.quote span{color:var(--video)}
+.wants{list-style:none;padding:0;margin-top:22px}
+.wants li{display:flex;gap:12px;align-items:baseline;font:600 19px Syne;padding:10px 0;border-top:1px solid var(--gl)}
+.wants li i{width:8px;height:8px;flex:none;border-radius:2px;background:var(--c)}
+.storytxt p{color:var(--t2);font-size:17px;line-height:1.6}
+.storytxt p+p{margin-top:14px}
+.storytxt .turn{color:var(--tx);font-weight:600}
+.storytxt .light{font-size:14px;color:var(--t3)}
+.way{min-height:220px;display:flex;flex-direction:column;gap:10px}
+.way b{font:800 26px Syne;letter-spacing:-.03em}
+.way p{color:var(--t2);font-size:15px;line-height:1.5}
+.way code{font:400 13px var(--mono);background:#1a1a1a;padding:8px 10px;border-radius:6px;color:var(--tx);display:inline-block}
+.way small{margin-top:auto;font:400 12px var(--mono);color:var(--t3)}
+.way .dot{width:12px;height:12px;border-radius:3px;background:var(--c)}
+table.rt{width:100%;border-collapse:collapse}
+.rt td,.rt th{padding:16px clamp(16px,2vw,28px);border-bottom:1px solid var(--gl);text-align:left;vertical-align:top}
+.rt th{font:400 12px var(--mono);color:var(--t3);font-weight:400}
+.rt td:first-child{font:400 14px var(--mono);color:var(--t2)}
+.rt td.f{font:700 18px Syne}
+.rt td.w{color:var(--t3);font-size:14px}
+@media (max-width:640px){.rt .w{display:none}}
+.mine{display:flex;flex-direction:column;gap:18px;justify-content:space-between;background:linear-gradient(140deg,#2a1210,#0d0d0d 60%)}
+.mine h3{font:800 clamp(34px,4vw,56px)/1 Syne;letter-spacing:-.04em}
+.mine .btn{align-self:flex-start;height:56px;font-size:17px}
+.mine p{color:var(--t3);font-size:14px;line-height:1.5;max-width:44ch}
+.build{display:flex;flex-direction:column;gap:6px;text-decoration:none;min-height:140px}
+.build b{font:700 18px Syne}.build small{color:var(--t2);font-size:14px;line-height:1.45}.build .sz{margin-top:auto;font:400 12px var(--mono);color:var(--t3)}
+.build:hover{background:#151515}
+.qs dt{font:700 18px Syne}.qs dd{margin:8px 0 0;color:var(--t2);line-height:1.55;font-size:15px}
+footer{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:28px clamp(22px,3vw,44px) calc(28px + env(safe-area-inset-bottom));font:400 12px var(--mono);color:var(--t3)}
+footer nav{display:flex;gap:16px;margin-left:auto}footer a{text-decoration:none}
+.rm .scene{height:auto}.rm .stage{position:relative;height:100svh}
+</style>
+<script src="common/base.js"></script>
+</head>
+<body>
+<a class="skip" href="#why">Skip to content</a>
+<header class="bar" id="bar"><a class="brand" href="#top" aria-label="stash, back to top"><span id="m1"></span>stash</a>
+  <nav aria-label="Sections"><a href="#why">why</a><a href="#ways">ways in</a><a href="#vault">vault</a><a href="#get">get</a></nav><a class="btn" href="#get">Get stash</a></header>
+<main>
+<section class="scene" id="top" aria-label="How a link becomes a file">
+  <div class="stage" id="stage">
+    <div class="grid" aria-hidden="true"></div>
+    <div class="folder" id="fback" aria-hidden="true"><div class="back"></div></div>
+    <div id="parts" aria-hidden="true"></div>
+    <div class="folder" id="folder" aria-hidden="true"><div class="front"><b>YouTube</b><small>↻ youtube.com</small></div></div>
+    <span class="label" id="lv" aria-hidden="true">video · 1080p</span><span class="label" id="la" aria-hidden="true">audio · 128 kb/s</span>
+    <div class="rail" aria-hidden="true" id="rail"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="caps" id="caps">
+      <div class="cap on"><span class="n">01 / a link</span><h1>A link is just an address.</h1><p>Paste it or share it to stash, and scroll to watch what happens to it.</p><div class="ctas"><a class="btn" href="#get">Get stash</a><a class="btn o" href="#why">Why it exists</a></div></div>
+      <div class="cap"><span class="n">02 / read</span><h2>stash reads the page.</h2><p>It finds every stream behind the link, from more than a hundred sites.</p></div>
+      <div class="cap"><span class="n">03 / fetch</span><h2>It fetches the best version.</h2><p>Video and sound come down side by side, on your own device.</p></div>
+      <div class="cap"><span class="n">04 / join</span><h2>It joins them into one file.</h2><p>No server in between, and no account.</p></div>
+      <div class="cap"><span class="n">05 / file</span><h2>Yours. Filed.</h2><p>It lands in the folder whose rule it matches. This one is named YouTube.</p><div class="ctas"><a class="btn" href="#get">Get stash</a></div></div>
+    </div>
+    <span class="cue" id="cue" aria-hidden="true">scroll · it runs both ways</span>
+  </div>
+</section>
+<div class="rails">
+<section class="rs" id="why" aria-labelledby="why-h">
+  <div class="head"><p class="tick">why it exists</p><h2 id="why-h"></h2></div>
+  <div class="cells c2">
+    <div class="cell pad"><p class="quote"><span>“</span><span id="short" style="color:inherit"></span><span>”</span></p><ul class="wants" id="wants"></ul></div>
+    <div class="cell pad storytxt"><p id="pain"></p><p class="turn" id="turn"></p><p class="light" id="light"></p></div>
+  </div>
+</section>
+<section class="rs" id="ways" aria-labelledby="ways-h">
+  <div class="head"><p class="tick">ways in</p><h2 id="ways-h">However the link reaches you.</h2></div>
+  <div class="cells c5" id="ways-c"></div>
+</section>
+<section class="rs" id="vault" aria-labelledby="vault-h">
+  <div class="head"><p class="tick">the vault</p><h2 id="vault-h">Every file in its folder.</h2><p>A folder's rule comes from its name. Call it YouTube and it takes youtube.com. Call it Music and it takes audio from anywhere.</p></div>
+  <div class="cells" style="grid-template-columns:1fr"><div class="cell"><table class="rt"><thead><tr><th scope="col">link</th><th scope="col">kind</th><th scope="col">lands in</th><th scope="col" class="w">because</th></tr></thead><tbody id="rules"></tbody></table></div></div>
+</section>
+<section class="rs" id="get" aria-labelledby="get-h">
+  <div class="head"><p class="tick">get stash</p><h2 id="get-h">Take it with you.</h2></div>
+  <div class="cells c3" id="builds"></div>
+</section>
+<section class="rs" id="faq" aria-labelledby="faq-h">
+  <div class="head"><p class="tick">questions</p><h2 id="faq-h">Short answers.</h2></div>
+  <dl class="cells c3 qs" id="qs" style="margin:0"></dl>
+</section>
+<footer class="rs"><span>stash · private test builds · 0.2.0</span><nav aria-label="Footer"><a href="#why">why</a><a href="#vault">vault</a><a href="#get">get</a><a href="#top">top</a></nav></footer>
+</div>
+</main>
+<noscript><style>.cap{position:relative;opacity:1;transform:none;margin-top:24px}.caps{position:relative;padding:100px 20px}.scene{height:auto}.stage{position:relative;height:auto}</style></noscript>
+<script>
+const S=STASH,$=s=>document.querySelector(s);
+const sq=c=>`<svg viewBox="0 0 22 26" aria-hidden="true">${S.ARW.map(([a,b])=>`<rect x="${1+a*4}" y="${1+b*4}" width="3.6" height="3.6" rx=".6" fill="${c}"/>`).join('')}</svg>`;
+$('#m1').innerHTML=sq('#ff6b5e');
+// sections
+$('#why-h').textContent=S.WHY.title;$('#short').textContent=S.WHY.short;
+const cols=['var(--video)','var(--audio)','var(--gif)'];$('#wants').innerHTML=S.WHY.wants.map((w,i)=>`<li style="--c:${cols[i]}"><i></i>${w}</li>`).join('');
+$('#pain').textContent=S.WHY.pain;$('#turn').textContent=S.WHY.turn;$('#light').textContent=S.WHY.light;
+const wc=['var(--video)','var(--audio)','var(--ac)','var(--gif)','var(--list)'];
+$('#ways-c').innerHTML=S.WAYS.map((w,i)=>`<div class="cell pad way" style="--c:${wc[i]}"><span class="dot"></span><b>${w.name}</b>${w.code?`<code>${w.line}</code>`:`<p>${w.line}</p>`}<small>${w.where}</small></div>`).join('');
+$('#rules').innerHTML=S.RULES.map(r=>`<tr><td>${r.src}</td><td>${r.type}</td><td class="f">${r.folder}</td><td class="w">${r.why}</td></tr>`).join('');
+const d=S.device(),mine=S.BUILDS.find(b=>b.id===d.build);
+$('#builds').innerHTML=`<div class="cell pad mine"><p class="tick">this device · ${d.label}</p><h3>${mine?mine.name:'Every build'}</h3><a class="btn" href="${mine?'#':'#builds'}" ${mine?'data-get':''}>${mine?S.ctaLabel()+' <small>'+(mine.size||mine.file)+'</small>':'See them below'}</a><p>${(d.note?d.note+' ':'')}Version 0.2.0, private test builds. ${S.notLive}</p></div>`+
+ S.BUILDS.filter(b=>b!==mine).map(b=>`<a class="cell pad build" href="#" data-get><b>${b.name}</b><small>${b.what}</small><span class="sz">${b.file}${b.size?' · '+b.size:''}</span></a>`).join('');
+$('#qs').innerHTML=S.FAQ.map(([q,a])=>`<div class="cell pad"><dt>${q}</dt><dd>${a}</dd></div>`).join('');
+S.wireGets();S.vertices();
+// ---------- the scene: 96 squares that move between five layouts as you scroll ----------
+const LINK='youtube.com/watch?v=x7Lr2kQf9aE';const N=96,COLS=12,ROWS=8;
+const parts=$('#parts'),stage=$('#stage'),scene=$('#top');
+parts.innerHTML=Array.from({length:N},(_,i)=>`<div class="p">${i<LINK.length?LINK[i]:''}</div>`).join('');
+const P=[...parts.children];let W,H,s,L=[];
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;const cl=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+function layouts(){W=stage.clientWidth;H=stage.clientHeight;const small=W<760;
+  s=Math.floor(Math.min(W/(small?15:24),H/16));stage.style.setProperty('--s',s+'px');parts.style.setProperty('--fs',Math.round(s*.62)+'px');
+  const cx=small?W/2:W*.62,cy=small?H*.36:H*.45;
+  // 0: the link, as a line of characters
+  const lw=small?14:20,l0=P.map((_,i)=>{const r=Math.floor(i/lw),c=i%lw;const rows=Math.ceil(LINK.length/lw);return i<LINK.length?{x:cx-(lw*s*.62)/2+c*s*.62,y:cy-rows*s*.6+r*s*1.2,sc:1,a:1}:{x:cx+(Math.random()-.5)*s*4,y:cy+(Math.random()-.5)*s*4,sc:0,a:0}});
+  // 1: a grid, split into video (top) and audio (bottom)
+  const gw=COLS*s*1.15,l1=P.map((_,i)=>{const r=Math.floor(i/COLS),c=i%COLS;return{x:cx-gw/2+c*s*1.15,y:cy-ROWS*s*.62+r*s*1.15+(r>=4?s*.9:0),sc:.86,a:1}});
+  // 2: two long bars, side by side streams
+  const per=N/2,bw=Math.min(W*(small?.9:.62),per*s*.52),l2=P.map((_,i)=>{const row=i<per?0:1,c=i%per;return{x:cx-bw/2+c*(bw/per),y:cy-s*1.2+row*s*2.4,sc:.42,a:1}});
+  // 3: joined into one picture, tight grid
+  const tg=s*1.02,l3=P.map((_,i)=>{const r=Math.floor(i/COLS),c=i%COLS;return{x:cx-COLS*tg/2+c*tg,y:cy-ROWS*tg/2+r*tg,sc:1.02,a:1}});
+  // 4: dropped into the folder
+  const fw=Math.min(W*.42,small?200:260);const fx=cx-fw/2,fy=cy-fw*.1;
+  const l4=P.map((_,i)=>{const r=Math.floor(i/COLS),c=i%COLS;const t=fw*.8/COLS;return{x:fx+fw*.1+c*t,y:fy+fw*.06+r*t,sc:t/s,a:1}});
+  L=[l0,l1,l2,l3,l4];
+  ['#folder','#fback'].forEach(q=>{const f=$(q);f.style.setProperty('--fw',fw+'px');f.style.left=fx+'px';f.style.top=fy+'px'});
+  $('#lv').style.left=(cx-bw/2)+'px';$('#lv').style.top=(cy-s*2.6)+'px';$('#la').style.left=(cx-bw/2)+'px';$('#la').style.top=(cy+s*1.9)+'px';
+  P.forEach((p,i)=>{const r=Math.floor(i/COLS),c=i%COLS;p.style.backgroundImage='url(img/ink.webp)';p.style.backgroundSize=`${COLS*s}px ${ROWS*s}px`;p.style.backgroundPosition=`${-c*s}px ${-r*s}px`})}
+const COL=(i)=>Math.floor(i/COLS)<4?[255,107,94]:[95,211,154];
+let last=-1;
+function render(p){// p: 0..1 across the scene
+  const seg=cl(p*4.9,0,4.0),k=Math.floor(Math.min(seg,3.999)),t=seg-k;const A=L[k],B=L[k+1];
+  for(let i=0;i<N;i++){const st=(i%COLS)/COLS*.35+(Math.floor(i/COLS)/ROWS)*.15;const e=ease(cl((t-st*.6)/(1-.5)));
+    const a=A[i],b=B[i];const x=a.x+(b.x-a.x)*e,y=a.y+(b.y-a.y)*e,sc=a.sc+(b.sc-a.sc)*e,al=a.a+(b.a-a.a)*e;
+    const el=P[i];el.style.transform=`translate(${x}px,${y}px) scale(${sc})`;el.style.opacity=al;
+    // look: characters, then colour squares, then filling bars, then the picture
+    const char=k===0?1-e:0;el.style.color=`rgba(242,242,240,${char})`;
+    const [r,g,bb]=COL(i);let fill=0,img=0;
+    if(k===0)fill=e*.9;else if(k===1){const c=(i%(N/2))/(N/2);fill=c<e*1.1?.95:.22}else if(k===2){fill=.95;img=e>.55?1:0}else img=1;
+    el.style.backgroundColor=`rgba(${r},${g},${bb},${fill})`;
+    el.style.backgroundImage=img>0?'url(img/ink.webp)':'none';el.style.borderRadius=k>=2&&e>.5?'0':'2px';if(img>0)el.style.backgroundBlendMode='normal';
+  }
+  const fe=k===3?ease(cl((t-.1)/.4)):0;['#folder','#fback'].forEach(q=>{const fo=$(q);fo.style.opacity=fe;fo.style.transform=`translateY(${(1-fe)*30}px)`});
+  const lab=k===1?cl(t*3):k===2?1-cl((t-.6)*3):0;$('#lv').style.opacity=lab;$('#la').style.opacity=lab;
+  const step=Math.min(4,Math.round(seg));if(step!==last){last=step;document.querySelectorAll('.cap').forEach((c,j)=>{c.classList.toggle('on',j===step);c.setAttribute('aria-hidden',j!==step)});document.querySelectorAll('#rail i').forEach((r,j)=>r.classList.toggle('on',j<=step))}
+  $('#cue').style.opacity=p<.04?1:0}
+function onScroll(){const r=scene.getBoundingClientRect();const tot=scene.offsetHeight-innerHeight;const p=S.RM||tot<=0?1:cl(-r.top/tot);render(p);$('#bar').classList.toggle('solid',r.bottom<innerHeight*.5)}
+let ticking=false;addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{ticking=false;onScroll()})}},{passive:true});
+addEventListener('resize',()=>{layouts();onScroll()});
+if(S.RM){document.documentElement.classList.add('rm');document.fonts.ready.then(()=>{layouts();render(1);document.querySelectorAll('.cap').forEach(c=>{c.classList.toggle('on',c===document.querySelectorAll('.cap')[4])})})}
+else document.fonts.ready.then(()=>{layouts();onScroll()});
+layouts();onScroll();
+window.__story={render};
+</script>
+</body></html>
