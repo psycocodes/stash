@@ -97,7 +97,8 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions { title: Some(APP_NAME.into()), ..Default::default() }),
+            // No name in the title strip; the app id still names it in task switchers.
+            titlebar: Some(TitlebarOptions::default()),
             app_id: Some(APP_ID.into()),
             window_min_size: Some(size(px(760.), px(600.))),
             ..Default::default()

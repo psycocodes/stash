@@ -10,7 +10,7 @@
 //!    then Home rises in. The desktop frame centres a stack capped at 420 px; the icon is 1.4×.
 
 use crate::gfx::{self, WALL_KINDS, WallKind};
-use crate::home::{self, ARROW, COL_W, PITCH};
+use crate::home::{ARROW, PITCH};
 use crate::theme::*;
 use crate::ui::{StashApp, icon};
 use gpui::{
@@ -261,7 +261,7 @@ impl StashApp {
     }
 
     pub fn render_onboarding(&mut self, w: f32, h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let cy = home::layout(w, h, 0.).cy;
+        let cy = layout(w, h, 0.).cy;
         self.onboarding_cy = cy;
         let per = if h > 1000. { 11 } else if h > 800. { 9 } else { 6 };
         let ncols = 2usize.max((w / (CARD_W + GAP)).ceil() as usize);
@@ -396,7 +396,7 @@ impl StashApp {
                     div().absolute().left(px(ax - d / 2.)).top(px(cy - d / 2.)).size(px(d)).opacity(disc_alpha).child(img(self.art.disc.clone()).size_full().object_fit(ObjectFit::Contain)),
                 );
             }
-            let l = home::layout(w, h, 0.);
+            let l = layout(w, h, 0.);
             root = root.child(settle_canvas(l, tt, still, total));
         }
 
@@ -656,7 +656,7 @@ impl StashApp {
 
         // ---- step 5: Home rises in (name, Paste block, rail), each .6 s after `h` + its delay ----
         if step == 5 {
-            let l = home::layout(w, h, 0.);
+            let l = layout(w, h, 0.);
             let rise = |d: f32| -> (f32, f32) {
                 let e = t - HOME_H - d;
                 (ease_out_css((e / 0.6).clamp(0., 1.)), 8. * (1. - ease_in((e / 0.6).clamp(0., 1.))))
@@ -834,7 +834,33 @@ fn arrow_squares(ax: f32, ay: f32, angle_deg: f32, pitch: f32, side: f32, run_k:
 
 /// Done = Settle, drawn on one canvas: the arrow squares move from the disc's spacing to Home's grid
 /// and turn teal; the dot field converges in from the halo's edge (starting at 0.8 s), then ripples.
-fn settle_canvas(l: home::Layout, t: f32, still: bool, run_t: f32) -> gpui::Canvas<()> {
+// The old desktop frame's column, until this page is rebuilt.
+const COL_W: f32 = 420.;
+const HALO: f32 = 170.;
+
+struct Layout {
+    left: f32,
+    stage_top: f32,
+    stage_h: f32,
+    cx: f32,
+    cy: f32,
+    field_top: f32,
+    hint_top: f32,
+}
+
+fn layout(w: f32, h: f32, extra: f32) -> Layout {
+    let left = ((w - COL_W) / 2.).max(72.);
+    let field_top = h - 178.;
+    let hint_top = field_top - 28.;
+    let stage_h = (hint_top - 26. - extra - 40.).max(160.);
+    let rows = (stage_h / PITCH).floor() as i32;
+    let oy = (stage_h - (rows - 1) as f32 * PITCH) / 2.;
+    let ar = ((h / 2. - 115. - oy) / PITCH).round() as i32 + (-72f32 / PITCH + 0.5).floor() as i32;
+    let cy = 40. + oy + (ar.clamp(1, (rows - 9).max(1)) as f32 + 2.5) * PITCH;
+    Layout { left, stage_top: 40., stage_h, cx: left + COL_W / 2., cy, field_top, hint_top }
+}
+
+fn settle_canvas(l: Layout, t: f32, still: bool, run_t: f32) -> gpui::Canvas<()> {
     canvas(
         move |_, _, _| (),
         move |_, _, window, _| {
@@ -859,7 +885,7 @@ fn settle_canvas(l: home::Layout, t: f32, still: bool, run_t: f32) -> gpui::Canv
                             let rr = (ti % 6.5) * 36. + 18.;
                             glow = (-((d - rr).powi(2)) / 220.).exp() * (1. - rr / 220.).max(0.) * 0.42 * blend;
                         }
-                        let mask = (1. - sm(home::HALO * 0.35, home::HALO, d)) * sf;
+                        let mask = (1. - sm(HALO * 0.35, HALO, d)) * sf;
                         if mask <= 0.02 {
                             continue;
                         }
