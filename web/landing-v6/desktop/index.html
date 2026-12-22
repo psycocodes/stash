@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash: clean up your downloads</title>
+<meta name="description" content="A tab for every downloader and a Downloads folder full of untitled files. stash is one place for every link: share or paste it, and the file lands in the right folder on your own device.">
+<meta property="og:title" content="stash: clean up your downloads"><meta property="og:description" content="One place for every link. The file lands in the right folder on your own device.">
+<meta property="og:image" content="og.jpg"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#dcdcd6">
+<meta name="claude:search" content="stash landing page, desktop version. A crisp one-bit computer desktop cluttered with downloader tabs and an unsorted Downloads folder. Press Clean up and every window shrinks into the stash Vault icon, which opens sorted into folders. The rest of the page is windows: a text file on why stash exists, a control panel for the ways in, a list view of the Vault, an installer and a help window.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Crect width='22' height='26' fill='%23fff'/%3E%3Cg fill='%23000'%3E%3Crect x='9' y='1' width='4' height='4'/%3E%3Crect x='9' y='5' width='4' height='4'/%3E%3Crect x='9' y='9' width='4' height='4'/%3E%3Crect x='1' y='13' width='4' height='4'/%3E%3Crect x='9' y='13' width='4' height='4'/%3E%3Crect x='17' y='13' width='4' height='4'/%3E%3Crect x='5' y='17' width='4' height='4'/%3E%3Crect x='9' y='17' width='4' height='4'/%3E%3Crect x='13' y='17' width='4' height='4'/%3E%3Crect x='9' y='21' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="fonts/silk-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="common/base.css">
+<style>
+@font-face{font-family:Silk;src:url(fonts/silk-400.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Silk;src:url(fonts/silk-700.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:SMono;src:url(fonts/spacemono-400.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:SMono;src:url(fonts/spacemono-700.woff2) format('woff2');font-weight:700;font-display:swap}
+:root{--desk:#dcdcd6;--k:#000;--w:#fff;--g:#8a8a84;--ac:#1d8f82;--in:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--desk);color:var(--k);font-family:SMono,ui-monospace,monospace;-webkit-font-smoothing:none;text-size-adjust:100%}
+body{overflow-x:hidden;background:var(--desk) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='1' height='1' fill='%23000' fill-opacity='.18'/%3E%3C/svg%3E")}
+a{color:inherit}button{font:inherit;color:inherit}
+:focus-visible{outline:2px dashed var(--k);outline-offset:2px}
+.skip{background:#000;color:#fff;border-radius:0}
+#stash-toast{font-family:Silk,monospace;background:#fff;color:#000;border:2px solid #000;border-radius:0;box-shadow:4px 4px 0 #000}
+.px{font-family:Silk,monospace;text-transform:uppercase}
+.bt{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border:2px solid #000;background:#fff;font:400 14px Silk,monospace;text-transform:uppercase;cursor:pointer;text-decoration:none;box-shadow:inset -2px -2px 0 #0003,2px 2px 0 #000;border-radius:6px}
+.bt:active{transform:translate(2px,2px);box-shadow:inset 2px 2px 0 #0003}
+.bt.def{outline:2px solid #000;outline-offset:2px}
+.bt.dark{background:#000;color:#fff}
+/* menu bar */
+.menu{position:sticky;top:0;z-index:50;display:flex;align-items:center;height:36px;background:#fff;border-bottom:2px solid #000;font:400 13px Silk,monospace;text-transform:uppercase}
+.menu .logo{display:flex;align-items:center;gap:8px;padding:0 14px;height:100%;border-right:2px solid #000;font-weight:700;text-decoration:none}
+.menu .logo svg{width:12px;height:14px}
+.menu a.m{padding:0 12px;height:100%;display:flex;align-items:center;text-decoration:none}
+.menu a.m:hover{background:#000;color:#fff}
+.menu .r{margin-left:auto;display:flex;align-items:center;height:100%}
+.menu .clock{padding:0 14px}
+.menu .get{height:100%;display:flex;align-items:center;padding:0 16px;background:#000;color:#fff;text-decoration:none}
+@media (max-width:720px){.menu a.m{display:none}.menu .clock{display:none}}
+/* windows */
+.win{position:absolute;background:#fff;border:2px solid #000;box-shadow:4px 4px 0 #000;display:flex;flex-direction:column;border-radius:8px 8px 6px 6px;overflow:hidden}
+.tbar{display:flex;align-items:center;gap:8px;height:26px;padding:0 6px;border-bottom:2px solid #000;font:400 12px Silk,monospace;text-transform:uppercase;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;background:repeating-linear-gradient(#fff 0 2px,#000 2px 3px) 0 6px/100% 12px no-repeat}
+.tbar span{background:#fff;padding:0 6px;margin:0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:80%}
+.tbar i{width:14px;height:14px;border:2px solid #000;background:#fff;flex:none}
+.win.flat .tbar{background:#fff}
+.body{padding:12px;flex:1;min-height:0;overflow:hidden;font-size:13px;line-height:1.45}
+/* the hero desktop */
+.desk{position:relative;height:calc(100svh - 36px);min-height:600px;overflow:hidden}
+.icons{position:absolute;right:16px;top:16px;display:flex;flex-direction:column;gap:18px;align-items:center;z-index:5}
+.icon{display:flex;flex-direction:column;align-items:center;gap:6px;font:400 11px Silk,monospace;text-transform:uppercase;text-align:center;width:84px;background:none;border:0;cursor:pointer}
+.icon .ic{width:52px;height:44px;position:relative}
+.icon b{background:#fff;padding:1px 4px;font-weight:400}
+.vaulticon .ic{background:#000;border-radius:4px 4px 6px 6px}
+.vaulticon .ic::before{content:'';position:absolute;left:0;top:-7px;width:22px;height:9px;background:#000;border-radius:3px 3px 0 0}
+.vaulticon .ic svg{position:absolute;left:50%;top:50%;width:14px;height:17px;transform:translate(-50%,-45%)}
+.vaulticon.pulse .ic{animation:pulse .5s var(--in)}
+@keyframes pulse{50%{transform:scale(1.12)}}
+.trash .ic{width:38px;border:2px solid #000;background:#fff;border-radius:0 0 6px 6px;margin-top:4px}
+.trash .ic::before{content:'';position:absolute;left:-6px;right:-6px;top:-8px;height:4px;border:2px solid #000;background:#fff}
+.mess .win{transition:transform .55s cubic-bezier(.6,0,.2,1),opacity .45s}
+.mess.gone .win{opacity:0;pointer-events:none}
+.thumb{width:100%;aspect-ratio:16/10;background:#ccc center/cover;border:2px solid #000;border-radius:4px}
+.fake{display:flex;flex-direction:column;gap:8px}
+.fake .row{display:flex;gap:6px}
+.fake .dl{flex:1;border:2px solid #000;padding:6px;text-align:center;font:400 11px Silk,monospace;background:#fff;border-radius:4px}
+.fake .dl.k{background:#000;color:#fff}
+.fake input{width:100%;border:2px solid #000;padding:6px;font:400 12px SMono,monospace;border-radius:4px;background:#fff}
+.files{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 6px;font-size:11px;text-align:center}
+.files div{display:flex;flex-direction:column;align-items:center;gap:4px;word-break:break-all}
+.files i{width:28px;height:34px;border:2px solid #000;background:#fff;position:relative;clip-path:polygon(0 0,70% 0,100% 25%,100% 100%,0 100%)}
+.hero{position:absolute;z-index:20;left:50%;top:50%;transform:translate(-50%,-52%);width:min(640px,calc(100% - 28px))}
+.hero .body{padding:22px 22px 20px}
+.hero h1{font:700 clamp(30px,4.6vw,52px)/1.02 Silk,monospace;text-transform:uppercase;letter-spacing:-.01em}
+.hero p{margin-top:14px;font-size:15px;line-height:1.5}
+.hero .acts{display:flex;gap:12px;flex-wrap:wrap;margin-top:20px;align-items:center}
+.hero small{display:block;margin-top:14px;font-size:12px;color:#555}
+.sorted{position:absolute;z-index:21;left:50%;top:50%;width:min(860px,calc(100% - 28px));transform:translate(-50%,-50%) scale(.6);opacity:0;pointer-events:none;transition:transform .5s var(--in),opacity .3s}
+.desk.clean .sorted{transform:translate(-50%,-50%);opacity:1;pointer-events:auto}
+.desk.clean .hero{opacity:0;pointer-events:none;transform:translate(-50%,-52%) scale(.96);transition:.3s}
+.folders{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.fold{display:flex;flex-direction:column;align-items:center;gap:6px;font:400 11px Silk,monospace;text-transform:uppercase;text-align:center}
+.fold .ic{width:58px;height:46px;background:#fff;border:2px solid #000;border-radius:4px 4px 6px 6px;position:relative}
+.fold .ic::before{content:'';position:absolute;left:-2px;top:-9px;width:24px;height:9px;border:2px solid #000;border-bottom:0;background:#fff;border-radius:3px 3px 0 0}
+.fold .ic span{position:absolute;inset:6px 6px 6px;background:center/cover;border:1px solid #000}
+.fold small{font:400 11px SMono,monospace;text-transform:none;color:#555}
+.fold .rule{font:400 10px SMono,monospace;text-transform:none;border:1px solid #000;padding:1px 5px;border-radius:9px}
+.sorted .foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:16px;padding-top:12px;border-top:2px solid #000}
+@media (min-width:900px){.fold .ic{width:96px;height:76px}.fold{font-size:14px;gap:8px}.sorted .body{padding:26px}}
+@media (max-width:640px){.folders{grid-template-columns:repeat(2,1fr)}.icons{right:8px;top:8px;gap:10px}.icon{width:66px}.trash{display:none}}
+/* sections are windows */
+.stack{max-width:1180px;margin:0 auto;padding:48px 18px 0;display:grid;grid-template-columns:repeat(12,1fr);gap:28px 22px}
+.stack .win{position:relative}
+.w-why{grid-column:1/8}.w-ways{grid-column:8/13}.w-vault{grid-column:1/13}.w-get{grid-column:1/7}.w-faq{grid-column:7/13}
+@media (max-width:900px){.stack>.win{grid-column:1/-1}}
+.stack h2{font:700 clamp(24px,3vw,34px)/1.05 Silk,monospace;text-transform:uppercase}
+.stack .body{padding:20px;font-size:14px;line-height:1.6;overflow:visible}
+.txt ul{list-style:none;padding:0;margin:12px 0}
+.txt li::before{content:'> '}
+.txt p{margin-top:10px}
+.txt .turn{font-weight:700}
+.txt .light{color:#555;font-size:13px}
+.tabs{display:flex;flex-wrap:wrap;border-bottom:2px solid #000;margin:14px -20px 0;padding:0 20px;gap:4px}
+.tabs button{border:2px solid #000;border-bottom:0;background:#e6e6e0;padding:6px 10px;font:400 12px Silk,monospace;text-transform:uppercase;cursor:pointer;border-radius:6px 6px 0 0;margin-bottom:-2px}
+.tabs button[aria-selected=true]{background:#fff;border-bottom:2px solid #fff}
+.tpanel{padding-top:16px;min-height:110px}
+.tpanel code{display:block;margin-top:10px;background:#000;color:#fff;padding:10px 12px;border-radius:4px}
+.tpanel small{display:block;margin-top:10px;color:#555}
+table.lv{width:100%;border-collapse:collapse;font-size:13px;margin-top:14px}
+.lv th{text-align:left;font:400 11px Silk,monospace;text-transform:uppercase;border-bottom:2px solid #000;padding:6px 8px;background:#fff}
+.lv td{padding:8px;border-bottom:1px dotted #000;vertical-align:top}
+.lv tr:nth-child(even) td{background:#f3f3ef}
+.lv td.f{font-weight:700}
+.lv td.f::before{content:'';display:inline-block;width:12px;height:9px;border:2px solid #000;margin-right:8px;vertical-align:-1px;border-radius:1px}
+@media (max-width:640px){.lv .why{display:none}}
+.inst .bar{height:22px;border:2px solid #000;border-radius:4px;margin-top:14px;padding:2px;background:#fff}
+.inst .bar i{display:block;height:100%;width:var(--p,0%);background:repeating-linear-gradient(90deg,#000 0 6px,#fff 6px 8px);transition:width 1.2s steps(12)}
+.inst ul{list-style:none;padding:0;margin-top:14px;border-top:2px solid #000}
+.inst li{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 0;border-bottom:1px dotted #000}
+.inst li small{grid-column:1/-1;color:#555;font-size:12px}
+.inst li a{font:400 11px Silk,monospace;text-transform:uppercase}
+.inst .me{background:#000;color:#fff;margin:0 -20px;padding:8px 20px}
+.inst .me small{color:#bbb}
+.help dt{font-weight:700;margin-top:12px}
+.help dd{margin:2px 0 0;color:#333}
+.task{max-width:1180px;margin:40px auto 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 18px calc(16px + env(safe-area-inset-bottom));font:400 12px Silk,monospace;text-transform:uppercase}
+.task nav{margin-left:auto;display:flex;gap:14px}.task a{text-decoration:none}
+</style>
+<script src="common/base.js"></script>
+</head>
+<body>
+<a class="skip" href="#why">Skip to content</a>
+<div class="menu" role="banner">
+  <a class="logo" href="#top" aria-label="stash, back to top"><span id="m1"></span>stash</a>
+  <a class="m" href="#why">Why</a><a class="m" href="#ways">Ways in</a><a class="m" href="#vault">Vault</a><a class="m" href="#get">Get</a>
+  <div class="r"><span class="clock" id="clock" aria-hidden="true"></span><a class="get" href="#get">Get stash</a></div>
+</div>
+<main>
+<section class="desk" id="top" aria-label="Introduction">
+  <div class="icons">
+    <button class="icon vaulticon" id="vicon" type="button" aria-label="Vault"><span class="ic"><span id="m2"></span></span><b>Vault</b></button>
+    <div class="icon trash" aria-hidden="true"><span class="ic"></span><b>Trash</b></div>
+  </div>
+  <div class="mess" id="mess" aria-hidden="true"></div>
+  <div class="win hero" role="dialog" aria-labelledby="hero-h">
+    <div class="tbar"><i></i><span>read me</span></div>
+    <div class="body">
+      <h1 id="hero-h">A tab for every site. A Downloads folder full of untitled.</h1>
+      <p>stash is one place for every link. Share it or paste it, and the file lands in the right folder on your own device.</p>
+      <div class="acts"><button class="bt def" id="clean" type="button">Clean up</button><a class="bt dark" href="#get" id="cta">Get stash</a></div>
+      <small>Or drag any window onto the Vault.</small>
+    </div>
+  </div>
+  <div class="win sorted" id="sorted" role="region" aria-label="Vault, sorted" aria-hidden="true">
+    <div class="tbar"><i></i><span>Vault · Downloads/Stash</span></div>
+    <div class="body">
+      <div class="folders" id="folders"></div>
+      <div class="foot"><span>Every file filed by its folder's rule.</span><span style="display:flex;gap:10px"><button class="bt" id="mess-again" type="button">Undo</button><a class="bt dark" href="#get">Get stash</a></span></div>
+    </div>
+  </div>
+</section>
+
+<div class="stack">
+  <section class="win w-why" id="why" aria-labelledby="why-h"><div class="tbar"><i></i><span>why.txt</span></div>
+    <div class="body txt"><h2 id="why-h"></h2><ul id="wants"></ul><p id="pain"></p><p class="turn" id="turn"></p><p class="light" id="light"></p></div></section>
+  <section class="win w-ways" id="ways" aria-labelledby="ways-h"><div class="tbar"><i></i><span>Control panel · ways in</span></div>
+    <div class="body"><h2 id="ways-h">Ways in</h2><div class="tabs" role="tablist" id="tabs" aria-label="Ways to send a link"></div><div class="tpanel" role="tabpanel" id="tpanel" aria-live="polite"></div></div></section>
+  <section class="win w-vault" id="vault" aria-labelledby="vault-h"><div class="tbar"><i></i><span>Vault · list view</span></div>
+    <div class="body"><h2 id="vault-h">It files itself</h2><p style="margin-top:8px">A folder's rule comes from its name. Call it YouTube and it takes youtube.com. Call it Music and it takes audio from anywhere.</p>
+    <table class="lv"><thead><tr><th scope="col">Link</th><th scope="col">Kind</th><th scope="col">Goes to</th><th scope="col" class="why">Why</th></tr></thead><tbody id="rules"></tbody></table></div></section>
+  <section class="win w-get inst" id="get" aria-labelledby="get-h"><div class="tbar"><i></i><span>Install stash</span></div>
+    <div class="body"><h2 id="get-h">Get stash</h2><p id="gnote" style="margin-top:8px"></p><div class="bar" aria-hidden="true"><i id="pbar"></i></div>
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap"><button class="bt def" id="install" type="button"></button></div><ul id="all" aria-label="All builds"></ul></div></section>
+  <section class="win w-faq help" id="faq" aria-labelledby="faq-h"><div class="tbar"><i></i><span>Help</span></div>
+    <div class="body"><h2 id="faq-h">Questions</h2><dl id="qs"></dl></div></section>
+</div>
+</main>
+<footer class="task"><span>stash · private test builds · 0.2.0</span><nav aria-label="Footer"><a href="#why">Why</a><a href="#vault">Vault</a><a href="#get">Get stash</a><a href="#top">Top</a></nav></footer>
+<script>
+const S=STASH,$=s=>document.querySelector(s);
+const sq=(c='#000')=>`<svg viewBox="0 0 22 26" aria-hidden="true">${S.ARW.map(([a,b])=>`<rect x="${1+a*4}" y="${1+b*4}" width="3.6" height="3.6" fill="${c}"/>`).join('')}</svg>`;
+$('#m1').innerHTML=sq();$('#m2').innerHTML=sq('#fff');
+const clk=()=>$('#clock').textContent=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});clk();setInterval(clk,30000);
+// the mess
+const desk=$('#top'),mess=$('#mess');
+const WINS=[
+ {t:'video grabber · youtube',x:.04,y:.06,w:300,h:220,html:`<div class="fake"><input value="paste a youtube link" aria-hidden="true" tabindex="-1"><div class="row"><span class="dl k">download</span><span class="dl">download</span><span class="dl">mp4?</span></div><div class="thumb" style="background-image:url(img/ink.webp)"></div></div>`,go:'YouTube'},
+ {t:'x video saver',x:.30,y:.03,w:270,h:200,html:`<div class="fake"><input value="paste the post link" tabindex="-1"><div class="thumb" style="background-image:url(img/bokeh.webp)"></div></div>`,go:'X'},
+ {t:'pin downloader',x:.60,y:.10,w:240,h:250,html:`<div class="fake"><div class="thumb" style="aspect-ratio:3/4;background-image:url(img/lagoon.webp)"></div><div class="row"><span class="dl">save image</span><span class="dl">hd?</span></div></div>`,go:'Pinterest'},
+ {t:'downloads',x:.06,y:.55,w:330,h:210,html:`<div class="files"><div><i></i>video(3).mp4</div><div><i></i>IMG_2214 copy.jpg</div><div><i></i>untitled.gif</div><div><i></i>audio_final_2.mp3</div><div><i></i>download.webm</div><div><i></i>video(4).mp4</div></div>`,go:'Music'},
+ {t:'song to mp3',x:.62,y:.58,w:260,h:180,html:`<div class="fake"><input value="paste a song link" tabindex="-1"><div class="row"><span class="dl k">convert</span><span class="dl">128k</span><span class="dl">320k</span></div><div class="thumb" style="aspect-ratio:3/1;background-image:url(img/ocean.webp)"></div></div>`,go:'Music'}];
+let small=innerWidth<640;
+function layout(){small=innerWidth<640;const W=desk.clientWidth,H=desk.clientHeight;
+ mess.innerHTML=WINS.map((w,i)=>{const sc=small?.72:Math.min(1.55,Math.max(1,W/1000));const ww=Math.min(w.w*sc,W*.7),hh=w.h*sc;let x=w.x*W,y=w.y*H;if(small){x=[8,W-ww-70,10,W-ww-6,W*.18][i];y=[54,30,H-hh-30,H-hh-60,H*.42][i]}
+  return`<div class="win" style="left:${x}px;top:${y}px;width:${ww}px;height:${hh}px;z-index:${i+1}" data-i="${i}"><div class="tbar"><i></i><span>${w.t}</span></div><div class="body">${w.html}</div></div>`}).join('');wire()}
+let z=10;
+function wire(){mess.querySelectorAll('.win').forEach(win=>{const tb=win.querySelector('.tbar');let d=null;
+ tb.addEventListener('pointerdown',e=>{d={x:e.clientX,y:e.clientY,l:win.offsetLeft,t:win.offsetTop};win.style.zIndex=++z;tb.setPointerCapture(e.pointerId)});
+ tb.addEventListener('pointermove',e=>{if(!d)return;win.style.left=d.l+e.clientX-d.x+'px';win.style.top=d.t+e.clientY-d.y+'px';const r=$('#vicon').getBoundingClientRect();const over=e.clientX>r.left-20&&e.clientX<r.right+20&&e.clientY>r.top-20&&e.clientY<r.bottom+20;$('#vicon').style.outline=over?'2px dashed #000':''});
+ tb.addEventListener('pointerup',e=>{if(!d)return;d=null;const r=$('#vicon').getBoundingClientRect();if(e.clientX>r.left-20&&e.clientX<r.right+20&&e.clientY>r.top-20&&e.clientY<r.bottom+20){$('#vicon').style.outline='';clean()}})})}
+layout();addEventListener('resize',()=>{if(!desk.classList.contains('clean'))layout()});
+const FOLD=[['YouTube','youtube.com','ink',2],['X','x.com','bokeh',1],['Pinterest','pinterest.com','lagoon',1],['Music','audio','ocean',2]];
+$('#folders').innerHTML=FOLD.map(([n,r,img,c])=>`<div class="fold"><span class="ic"><span style="background-image:url(img/${img}.webp)"></span></span>${n}<span class="rule">↻ ${r}</span><small>${c} new</small></div>`).join('');
+function clean(){if(desk.classList.contains('clean'))return;const r=$('#vicon').getBoundingClientRect(),dr=desk.getBoundingClientRect();
+ mess.querySelectorAll('.win').forEach((w,i)=>{const b=w.getBoundingClientRect();const dx=r.left+r.width/2-(b.left+b.width/2),dy=r.top+r.height/2-(b.top+b.height/2);
+  w.style.transitionDelay=(S.RM?0:i*.06)+'s';w.style.transform=`translate(${dx}px,${dy}px) scale(.06)`});
+ mess.classList.add('gone');setTimeout(()=>{$('#vicon').classList.add('pulse');desk.classList.add('clean');$('#sorted').setAttribute('aria-hidden','false');$('#mess-again').focus({preventScroll:true})},S.RM?0:650)}
+function undo(){desk.classList.remove('clean');$('#vicon').classList.remove('pulse');$('#sorted').setAttribute('aria-hidden','true');mess.classList.remove('gone');layout();$('#clean').focus({preventScroll:true})}
+$('#clean').onclick=clean;$('#vicon').onclick=()=>desk.classList.contains('clean')?undo():clean();$('#mess-again').onclick=undo;
+// windows below
+$('#why-h').textContent=S.WHY.title;$('#wants').innerHTML=S.WHY.wants.map(w=>`<li>${w}</li>`).join('');$('#pain').textContent=S.WHY.pain;$('#turn').textContent=S.WHY.turn;$('#light').textContent=S.WHY.light;
+$('#tabs').innerHTML=S.WAYS.map((w,i)=>`<button role="tab" type="button" aria-selected="${i===0}" tabindex="${i?-1:0}" data-i="${i}">${w.name}</button>`).join('');
+const tabs=[...$('#tabs').children];function showTab(i,f){tabs.forEach((t,j)=>{t.setAttribute('aria-selected',j===i);t.tabIndex=j===i?0:-1});const w=S.WAYS[i];$('#tpanel').innerHTML=`<b class="px">${w.name}</b>${w.code?`<code>$ ${w.line}</code>`:`<p style="margin-top:8px">${w.line}</p>`}<small>${w.where}</small>`;if(f)tabs[i].focus()}
+tabs.forEach((t,i)=>{t.onclick=()=>showTab(i);t.onkeydown=e=>{const k={ArrowRight:1,ArrowLeft:-1}[e.key];if(k){e.preventDefault();showTab((i+k+tabs.length)%tabs.length,true)}}});showTab(0);
+$('#rules').innerHTML=S.RULES.map(r=>`<tr><td>${r.src}</td><td>${r.type}</td><td class="f">${r.folder}</td><td class="why">${r.why}</td></tr>`).join('');
+const d=S.device(),mine=S.BUILDS.find(b=>b.id===d.build);
+$('#gnote').textContent=(d.note?d.note+' ':'')+'Version 0.2.0, private test builds. '+S.notLive;
+$('#install').textContent=mine?`Install for ${d.label} · ${mine.size||mine.file}`:'See the builds';
+$('#install').onclick=()=>{if(!mine){$('#all').scrollIntoView({behavior:S.RM?'auto':'smooth'});return}const b=$('#pbar');b.style.setProperty('--p','100%');setTimeout(()=>{S.toast();b.style.setProperty('--p','0%')},S.RM?0:1300)};
+$('#all').innerHTML=S.BUILDS.map(b=>`<li class="${b===mine?'me':''}"><span>${b.name}</span><a href="#" data-get>${b.size||'get'}</a><small>${b.what}</small></li>`).join('');
+$('#qs').innerHTML=S.FAQ.map(([q,a])=>`<dt>${q}</dt><dd>${a}</dd>`).join('');
+S.wireGets();
+window.__desk={clean,undo};
+</script>
+</body></html>
