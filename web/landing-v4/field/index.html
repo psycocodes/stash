@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash · one move</title>
+<meta name="claude:search" content="Minimal opening screen for stash, a personal downloader. The page is a single paste field with three example links under it. Pick one and press the arrow: the field opens into the saved picture at full size, then settles into a small ticket that says which folder it went to, with the download below.">
+<style>
+@font-face{font-family:Geist;src:url(fonts/Geist.ttf) format("truetype");font-weight:100 900;font-display:block}
+@font-face{font-family:'Geist Mono';src:url(fonts/GeistMono.ttf) format("truetype");font-weight:100 900;font-display:block}
+:root{color-scheme:dark;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;--acc:#9FF0E4;--in:cubic-bezier(.2,.8,.2,1);--out:cubic-bezier(.4,0,1,1);--mono:'Geist Mono',ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:#0b0b0b;color:var(--tx);font:16px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+.page{min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;padding:calc(14px + env(safe-area-inset-top)) clamp(20px,4vw,48px) calc(22px + env(safe-area-inset-bottom))}
+.top{display:flex;justify-content:space-between;align-items:center}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px;letter-spacing:-.02em}
+.lnk{border:0;background:none;cursor:pointer;color:var(--t2);font-size:14.5px;height:44px;padding:0 4px;text-decoration:underline;text-decoration-color:#4a4a4a;text-underline-offset:4px}
+.mid{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 0;width:100%;max-width:520px;margin:0 auto}
+h1{margin:0 0 28px;text-align:center;font-size:clamp(34px,5.4vw,56px);line-height:1;letter-spacing:-.045em;font-weight:600}
+h1 span{color:var(--t3)}
+/* the Home field */
+form{width:100%}
+.field{display:flex;align-items:center;gap:10px;height:56px;border-radius:28px;background:#1a1a1a;box-shadow:inset 0 0 0 1px #ffffff0f;padding:0 8px 0 20px;transition:box-shadow .2s}
+.field:focus-within{box-shadow:inset 0 0 0 1px #9FF0E455}
+.field input{flex:1;min-width:0;height:100%;background:none;border:0;outline:0;color:var(--tx);font:14px var(--mono)}
+.field input::placeholder{color:var(--t3);font:16px Geist,system-ui,sans-serif}
+.go{flex:none;width:44px;height:44px;border-radius:50%;border:0;cursor:pointer;background:#f2f2f0;color:#0a0a0a;display:grid;place-items:center;transition:transform .2s var(--in)}
+.go svg{width:19px;height:19px}
+.go.ready{animation:nudge .9s var(--in) 1}
+@keyframes nudge{40%{transform:scale(1.12)}}
+.ex{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.ex button{height:40px;border:0;cursor:pointer;border-radius:99px;background:#171717;box-shadow:inset 0 0 0 1px #ffffff12;color:var(--t2);font:500 12.5px var(--mono);padding:0 13px;display:flex;align-items:center;gap:7px}
+.ex button i{width:7px;height:7px;border-radius:50%;background:var(--c)}
+.ex button:hover{color:var(--tx)}
+.ex small{width:100%;text-align:center;font-size:12.5px;color:var(--t3);margin-bottom:2px}
+.msg{min-height:22px;margin-top:10px;font-size:13.5px;color:var(--t3);text-align:center}
+/* the full-size moment */
+.full{position:fixed;left:0;top:0;z-index:20;overflow:hidden;background:#000;pointer-events:none;transform-origin:0 0;will-change:transform}
+.full canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.full .cap{position:absolute;left:0;right:0;bottom:0;padding:24px clamp(20px,4vw,48px) calc(28px + env(safe-area-inset-bottom));background:linear-gradient(#0000,#000c);opacity:0}
+.full .cap b{display:block;font-size:clamp(22px,3vw,34px);letter-spacing:-.03em;font-weight:600}
+.full .cap small{font:500 13px var(--mono);color:#d0d0cc}
+/* the notched ticket from the Download page */
+.slot{width:100%;margin-top:22px;min-height:96px;display:flex;justify-content:center}
+.ticket{position:relative;width:100%;display:flex;gap:14px;align-items:center;padding:12px 14px 12px 12px;border-radius:20px;background:linear-gradient(#1d1d1d,#161616);box-shadow:inset 0 0 0 1px #ffffff10,inset 0 1px 0 #ffffff14,0 24px 50px -24px #000;transform:rotate(-1.5deg);
+  -webkit-mask:radial-gradient(circle 8px at 0 50%,#0000 98%,#000),radial-gradient(circle 8px at 100% 50%,#0000 98%,#000);-webkit-mask-composite:source-in;mask:radial-gradient(circle 8px at 0 50%,#0000 98%,#000),radial-gradient(circle 8px at 100% 50%,#0000 98%,#000);mask-composite:intersect}
+.ticket::before{content:'';position:absolute;left:18px;right:18px;top:0;height:2px;background:var(--c)}
+.ticket .th{flex:none;width:96px;aspect-ratio:16/10;border-radius:12px;overflow:hidden;background:#222}
+.ticket .th canvas{width:100%;height:100%;object-fit:cover;display:block}
+.ticket b{display:block;font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticket small{display:block;font:500 12px var(--mono);color:var(--t3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-flex;align-items:center;gap:5px;margin-top:7px;font:500 11px/1 var(--mono);color:var(--tx);background:#ffffff14;border-radius:99px;padding:5px 8px}
+.ticket.in{animation:up .7s var(--in) both}
+@keyframes up{from{opacity:0;transform:translateY(56px) rotate(-7.5deg)}to{opacity:1;transform:rotate(-1.5deg)}}
+.cta{margin-top:18px;height:52px;border-radius:26px;border:0;cursor:pointer;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:16px;padding:0 24px;opacity:0;transform:translateY(8px);transition:opacity .4s .2s,transform .5s .2s var(--in);pointer-events:none}
+.cta.on{opacity:1;transform:none;pointer-events:auto}
+.cta small{font:500 12px var(--mono);color:#555;margin-left:6px}
+.foot{text-align:center;font-size:13px;color:var(--t3)}
+.toast{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translate(-50%,-8px);opacity:0;background:var(--tx);color:#0b0b0b;font-weight:500;font-size:14px;padding:10px 16px;border-radius:99px;z-index:30;transition:opacity .25s,transform .25s var(--in);pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="top"><div class="brand"><svg width="16" height="20" viewBox="0 0 22 26" aria-hidden="true" id="mark"></svg>stash</div><button class="lnk" id="get" type="button">Get stash</button></div>
+  <div class="mid">
+    <h1>Paste a link.<br><span>Keep the file.</span></h1>
+    <form id="f" autocomplete="off" novalidate><div class="field"><input id="in" type="text" inputmode="url" placeholder="Paste a link" aria-label="Link to stash"><button class="go" id="go" type="submit" aria-label="Stash it"></button></div></form>
+    <div class="ex" id="ex"><small>Or try one</small></div>
+    <div class="msg" id="msg" aria-live="polite"></div>
+    <div class="slot" id="slot"></div>
+    <button class="cta" id="cta" type="button">Get stash for Android<small>APK · 24.0 MB</small></button>
+  </div>
+  <div class="foot">Videos, songs, photos and playlists, saved to your own device.</div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="thumbs.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ARW=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]];
+$('#mark').innerHTML=ARW.map(([c,r])=>`<circle cx="${3+c*4}" cy="${3+r*4}" r="1.75" fill="#9FF0E4"/>`).join('');
+const I={paste:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4.5" width="12" height="16" rx="2.5"/><path d="M9.5 4.5V3.8c0-.7.5-1.3 1.2-1.3h2.6c.7 0 1.2.6 1.2 1.3v.7M9.5 11h5M9.5 14.5h5"/></svg>',
+ dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>'};
+const {DRAW,C}=THUMBS;
+// the examples, what they become, and where they're filed
+const EX={video:{label:'a video',c:C.video,url:'https://…/watch?v=x7Lr2kQf9aE',name:'Morning run, Lisbon.mp4',meta:'94 MB · 1080p',folder:'YouTube',rule:'youtube',crop:[0,5,512,283]},
+ song:{label:'a song',c:C.audio,url:'https://…/nightbus/late-set-live',name:'Late set (live).m4a',meta:'56.3 MB · audio',folder:'Music',rule:'audio'},
+ photo:{label:'a photo',c:C.photo,url:'https://…/p/Cq8ewlLtn2',name:'Low tide.jpg',meta:'6.2 MB · full size',folder:'Photos',rule:'photo',crop:[0,5,400,385]}};
+$('#ex').insertAdjacentHTML('beforeend',Object.entries(EX).map(([k,e])=>`<button type="button" data-k="${k}" style="--c:${e.c}"><i></i>${e.label}</button>`).join(''));
+const inp=$('#in'),go=$('#go');let cur=null,busy=false;
+const setGo=()=>{go.innerHTML=inp.value.trim()?I.dl:I.paste};setGo();inp.addEventListener('input',()=>{cur=null;setGo()});
+// the picture each example opens into, drawn large
+function picture(k,W,H,contain){const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');const e=EX[k];
+  if(k==='song'){x.fillStyle='#000';x.fillRect(0,0,W,H);const S=contain?Math.min(W,H*.62):Math.max(W,H),ox=(W-S)/2,oy=(H-S)/2*(contain?.8:1);
+    const g=x.createLinearGradient(ox,oy,ox+S,oy+S);g.addColorStop(0,'#0f3d33');g.addColorStop(1,'#050f0d');x.fillStyle=g;x.fillRect(ox,oy,S,S);
+    const cx=ox+S/2,cy=oy+S/2,R=S*.4;for(let i=14;i>0;i--){x.strokeStyle=`rgba(95,211,154,${.06+i*.035})`;x.lineWidth=Math.max(1.5,R/60);x.beginPath();x.arc(cx,cy,R*i/14,0,7);x.stroke()}
+    x.fillStyle='#5fd39a';x.beginPath();x.arc(cx,cy,R*.05,0,7);x.fill();return c}
+  const D=DRAW[k],[sx,sy,sw,sh]=e.crop;
+  const r=contain?Math.min(W/sw,H/sh):Math.max(W/sw,H/sh),dw=sw*r,dh=sh*r,ox=(W-dw)/2,oy=contain?(H-dh)/2*.8:(H-dh)/2;
+  // draw the artwork natively at this size, so it stays sharp
+  x.fillStyle='#000';x.fillRect(0,0,W,H);x.save();x.beginPath();x.rect(ox,oy,dw,dh);x.clip();x.translate(ox-sx*r,oy-sy*r);x.scale(r,r);D.f(x,2.5);x.restore();return c}
+$$('#ex button').forEach(b=>b.addEventListener('click',()=>type(b.dataset.k)));
+function type(k){if(busy)return;cur=k;const u=EX[k].url;inp.focus({preventScroll:true});
+  if(RM){inp.value=u;setGo();return}let i=0;const t=setInterval(()=>{inp.value=u.slice(0,i+=3);if(i>=u.length){clearInterval(t);inp.value=u;setGo();go.classList.remove('ready');void go.offsetWidth;go.classList.add('ready')}},16)}
+$('#f').addEventListener('submit',e=>{e.preventDefault();if(busy)return;if(!inp.value.trim()){$('#msg').textContent='Paste a link, or try one of the examples.';return}
+  if(!cur){$('#msg').textContent='This page can only play the examples. The app saves the real thing.';return}$('#msg').textContent='';stash(cur)});
+
+function stash(k){busy=true;const e=EX[k];const fr=$('.field').getBoundingClientRect();
+  // 1) the field opens into the picture, full size
+  const W=innerWidth,H=innerHeight,full=document.createElement('div');full.className='full';full.style.width=W+'px';full.style.height=H+'px';
+  const pr=Math.min(2,devicePixelRatio||1),pc=picture(k,Math.round(W*pr),Math.round(H*pr),true);full.appendChild(pc);
+  full.insertAdjacentHTML('beforeend',`<div class="cap"><b>${e.name}</b><small>${e.meta} · saved</small></div>`);document.body.appendChild(full);
+  const ins=(t,r,b,l,rad)=>`inset(${t}px ${r}px ${b}px ${l}px round ${rad}px)`;
+  const t0=RM?0:1;
+  const open=full.animate([{clipPath:ins(fr.top,W-fr.right,H-fr.bottom,fr.left,28)},{clipPath:ins(0,0,0,0,0)}],{duration:640*t0,easing:'cubic-bezier(.2,.8,.2,1)',fill:'forwards'});
+  open.finished.then(()=>{const cap=full.querySelector('.cap');cap.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:400*t0,fill:'forwards',easing:'cubic-bezier(.2,.8,.2,1)'});
+    setTimeout(()=>settle(k,full),RM?0:1250)})}
+function settle(k,full){const e=EX[k];
+  // 2) it settles into its ticket, which says where it was filed
+  const slot=$('#slot');slot.innerHTML=`<div class="ticket" style="--c:${e.c};visibility:hidden"><div class="th"></div><div style="min-width:0;flex:1"><b>${e.name}</b><small>${e.meta}</small><span class="pill">↻ ${e.rule}</span><small style="display:inline;margin-left:8px">Vault › ${e.folder}</small></div></div>`;
+  const tk=slot.firstChild,th=tk.querySelector('.th');th.appendChild(picture(k,288,180,false));
+  const r=th.getBoundingClientRect(),W=innerWidth,H=innerHeight;
+  // shrink evenly toward the thumbnail, cropping top and bottom to its shape
+  const sc=r.width/W,ch=r.height/sc,cut=Math.max(0,(H-ch)/2),tx=r.left+r.width/2-W*sc/2,ty=r.top+r.height/2-H*sc/2;
+  const a=full.animate([{transform:'none',clipPath:'inset(0px 0px 0px 0px round 0px)'},{transform:`translate(${tx}px,${ty}px) scale(${sc}) rotate(-1.5deg)`,clipPath:`inset(${cut}px 0px ${cut}px 0px round ${12/sc}px)`}],{duration:RM?0:600,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});
+  full.querySelector('.cap').animate([{opacity:1},{opacity:0}],{duration:RM?0:180,fill:'forwards'});
+  a.finished.then(()=>{tk.style.visibility='';full.remove();inp.value='';inp.placeholder='Paste another link';cur=null;setGo();busy=false;$('#cta').classList.add('on')})}
+
+const DEV={and:['Android','APK · 24.0 MB'],desk:['Linux','tar.gz · 13.3 MB'],cli:['Windows','terminal app · 7.5 MB']};
+const ua=navigator.userAgent,me=/Android/i.test(ua)?'and':/Windows/i.test(ua)?'cli':/Linux|X11/i.test(ua)?'desk':'and';
+$('#cta').innerHTML=`Get stash for ${DEV[me][0]}<small>${DEV[me][1]}</small>`;
+const toast=$('#toast');let tt;$('#cta').addEventListener('click',()=>{toast.textContent='This link goes live with the first release.';toast.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toast.classList.remove('on'),2400)});
+$('#get').addEventListener('click',()=>{$('#cta').classList.add('on');$('#cta').focus()});
+document.fonts.load('600 30px Geist');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash · one folder</title>
+<meta name="claude:search" content="Minimal opening screen for stash, a personal downloader. One large folder from the app's Vault sits alone under a soft light. Tap it and the front swings open to show the files already filed inside, with the rule that put them there; switch the folder to Music or Photos to see it fill itself differently.">
+<style>
+@font-face{font-family:Geist;src:url(fonts/Geist.ttf) format("truetype");font-weight:100 900;font-display:block}
+@font-face{font-family:'Geist Mono';src:url(fonts/GeistMono.ttf) format("truetype");font-weight:100 900;font-display:block}
+:root{color-scheme:dark;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;--acc:#9FF0E4;--in:cubic-bezier(.2,.8,.2,1);--mono:'Geist Mono',ui-monospace,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:#0b0b0b;color:var(--tx);font:16px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:4px}
+.page{min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;padding:calc(14px + env(safe-area-inset-top)) clamp(20px,4vw,48px) calc(22px + env(safe-area-inset-bottom));
+  background:radial-gradient(48% 38% at 50% 52%,#1a1a19,#0b0b0b 70%)}
+.top{display:flex;justify-content:space-between;align-items:center}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px;letter-spacing:-.02em}
+.lnk{border:0;background:none;cursor:pointer;color:var(--t2);font-size:14.5px;height:44px;padding:0 4px;text-decoration:underline;text-decoration-color:#4a4a4a;text-underline-offset:4px}
+.mid{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 0}
+h1{margin:0;text-align:center;font-size:clamp(34px,5.4vw,56px);line-height:1;letter-spacing:-.045em;font-weight:600}
+h1 span{color:var(--t3)}
+.stage{position:relative;width:min(400px,78vw);margin-top:clamp(70px,13vh,140px);perspective:900px}
+/* the folder, from the Vault */
+.folder{position:relative;display:block;width:100%;aspect-ratio:1/.8;border:0;padding:0;background:none;cursor:pointer;transform:rotateX(var(--tx,0deg)) rotateY(var(--ty,0deg));transform-style:preserve-3d;transition:transform .5s var(--in);-webkit-tap-highlight-color:transparent}
+.folder .back{position:absolute;left:0;right:0;top:0;height:60%;border-radius:calc(var(--u) * 30px) calc(var(--u) * 30px) 0 0;overflow:hidden;
+  clip-path:path(var(--tab));background:var(--g)}
+.folder .back::after{content:'';position:absolute;inset:0;opacity:.8;mix-blend-mode:overlay;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
+.folder .sleeve{position:absolute;left:0;right:0;top:calc(28% - 10px);bottom:0;border-radius:calc(var(--u) * 18px);background:linear-gradient(#2e2e2e,#222);box-shadow:inset 0 1px 0 #ffffff18}
+.files{position:absolute;left:0;right:0;top:28%;bottom:0;pointer-events:none}
+.file{position:absolute;left:50%;bottom:8%;width:38%;aspect-ratio:1/1.12;margin-left:-19%;border-radius:calc(var(--u) * 16px);background:linear-gradient(#1d1d1d,#161616);box-shadow:inset 0 0 0 1px #ffffff10,inset 0 1px 0 #ffffff14,0 18px 30px -16px #000;overflow:hidden;
+  transform:translateY(20%) rotate(0deg) scale(.9);opacity:0;transition:transform .55s var(--in),opacity .3s}
+.file::before{content:'';position:absolute;left:12%;right:12%;top:0;height:2px;background:var(--c);z-index:2}
+.file canvas{display:block;width:100%;aspect-ratio:16/11;object-fit:cover}
+.file:nth-child(2) canvas{filter:var(--h2,none)}.file:nth-child(3) canvas{filter:var(--h3,none)}
+.file .lb{padding:calc(var(--u) * 9px) calc(var(--u) * 11px)}
+.file b{display:block;font-size:calc(var(--u) * 11.5px);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file small{display:flex;justify-content:space-between;font:500 calc(var(--u) * 10.5px) var(--mono);color:var(--t3);margin-top:2%}
+.file small i{font-style:normal;color:var(--c)}
+.open .file{opacity:1}
+.open .file:nth-child(1){transform:translate(-84%,-98%) rotate(-7deg)}
+.open .file:nth-child(2){transform:translate(0,-122%) rotate(0deg);transition-delay:.06s}
+.open .file:nth-child(3){transform:translate(84%,-98%) rotate(7deg);transition-delay:.12s}
+.folder .front{position:absolute;left:0;right:0;top:28%;bottom:0;border-radius:calc(var(--u) * 18px);background:rgba(28,28,28,1);box-shadow:inset 0 1px 0 #ffffff12;transform-origin:50% 100%;transform:rotateX(-1deg);transition:transform .6s var(--in);
+  display:flex;flex-direction:column;justify-content:space-between;padding:calc(var(--u) * 16px) calc(var(--u) * 18px);text-align:left;backface-visibility:hidden}
+.folder:hover .front{transform:rotateX(-16deg)}
+.open .front,.open:hover .front{transform:rotateX(-38deg)}
+.front .r{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.front b{font-size:calc(var(--u) * 15px);font-weight:600;letter-spacing:-.01em}
+.front .k{display:block;font-size:calc(var(--u) * 12.5px);color:var(--t3)}
+.pill{display:inline-flex;align-items:center;gap:5px;font:500 calc(var(--u) * 11px)/1 var(--mono);color:var(--tx);background:#ffffff14;border-radius:99px;padding:calc(var(--u) * 6px) calc(var(--u) * 9px)}
+.pill svg{width:calc(var(--u) * 12px);height:calc(var(--u) * 12px)}
+.cnt{font-size:calc(var(--u) * 26px);font-weight:600;letter-spacing:-.03em;line-height:1}.cnt small{font-size:calc(var(--u) * 13px);font-weight:400;color:var(--t3);margin-left:5px}
+.sz{font:500 calc(var(--u) * 12.5px) var(--mono);color:var(--t3)}
+.shadow{position:absolute;left:8%;right:8%;bottom:-7%;height:12%;border-radius:50%;background:#000;filter:blur(18px);opacity:.7;z-index:-1}
+.hint{margin-top:22px;height:22px;font-size:14px;color:var(--t3);text-align:center}
+.why{margin:10px auto 0;max-width:26em;min-height:48px;text-align:center;font-size:15px;color:var(--t2);opacity:0;transition:opacity .4s .25s}
+.why b{color:var(--tx);font-weight:500}
+.shown .why{opacity:1}
+.names{display:flex;gap:6px;justify-content:center;margin-top:14px;opacity:0;transition:opacity .4s .35s;pointer-events:none}
+.shown .names{opacity:1;pointer-events:auto}
+.names button{height:40px;border:0;cursor:pointer;border-radius:99px;background:#171717;box-shadow:inset 0 0 0 1px #ffffff12;color:var(--t2);font-size:13.5px;padding:0 14px}
+.names button[aria-pressed=true]{background:var(--tx);color:#0b0b0b;font-weight:600}
+.cta{margin-top:18px;height:52px;border-radius:26px;border:0;cursor:pointer;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:16px;padding:0 24px;opacity:0;transition:opacity .4s .45s;pointer-events:none}
+.shown .cta{opacity:1;pointer-events:auto}
+.cta small{font:500 12px var(--mono);color:#555;margin-left:6px}
+.foot{text-align:center;font-size:13px;color:var(--t3)}
+.toast{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translate(-50%,-8px);opacity:0;background:var(--tx);color:#0b0b0b;font-weight:500;font-size:14px;padding:10px 16px;border-radius:99px;transition:opacity .25s,transform .25s var(--in);pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;transition-delay:0s!important}}
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <div class="top"><div class="brand"><svg width="16" height="20" viewBox="0 0 22 26" aria-hidden="true" id="mark"></svg>stash</div><button class="lnk" id="get" type="button">Get stash</button></div>
+  <div class="mid" id="mid">
+    <h1>Find it again.<br><span>It files itself.</span></h1>
+    <div class="stage" id="stage">
+      <button class="folder" id="folder" type="button" aria-expanded="false" aria-controls="why">
+        <span class="back"></span><span class="sleeve"></span>
+        <span class="files" id="files"></span>
+        <span class="front"><span class="r"><span><b id="fn">YouTube</b><span class="k" id="fk">Videos</span></span><span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></svg><span id="fr">youtube</span></span></span>
+          <span class="r" style="align-items:flex-end"><span class="cnt"><span id="fc">128</span><small>items</small></span><span class="sz" id="fs">41.2 GB</span></span></span>
+        <span class="shadow"></span>
+      </button>
+    </div>
+    <div class="hint" id="hint">Tap the folder</div>
+    <p class="why" id="why" aria-live="polite"></p>
+    <div class="names" id="names" role="group" aria-label="Try another folder"></div>
+    <button class="cta" id="cta" type="button"></button>
+  </div>
+  <div class="foot">stash saves what you share or paste into folders like this one, on your own device.</div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="thumbs.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const ARW=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]];
+$('#mark').innerHTML=ARW.map(([c,r])=>`<circle cx="${3+c*4}" cy="${3+r*4}" r="1.75" fill="#9FF0E4"/>`).join('');
+const {DRAW,C}=THUMBS;
+// three folders, each named so it pulls in its own kind of link; sample contents
+const F={YouTube:{k:'Videos',rule:'youtube',n:128,sz:'41.2 GB',g:'radial-gradient(120% 90% at 20% 10%,#ff8a6b,#b23a48 45%,#3b1030 100%)',why:'Named <b>YouTube</b>, so every youtube.com link you stash lands here by itself.',
+   files:[['video','Morning run, Lisbon','4:12','mp4',C.video],['list','Synth basics','8:02','mp4',C.video],['video','Ridge at dusk','2:47','mp4',C.video]]},
+ Music:{k:'Audio',rule:'audio',n:412,sz:'3.1 GB',g:'radial-gradient(120% 90% at 20% 10%,#7ff0b8,#1f7a63 45%,#0b2a24 100%)',why:'Named <b>Music</b>, so every song lands here, whichever site it came from.',
+   files:[['song','Late set (live)','58:40','m4a',C.audio],['song','Night Bus, side B','41:02','m4a',C.audio],['song','Rain on tin','6:18','m4a',C.audio]]},
+ Photos:{k:'Photos',rule:'photo',n:2041,sz:'12.6 GB',g:'radial-gradient(120% 90% at 20% 10%,#a9c4ff,#4058a8 45%,#121a3a 100%)',why:'Named <b>Photos</b>, so every picture lands here at full size.',
+   files:[['photo','Low tide','6.2 MB','jpg',C.photo],['post','Pasta, finally','3.8 MB','jpg',C.photo],['gif','blink','1.1 MB','gif',C.gif]]}};
+let cur='YouTube',open=false;
+const stage=$('#stage'),folder=$('#folder');
+function size(){const w=stage.clientWidth,u=w/320;stage.style.setProperty('--u',u);
+  // the folder's back with its tab: tab 70% wide, a soft step down at 19% height
+  const W=w,H=w*.8*.6,r=30*u,tw=W*.7,th=H*(.19/.6),s=14*u;
+  const d=`M0 ${r} Q0 0 ${r} 0 H${tw-s*1.6} Q${tw-s*.4} 0 ${tw} ${th*.55} Q${tw+s*.5} ${th} ${tw+s*2} ${th} H${W-r} Q${W} ${th} ${W} ${th+r} V${H} H0 Z`;
+  $('.back').style.setProperty('--tab',`"${d}"`)}
+function thumb(id){const D=DRAW[id],c=document.createElement('canvas');c.width=D.w;c.height=Math.round(D.w*11/16);const x=c.getContext('2d');
+  // crop the picture part of each artwork
+  const crop={video:[0,5,512,283],list:[26,26,224,124],song:[24,30,150,150],photo:[0,5,400,280],post:[26,184,460,256],gif:[0,30,340,300]}[id];
+  const s=document.createElement('canvas');s.width=D.w;s.height=D.h;D.f(s.getContext('2d'),1.5);x.fillStyle='#111';x.fillRect(0,0,c.width,c.height);
+  const [sx,sy,sw,sh]=crop,r=Math.max(c.width/sw,c.height/sh),dw=sw*r,dh=sh*r;x.drawImage(s,sx,sy,sw,sh,(c.width-dw)/2,(c.height-dh)/2,dw,dh);return c}
+function fill(name){const f=F[name];cur=name;$('#fn').textContent=name;$('#fk').textContent=f.k;$('#fr').textContent=f.rule;$('#fc').textContent=f.n.toLocaleString('en');$('#fs').textContent=f.sz;
+  $('.back').style.background=f.g;const fl=$('#files');fl.style.setProperty('--h2',name==='Music'?'hue-rotate(150deg)':'none');fl.style.setProperty('--h3',name==='Music'?'hue-rotate(250deg) saturate(1.2)':'none');
+  $('#files').innerHTML=f.files.map(([id,t,m,ext,c])=>`<span class="file" style="--c:${c}"><span class="lb"><b>${t}</b><small><span>${m}</span><i>.${ext}</i></small></span></span>`).join('');
+  $$('#files .file').forEach((el,i)=>el.prepend(thumb(f.files[i][0])));
+  $('#why').innerHTML=f.why;
+  $$('#names button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===name))}
+$('#names').innerHTML=Object.keys(F).map(k=>`<button type="button" data-k="${k}">${k}</button>`).join('');
+$$('#names button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.k===cur)return;
+  // close, refill, open again: a short breath, not a show
+  folder.classList.remove('open');setTimeout(()=>{fill(b.dataset.k);requestAnimationFrame(()=>folder.classList.add('open'))},matchMedia('(prefers-reduced-motion: reduce)').matches?0:380)}));
+folder.addEventListener('click',()=>{open=!open;folder.classList.toggle('open',open);folder.setAttribute('aria-expanded',open);$('#mid').classList.add('shown');$('#hint').textContent=open?'':'Tap the folder'});
+// a gentle tilt toward the pointer, on screens with a mouse
+addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;const r=stage.getBoundingClientRect(),dx=(e.clientX-(r.left+r.width/2))/innerWidth,dy=(e.clientY-(r.top+r.height/2))/innerHeight;folder.style.setProperty('--ty',(dx*8).toFixed(2)+'deg');folder.style.setProperty('--tx',(-dy*6).toFixed(2)+'deg')});
+const DEV={and:['Android','APK · 24.0 MB'],desk:['Linux','tar.gz · 13.3 MB'],cli:['Windows','terminal app · 7.5 MB']};
+const ua=navigator.userAgent,me=/Android/i.test(ua)?'and':/Windows/i.test(ua)?'cli':/Linux|X11/i.test(ua)?'desk':'and';
+$('#cta').innerHTML=`Get stash for ${DEV[me][0]}<small>${DEV[me][1]}</small>`;
+const toast=$('#toast');let tt;$('#cta').addEventListener('click',()=>{toast.textContent='This link goes live with the first release.';toast.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toast.classList.remove('on'),2400)});
+$('#get').addEventListener('click',()=>{$('#mid').classList.add('shown');$('#cta').focus()});
+addEventListener('resize',size);
+document.fonts.load('600 30px Geist').then(()=>{size();fill('YouTube')});
+}
+</script>
+</body>
+</html>
