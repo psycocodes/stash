@@ -278,7 +278,7 @@ fn load(ctx: &Ctx) -> Store {
 }
 
 /// A job as scripts and the phone see it. `paths: false` gives file names only, for the network.
-pub fn view(j: &Job, all: &[Job], paths: bool) -> Value {
+pub fn view(j: &Job, paths: bool) -> Value {
     let files: Vec<String> = j
         .results
         .iter()
@@ -288,12 +288,12 @@ pub fn view(j: &Job, all: &[Job], paths: bool) -> Value {
         "id": j.id, "kind": j.kind, "state": j.state, "url": j.url, "title": j.title, "site": j.site,
         "progress": j.progress, "bytes": j.bytes, "live": j.live, "files": files,
         "error": if paths { j.error.clone() } else { j.error.as_deref().map(without_paths) },
+        "error_code": j.error_code, "attempts": j.attempts, "stage": j.stage, "thumbnail": j.thumbnail,
+        "missing_subtitles": j.missing_subtitles,
         "options": j.options, "parent": j.parent, "index": j.index, "created": j.created, "updated": j.updated,
     });
-    if j.kind == Kind::Playlist {
-        let items: Vec<&Job> = all.iter().filter(|c| c.parent == Some(j.id)).collect();
-        let count = |s: State| items.iter().filter(|c| c.state == s).count();
-        v["items"] = json!({ "total": items.len(), "saved": count(State::Done), "failed": count(State::Failed) });
+    if let Some(items) = j.items {
+        v["items"] = json!(items);
     }
     v
 }
@@ -335,7 +335,7 @@ impl Runner<'_> {
     fn event(&self, event: &str, id: u64) {
         let all = self.engine.jobs();
         if let Some(j) = all.iter().find(|j| j.id == id) {
-            self.ctx.ui.out(&json!({ "event": event, "job": view(j, &all, true) }).to_string());
+            self.ctx.ui.out(&json!({ "event": event, "job": view(j, true) }).to_string());
         }
     }
 
@@ -403,7 +403,7 @@ fn get(ctx: &Ctx, text: String) {
             Ok(jobs) => {
                 for j in &jobs {
                     if ctx.ui.json {
-                        ctx.ui.out(&json!({ "event": "queued", "job": view(j, &[], true) }).to_string());
+                        ctx.ui.out(&json!({ "event": "queued", "job": view(j, true) }).to_string());
                     } else if ctx.ui.tty {
                         ctx.ui.note(Level::Info, &format!("+ #{}  {}  · {}", j.id, j.url, ctx.ui.options(&j.options)));
                     } else {
@@ -459,7 +459,7 @@ fn queue(ctx: &Ctx, watch: bool) {
     let ui = &ctx.ui;
     if ui.json {
         let st = load(ctx);
-        let v: Vec<Value> = waiting(&st).iter().map(|j| view(j, &st.jobs, true)).collect();
+        let v: Vec<Value> = waiting(&st).iter().map(|j| view(j, true)).collect();
         return say!("{}", json!({ "jobs": v }));
     }
     let render = || {
@@ -490,7 +490,7 @@ fn history(ctx: &Ctx, limit: usize) {
     done.sort_by_key(|j| std::cmp::Reverse((j.updated, j.id)));
     done.truncate(limit);
     if ui.json {
-        let v: Vec<Value> = done.iter().map(|j| view(j, &st.jobs, true)).collect();
+        let v: Vec<Value> = done.iter().map(|j| view(j, true)).collect();
         return say!("{}", json!({ "jobs": v }));
     }
     if done.is_empty() {

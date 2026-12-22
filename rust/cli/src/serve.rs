@@ -2,30 +2,41 @@
 //!
 //! This is a trust boundary. It listens on 127.0.0.1 unless told one specific address, never on every
 //! interface. Every request needs the pairing token, which is shown once and stored only as a SHA-256
-//! hash. A request carries one http(s) link plus typed options; nothing from the network becomes a
-//! flag, a path or a file read. Requests are small and slow ones are dropped. Responses carry file
+//! hash. A request carries http(s) links plus typed options; nothing from the network becomes a
+//! flag or a path outside --out. Requests are small and slow ones are dropped. Responses carry file
 //! names, never local paths.
 //!
-//!   POST /v1/downloads        {"url": "...", "mode": "video"|"audio", "max_height": 720, "subtitles": bool,
-//!                             "compat": bool, "playlist": bool}   -> 201 {"job": {...}}
+//!   POST /v1/downloads        {"url": "..." or "text": "...", "mode": "video"|"audio", "max_height": 720,
+//!                             "subtitles": bool, "compat": bool, "playlist": bool, "folder": "..."}
+//!                             -> 201 {"job": {...}, "jobs": [...], "skipped": [{"url", "reason"}]}: `text` may hold
+//!                             several links, each taken once; `job` is the first, null (and 200) if all were skipped
+//!   POST /v1/links            {"text": "..."}  -> 200 {"links": [{"url", "site"}], "options"}: what it would queue
+//!   GET  /v1/probe?url=<url>  -> 200 {"title", "site", "thumbnail", "duration", "kind", "count"}, read from the site;
+//!                             422 {"error", "error_code"} when the site gives nothing
 //!   GET  /v1/downloads        -> 200 {"jobs": [...]} newest 20
 //!   GET  /v1/downloads/<id>   -> 200 {"job": {...}}
 //!   POST /v1/downloads/<id>/<pause|resume|retry|cancel|remove|now|stop>  -> 200 {"job": {...}} or {"removed": id}
 //!   GET  /v1/changes?since=<rev>&wait=<ms>  -> 200 {"rev", "full", "jobs", "removed"}: waits up to 25 s for a change
 //!   GET  /v1/vault?path=<folder>   -> 200 the folders and files there (paths below --out only)
 //!   GET  /v1/vault/file?path=<file> -> the file's bytes
+//!   GET  /v1/thumb?path=<file> or ?job=<id>  -> a small picture, or 204 when there is none
 //!   GET  /v1/folders  POST /v1/folders  POST|DELETE /v1/folders/<id>   the Vault folder rules
+//!   POST /v1/folders/restore  -> 200 the tree, with the last removed folder back
+//!   GET  /v1/rules            -> 200 {"rules": [...]} in the order they win
+//!   GET  /v1/route?url=<url>&type=<type>  -> 200 {"folder", "id", "rule"}: where a new download would go
 //!   GET  /v1/prefs  POST /v1/prefs   GET /v1/info
 //!
 //! With `--web DIR` it also serves the stash web app from DIR at `/`. Browsers are let in only from that
 //! same origin (on a loopback or literal-IP host, so a rebound domain name is not) and from browser
 //! extensions; any other web page is refused. Every /v1 request still needs the token.
 //!
-//! Errors are `{"error": "..."}` with 400, 401, 403, 404, 405, 408, 411, 413, 415, 429 or 431.
+//! Errors are `{"error": "..."}` with 400, 401, 403, 404, 405, 408, 411, 413, 415, 422, 429 or 431.
 
 use crate::ui::Level;
 use crate::{Ctx, INTERRUPTED, Runner, answer_requests, catch_interrupt, die, open, view};
-use download_engine::{Engine, Kind, Mode, Options, State};
+use download_engine::rules::MediaType;
+use download_engine::thumbs::{data_url, image_type};
+use download_engine::{Engine, ErrorCode, Kind, Mode, Options, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{Read, Write};
@@ -36,7 +47,8 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_PORT: u16 = 8765;
 const MAX_HEAD: usize = 8 * 1024;
-const MAX_BODY: usize = 4 * 1024;
+/// Room for a paste of a few hundred links.
+const MAX_BODY: usize = 64 * 1024;
 const MAX_URL: usize = 2048;
 /// A whole request must arrive within this, however slowly its bytes trickle in.
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -121,11 +133,14 @@ fn token(data: &Path, pair: bool) -> Result<(Vec<u8>, Option<String>), String> {
     Ok((digest, Some(token)))
 }
 
-/// One link and typed options; anything else in the body is refused.
+/// One link, or a text with links in it, and typed options; anything else in the body is refused.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewDownload {
-    url: String,
+    url: Option<String>,
+    text: Option<String>,
+    /// Below the base folder; absent or empty lets the folder rules choose.
+    folder: Option<String>,
     mode: Option<Mode>,
     /// A number, or text such as "720", "720p" or "best": Shortcuts' number fields are not checked on a device.
     max_height: Option<Value>,
@@ -164,31 +179,34 @@ fn link(url: &str) -> Result<&str, String> {
     Ok(url)
 }
 
-/// Validate a request body and queue its link.
-fn submit(engine: &Engine, body: &[u8]) -> Result<Value, (u16, String)> {
+/// Validate a request body and queue its links.
+fn submit(engine: &Engine, body: &[u8], out: &Path) -> Result<Value, (u16, String)> {
+    let bad = |e: String| (400, e);
     let req: NewDownload = serde_json::from_slice(body).map_err(|e| (400, format!("bad request body: {e}")))?;
-    let url = link(&req.url).map_err(|e| (400, e))?;
-    let prefs = engine.prefs();
-    let opts = Options {
-        mode: req.mode.unwrap_or(prefs.mode),
-        max_height: match &req.max_height {
-            Some(v) => height(v).map_err(|e| (400, e))?,
-            None => prefs.max_height,
-        },
-        subtitles: req.subtitles.unwrap_or(prefs.subtitles),
-        compat: req.compat.unwrap_or(prefs.compat),
-        playlist: req.playlist.or(prefs.playlist),
+    // A link's own words are never read as options; the words around links in a text are.
+    let (text, base) = match (&req.url, &req.text) {
+        (Some(url), None) => (link(url).map_err(bad)?, engine.prefs()),
+        (None, Some(text)) => (text.as_str(), engine.preview(text, &engine.prefs()).map_err(bad)?.options),
+        _ => return Err(bad("send either url or text".into())),
     };
-    opts.validate().map_err(|e| (400, e))?;
-    // The link alone goes to the parser, so nothing in it can turn into options.
-    let cmd = engine.preview(url, &opts).map_err(|e| (400, e))?;
-    let [one] = cmd.urls.as_slice() else { return Err((400, "send exactly one link".into())) };
-    let all = engine.jobs();
-    if all.iter().filter(|j| matches!(j.state, State::Queued | State::Running | State::Paused | State::Downloaded)).count() >= MAX_ACTIVE {
+    let opts = Options {
+        mode: req.mode.unwrap_or(base.mode),
+        max_height: match &req.max_height {
+            Some(v) => height(v).map_err(bad)?,
+            None => base.max_height,
+        },
+        subtitles: req.subtitles.unwrap_or(base.subtitles),
+        compat: req.compat.unwrap_or(base.compat),
+        playlist: req.playlist.or(base.playlist),
+    };
+    // A playlist counts once, however long it is.
+    let active = engine.jobs().iter().filter(|j| j.parent.is_none() && matches!(j.state, State::Queued | State::Running | State::Paused | State::Downloaded)).count();
+    if active >= MAX_ACTIVE {
         return Err((429, format!("the queue is full ({MAX_ACTIVE} waiting); try again later")));
     }
-    let job = engine.submit(one, &opts).map_err(|e| (400, e))?.remove(0);
-    Ok(view(&job, &[], false))
+    let done = engine.stash(text, &opts, req.folder.as_deref()).map_err(bad)?;
+    let jobs: Vec<Value> = done.jobs.iter().map(|j| api_view(j, out)).collect();
+    Ok(json!({ "job": jobs.first(), "jobs": jobs, "skipped": done.skipped }))
 }
 
 struct Head {
@@ -364,6 +382,8 @@ enum Out {
     File(std::path::PathBuf),
     /// A file of the web app.
     Static(Vec<u8>, &'static str),
+    /// A small picture made here, or none.
+    Picture(Option<Vec<u8>>),
 }
 
 /// What `respond` needs besides the request.
@@ -374,6 +394,7 @@ struct Srv<'a> {
     out: &'a Path,
     /// The web app's folder (`--web`).
     web: Option<&'a Path>,
+    ffmpeg: Option<&'a Path>,
 }
 
 fn query(path: &str, key: &str) -> Option<String> {
@@ -409,8 +430,8 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// A job as the API shows it: `view` plus its folder, "Do it now" and its saved files below --out.
-fn api_view(j: &download_engine::Job, all: &[download_engine::Job], out: &Path) -> Value {
-    let mut v = view(j, all, false);
+fn api_view(j: &download_engine::Job, out: &Path) -> Value {
+    let mut v = view(j, false);
     v["folder"] = json!(j.folder);
     v["priority"] = json!(j.priority);
     let rel: Vec<String> = j
@@ -469,14 +490,14 @@ fn web_file(dir: &Path, path: &str) -> Option<(Vec<u8>, &'static str)> {
     }
 }
 
-/// A JSON body of at most MAX_BODY bytes.
-fn json_body(
+/// The bytes of a JSON body of at most MAX_BODY bytes.
+fn json_bytes(
     s: &mut TcpStream,
     head: &Head,
     buf: &mut Vec<u8>,
     start: usize,
     deadline: Instant,
-) -> Result<Value, (u16, String)> {
+) -> Result<Vec<u8>, (u16, String)> {
     if head
         .content_type
         .as_deref()
@@ -493,7 +514,11 @@ fn json_body(
     if len > MAX_BODY {
         return Err((413, format!("the body is larger than {MAX_BODY} bytes")));
     }
-    let body = read_body(s, buf, start, len, deadline)?;
+    read_body(s, buf, start, len, deadline)
+}
+
+fn json_body(s: &mut TcpStream, head: &Head, buf: &mut Vec<u8>, start: usize, deadline: Instant) -> Result<Value, (u16, String)> {
+    let body = json_bytes(s, head, buf, start, deadline)?;
     if body.is_empty() {
         return Ok(json!({}));
     }
@@ -578,38 +603,71 @@ fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
     let segments: Vec<&str> = path.trim_end_matches('/').split('/').collect();
     match (head.method.as_str(), segments.as_slice()) {
         ("POST", ["", "v1", "downloads"]) => {
-            if head
-                .content_type
-                .as_deref()
-                .is_some_and(|t| t.split(';').next().unwrap_or("").trim() != "application/json")
-            {
-                return fail((
-                    415,
-                    "send the body as JSON (Content-Type: application/json)".into(),
-                ));
-            }
-            let Some(len) = head.length else {
-                return fail((411, "Content-Length is required".into()));
-            };
-            if len > MAX_BODY {
-                return fail((413, format!("the body is larger than {MAX_BODY} bytes")));
-            }
-            let body = match read_body(s, &mut buf, start, len, deadline) {
+            let body = match json_bytes(s, &head, &mut buf, start, deadline) {
                 Ok(b) => b,
                 Err(e) => return fail(e),
             };
-            match submit(engine, &body) {
-                Ok(job) => {
-                    let note = format!(
-                        "{route}  queued #{} {}",
-                        job["id"],
-                        job["url"].as_str().unwrap_or("")
-                    );
-                    (Out::Json(201, json!({ "job": job })), note)
+            match submit(engine, &body, srv.out) {
+                Ok(done) => {
+                    let queued: Vec<String> = done["jobs"].as_array().into_iter().flatten().map(|j| format!("#{} {}", j["id"], j["url"].as_str().unwrap_or(""))).collect();
+                    let skipped = done["skipped"].as_array().map_or(0, Vec::len);
+                    let skipped = if skipped > 0 { format!("  skipped {skipped}") } else { String::new() };
+                    let note = format!("{route}  queued {}{skipped}", if queued.is_empty() { "nothing".into() } else { queued.join(", ") });
+                    (Out::Json(if queued.is_empty() { 200 } else { 201 }, done), note)
                 }
                 Err(e) => fail(e),
             }
         }
+        ("POST", ["", "v1", "links"]) => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Text {
+                text: String,
+            }
+            let r = json_bytes(s, &head, &mut buf, start, deadline)
+                .and_then(|b| serde_json::from_slice::<Text>(&b).map_err(|e| (400, format!("bad request body: {e}"))))
+                .and_then(|t| engine.links(&t.text).map_err(|e| (400, e)));
+            match r {
+                Ok(l) => ok(json!(l)),
+                Err(e) => fail(e),
+            }
+        }
+        ("GET", ["", "v1", "probe"]) => {
+            let url = query(&head.path, "url").unwrap_or_default();
+            if let Err(e) = link(&url) {
+                return fail((400, e));
+            }
+            match engine.probe(&url) {
+                Ok(mut p) => {
+                    p.thumbnail = p.thumbnail.and_then(|u| engine.thumb_url(&u, srv.ffmpeg)).and_then(|b| data_url(&b));
+                    ok(json!(p))
+                }
+                Err(e) => (Out::Json(422, json!({ "error": e, "error_code": ErrorCode::of(&e) })), format!("{route}  {e}")),
+            }
+        }
+        ("GET", ["", "v1", "thumb"]) => {
+            let file = |rel: String| Some(srv.out.join(download_engine::vault::clean_rel(&rel).filter(|r| !r.is_empty())?));
+            let picture = match query(&head.path, "job").and_then(|j| j.parse().ok()) {
+                Some(id) => engine.thumb_job(id, srv.ffmpeg),
+                None => query(&head.path, "path").and_then(file).and_then(|f| engine.thumb_file(&f, srv.ffmpeg)),
+            };
+            (Out::Picture(picture), route)
+        }
+        ("GET", ["", "v1", "rules"]) => ok(json!({ "rules": engine.rules() })),
+        ("GET", ["", "v1", "route"]) => {
+            let media = match query(&head.path, "type").filter(|t| !t.is_empty()) {
+                None => None,
+                Some(t) => match MediaType::parse(&t) {
+                    Some(m) => Some(m),
+                    None => return fail((400, format!("unknown type “{t}”"))),
+                },
+            };
+            ok(json!(engine.place(&query(&head.path, "url").unwrap_or_default(), media)))
+        }
+        ("POST", ["", "v1", "folders", "restore"]) => match engine.edit_folders(|t| t.restore_last()) {
+            Ok(()) => ok(json!(engine.folders())),
+            Err(e) => fail((409, e)),
+        },
         ("GET", ["", "v1", "downloads"]) => {
             let all = engine.jobs();
             let mut top: Vec<_> = all
@@ -620,7 +678,7 @@ fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
             let v: Vec<Value> = top
                 .iter()
                 .take(20)
-                .map(|j| api_view(j, &all, srv.out))
+                .map(|j| api_view(j, srv.out))
                 .collect();
             ok(json!({ "jobs": v }))
         }
@@ -631,7 +689,7 @@ fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
                 .ok()
                 .and_then(|id| all.iter().find(|j| j.id == id))
             {
-                Some(j) => ok(json!({ "job": api_view(j, &all, srv.out) })),
+                Some(j) => ok(json!({ "job": api_view(j, srv.out) })),
                 None => fail((404, "no such download".into())),
             }
         }
@@ -650,7 +708,7 @@ fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
                 Ok(()) => {
                     let all = engine.jobs();
                     match all.iter().find(|j| j.id == id) {
-                        Some(j) => ok(json!({ "job": api_view(j, &all, srv.out) })),
+                        Some(j) => ok(json!({ "job": api_view(j, srv.out) })),
                         None => ok(json!({ "removed": id })),
                     }
                 }
@@ -667,12 +725,11 @@ fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
                 .map_or(Duration::ZERO, Duration::from_millis)
                 .min(MAX_WAIT);
             let c = engine.wait_changes(since, wait);
-            let all = engine.jobs();
             let jobs: Vec<Value> = c
                 .jobs
                 .iter()
                 .filter(|j| j.kind != Kind::Import)
-                .map(|j| api_view(j, &all, srv.out))
+                .map(|j| api_view(j, srv.out))
                 .collect();
             ok(json!({ "rev": c.rev, "full": c.full, "jobs": jobs, "removed": c.removed }))
         }
@@ -797,7 +854,7 @@ fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
             [
                 "",
                 "v1",
-                "downloads" | "changes" | "vault" | "folders" | "prefs" | "info",
+                "downloads" | "links" | "probe" | "thumb" | "rules" | "route" | "changes" | "vault" | "folders" | "prefs" | "info",
                 ..,
             ],
         ) if segments.len() <= 5 => fail((405, "method not allowed".into())),
@@ -818,6 +875,22 @@ fn reply_out(s: &mut TcpStream, out: Out) -> u16 {
                 bytes.len()
             );
             let _ = s.write_all(&bytes);
+            let _ = s.shutdown(Shutdown::Write);
+            200
+        }
+        Out::Picture(None) => {
+            let _ = write!(s, "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+            let _ = s.shutdown(Shutdown::Write);
+            204
+        }
+        Out::Picture(Some(b)) => {
+            let ctype = image_type(&b).unwrap_or("application/octet-stream");
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: private, max-age=600\r\nConnection: close\r\n\r\n",
+                b.len()
+            );
+            let _ = s.write_all(&b);
             let _ = s.shutdown(Shutdown::Write);
             200
         }
@@ -874,6 +947,7 @@ fn reply(s: &mut TcpStream, code: u16, body: &Value) {
         411 => "Length Required",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
+        422 => "Unprocessable Content",
         429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         _ => "Error",
@@ -948,11 +1022,12 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool, web: O
     if web.is_some() && !ui.json {
         eprintln!("{}", ui.dim(&format!("  stash web app: http://{local}/ (paste the token there once)")));
     }
-    let srv = Srv { engine: &engine, digest: &digest, out: &out, web: web.as_deref() };
+    let srv = Srv { engine: &engine, digest: &digest, out: &out, web: web.as_deref(), ffmpeg: ctx.ffmpeg.as_deref() };
     let active = std::sync::atomic::AtomicUsize::new(0);
     let runner = Runner { engine: &engine, ctx, failed: AtomicBool::new(false) };
     engine.ready().iter().for_each(|j| runner.finish(j.id));
     catch_interrupt();
+    engine.set_slots(ctx.jobs);
     std::thread::scope(|s| {
         for _ in 0..ctx.jobs.max(1) {
             s.spawn(|| {
@@ -985,7 +1060,7 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool, web: O
                     let (srv, active) = (&srv, &active);
                     s.spawn(move || {
                         let (out, note) = respond(&mut stream, srv);
-                        let quiet = matches!(out, Out::Static(..)) || note.starts_with("GET /v1/changes");
+                        let quiet = matches!(out, Out::Static(..) | Out::Picture(..)) || note.starts_with("GET /v1/changes");
                         let code = reply_out(&mut stream, out);
                         if code >= 400 || !quiet {
                             ui.note(if code >= 400 { Level::Refused } else { Level::Info }, &format!("{}  {code}  {note}", peer.ip()));
@@ -1052,6 +1127,29 @@ mod tests {
             assert!(link(bad).is_err(), "{bad}");
         }
         assert!(link(&format!("https://a.com/{}", "x".repeat(MAX_URL))).is_err());
+    }
+
+    #[test]
+    fn a_body_with_several_links_queues_each_and_names_the_rest() {
+        let d = std::env::temp_dir().join(format!("dl-serve-submit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let e = Engine::open(&d, Default::default()).unwrap();
+        let send = |v: Value| submit(&e, v.to_string().as_bytes(), Path::new("/out"));
+        let r = send(json!({"text": "as audio https://a.example/1\nhttps://a.example/1 https://b.example/2 ftp://x/y", "folder": "Trips", "max_height": 480})).unwrap();
+        let urls: Vec<&str> = r["jobs"].as_array().unwrap().iter().map(|j| j["url"].as_str().unwrap()).collect();
+        assert_eq!(urls, ["https://a.example/1", "https://b.example/2"]);
+        assert_eq!(r["skipped"], json!([{"url": "ftp://x/y", "reason": "unsupported"}]));
+        assert_eq!((&r["job"], &r["job"]["folder"]), (&r["jobs"][0], &json!("Trips")));
+        assert_eq!((&r["job"]["options"]["mode"], &r["job"]["options"]["max_height"]), (&json!("audio"), &json!(480)));
+        // A single link still works, and its own words are not options.
+        let r = send(json!({"url": "https://a.example/audio/playlist", "playlist": true})).unwrap();
+        assert_eq!((&r["job"]["options"]["mode"], &r["job"]["options"]["playlist"]), (&json!("video"), &json!(true)));
+        let r = send(json!({"text": "ftp://x/y"})).unwrap();
+        assert!(r["job"].is_null() && r["skipped"][0]["url"] == "ftp://x/y");
+        for bad in [json!({}), json!({"url": "https://a.example", "text": "x"}), json!({"text": "nothing"}), json!({"url": "https://a.example", "out": "/etc"}), json!({"url": "https://a.example", "folder": "../x"})] {
+            assert!(send(bad.clone()).is_err(), "{bad}");
+        }
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
