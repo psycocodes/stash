@@ -98,7 +98,10 @@ Agreed on 17 December in "Stash: screens, round 3" (F4 and F10), and left out of
   All optional and checked by `Options::validate`. Without `ffmpeg` a cut may begin at the keyframe before the start, and the
   page says so.
 - **Desktop:** the same choices in the card's customize strip.
-- **Open:** where a chosen part shows on the closed sheet, beyond the button's words.
+- **Height (owner, 22 December):** every page of the popup is only as tall as its content: the sheet, Customize, Part and Stop after.
+  The mock-ups leave a large gap above the button; do not copy it. The sheet's height moves smoothly between pages, and only a
+  page too tall for the screen scrolls, with the button pinned.
+- **On the closed sheet:** a chosen part shows next to the length, as "12:30–18:05".
 
 ## Shared data contract
 
