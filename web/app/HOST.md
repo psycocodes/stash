@@ -15,9 +15,9 @@ The UI only ever calls `window.stashHost`. Every method returns a Promise. Error
 | --- | --- |
 | `kind` | `"web"` or `"android"` (a plain property) |
 | `info()` | `{app:"stash", version, folder}`: `folder` is the base folder's display name |
-| `submit({url or text, mode?, max_height?, folder?, playlist?})` | `{job, jobs:[job], skipped:[{url, reason}]}`. `text` may hold several links, each taken once; `job` is the first new job, or `null` when every link was skipped. `reason` is an `error_code` word. `playlist:true` takes the whole playlist behind a video link |
+| `submit({url or text, mode?, max_height?, folder?, playlist?, start?, end?, stop_after?, stop_at?})` | `{job, jobs:[job], skipped:[{url, reason}]}`. `text` may hold several links, each taken once; `job` is the first new job, or `null` when every link was skipped. `reason` is an `error_code` word. `playlist:true` takes the whole playlist behind a video link. `start` and `end` (seconds) save a part of one video or audio; `stop_after` (recorded seconds) and `stop_at` (Unix seconds) end a live recording and do nothing to other links |
 | `links(text)` | `{links:[{url, site}], options}`: what `submit({text})` would stash, without asking any site. `site` may be `null` |
-| `probe(url)` | `{title, site, thumbnail, duration, kind, count}`, read from the site before stashing. `kind` is video, audio, photo, gif, file or playlist; `count` is a playlist's length; `thumbnail` is a `data:` URL. Unknown values are `null` |
+| `probe(url)` | `{title, site, thumbnail, duration, kind, count, size}`, read from the site before stashing. `kind` is video, audio, photo, gif, file or playlist; `count` is a playlist's length; `size` is the bytes of the whole thing, so a part weighs about its share of `duration`; `thumbnail` is a `data:` URL. Unknown values are `null` |
 | `route(url, type?)` | `{folder, id, rule}`: where a new download would go now (`folder: null` is the base folder), and the rule that decided |
 | `rules()` | `{rules:[{id, folder, host, type, origin, conflict?}]}` in the order they win |
 | `restoreFolder()` | the tree with the last removed folder back; an error when there is none |

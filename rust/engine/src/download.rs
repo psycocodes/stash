@@ -507,44 +507,82 @@ pub struct HlsOut {
     pub audio: Option<String>,
     /// The master playlist's subtitle renditions (WebVTT segment playlists), for sites whose extractor lists none.
     pub subtitles: Vec<Subtitle>,
+    /// Where in the whole video the two files begin, by their playlists: 0 unless only a part was taken.
+    pub starts: (f64, f64),
 }
+
+/// How much of a stream to take: all of it by default.
+#[derive(Clone, Copy, Default)]
+pub struct Take<'a> {
+    /// `(start, end)` in seconds, see [`Options::part`](crate::Options::part).
+    pub part: Option<(f64, Option<f64>)>,
+    /// Counts the milliseconds of a live stream as they are recorded.
+    pub recorded: Option<&'a AtomicU64>,
+}
+
+/// A downloaded media playlist: the file's extension and where it begins in the whole video.
+type Got = (String, f64);
 
 /// Download an HLS stream (master or media playlist), or one representation of a static DASH
 /// manifest (`Protocol::Dash`), by concatenating its segments.
 /// Resume restarts at the first segment not fully written, tracked in `<dest>.state`.
-pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<HlsOut, Error> {
+pub fn hls(client: &Http, f: &Format, max_height: Option<u32>, take: Take, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<HlsOut, Error> {
     let page = playlist(client, &f.url, &f.headers, cancel)?;
     if f.protocol == Protocol::Dash {
         // The manifest is read again, so a resumed download sees its current segment URLs.
-        let rep = f.id.strip_prefix("dash-").unwrap_or(&f.id);
-        let pl = crate::dash::media_playlist(&page.body, &page.final_url, rep).map_err(Error::Failed)?;
-        let ext = fetch_all(client, pl, &f.headers, dest, cancel, progress)?;
-        return Ok(HlsOut { ext, audio: None, subtitles: vec![] });
+        let pl = dash_playlist(f, &page)?;
+        let (ext, start) = fetch_all(client, pl, &f.headers, take, dest, cancel, progress)?;
+        return Ok(HlsOut { ext, audio: None, subtitles: vec![], starts: (start, 0.0) });
     }
     let subtitles = hls::subtitle_renditions(&page.body, &page.final_url)
         .into_iter()
         .map(|(lang, name, url)| Subtitle { lang, name, url, ext: "vtt".into(), auto: false })
         .collect();
-    let (media_url, audio_url) = if hls::is_master(&page.body) {
-        let vs = hls::parse_master(&page.body, &page.final_url);
-        let pick = hls::pick_variant(&vs, max_height).ok_or_else(|| Error::Failed("HLS master playlist has no variants".into()))?;
-        (pick.url.clone(), pick.audio_url.clone())
-    } else {
-        (page.final_url.clone(), None)
-    };
+    let (media_url, audio_url) = variant(&page, max_height)?;
     // A separate audio rendition downloads alongside the video instead of after it. Live renditions
     // number their segments alike, so both recordings start at the same sequence and stay in sync.
     let adest = dest.with_extension("audio");
     let start = OnceLock::new();
-    let (ext, audio) = alongside(
+    let ((ext, begins), audio) = alongside(
         cancel,
         audio_url.map(|a| {
             let start = &start;
-            move |stop: &AtomicBool| segments(client, &a, &f.headers, &adest, stop, &mut |_, _| {}, start)
+            move |stop: &AtomicBool| segments(client, &a, &f.headers, Take { recorded: None, ..take }, &adest, stop, &mut |_, _| {}, start)
         }),
-        |stop| segments(client, &media_url, &f.headers, dest, stop, progress, &start),
+        |stop| segments(client, &media_url, &f.headers, take, dest, stop, progress, &start),
     )?;
-    Ok(HlsOut { ext, audio, subtitles })
+    let (audio, audio_begins) = audio.unzip();
+    Ok(HlsOut { ext, audio, subtitles, starts: (begins, audio_begins.unwrap_or(0.0)) })
+}
+
+fn dash_playlist(f: &Format, page: &crate::http::Page) -> Result<hls::MediaPlaylist, Error> {
+    let rep = f.id.strip_prefix("dash-").unwrap_or(&f.id);
+    crate::dash::media_playlist(&page.body, &page.final_url, rep).map_err(Error::Failed)
+}
+
+/// The media playlist to load for `page`, a master or media playlist, and its separate audio.
+fn variant(page: &crate::http::Page, max_height: Option<u32>) -> Result<(String, Option<String>), Error> {
+    if !hls::is_master(&page.body) {
+        return Ok((page.final_url.clone(), None));
+    }
+    let vs = hls::parse_master(&page.body, &page.final_url);
+    let pick = hls::pick_variant(&vs, max_height).ok_or_else(|| Error::Failed("HLS master playlist has no variants".into()))?;
+    Ok((pick.url.clone(), pick.audio_url.clone()))
+}
+
+/// The length in seconds of an HLS or DASH stream, from its playlists alone. `None` for a live or untimed one.
+pub fn stream_length(client: &Http, f: &Format, max_height: Option<u32>) -> Option<f64> {
+    let cancel = AtomicBool::new(false);
+    let page = playlist(client, &f.url, &f.headers, &cancel).ok()?;
+    let pl = if f.protocol == Protocol::Dash {
+        dash_playlist(f, &page).ok()?
+    } else if hls::is_master(&page.body) {
+        let page = playlist(client, &variant(&page, max_height).ok()?.0, &f.headers, &cancel).ok()?;
+        hls::parse_media(&page.body, &page.final_url)
+    } else {
+        hls::parse_media(&page.body, &page.final_url)
+    };
+    Some(pl.length()).filter(|&s| !pl.live && s > 0.0)
 }
 
 /// Run `side` on its own thread while `main` runs here; either failing (or `cancel`) stops both.
@@ -881,7 +919,7 @@ fn fetch_segment(client: &Http, seg: &hls::Segment, headers: &[(String, String)]
         Some(k) => k,
         None => {
             let mut k = Buf::default();
-            fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None, seq: 0 }, headers, cancel, &mut k, &mut Unbudgeted)?;
+            fetch_bytes(client, &hls::Segment { url: url.clone(), range: None, key: None, seq: 0, duration: 0.0 }, headers, cancel, &mut k, &mut Unbudgeted)?;
             let k = k.chunks().flatten().copied().collect::<Vec<u8>>();
             keys.lock().unwrap().insert(url.clone(), k.clone());
             k
@@ -944,16 +982,17 @@ fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], 
 /// else held in blocks borrowed from `Memory` or spilled next to `dest` (see `Seg`);
 /// `<dest>.state` records "next-index length" after each write so a resume continues at the first
 /// missing segment.
-fn segments(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress, start: &OnceLock<u64>) -> Result<String, Error> {
+#[allow(clippy::too_many_arguments)]
+fn segments(client: &Http, media_url: &str, headers: &[(String, String)], take: Take, dest: &Path, cancel: &AtomicBool, progress: Progress, start: &OnceLock<u64>) -> Result<Got, Error> {
     let page = playlist(client, media_url, headers, cancel)?;
     let pl = hls::parse_media(&page.body, &page.final_url);
     if pl.encrypted {
         return Err(Error::Failed("This HLS stream uses SAMPLE-AES or DRM encryption, which is not supported".into()));
     }
-    if pl.live {
-        return live(client, media_url, headers, dest, cancel, progress, pl, start);
+    if pl.live && take.part.is_none() {
+        return live(client, media_url, headers, take.recorded, dest, cancel, progress, pl, start).map(|ext| (ext, 0.0));
     }
-    fetch_all(client, pl, headers, dest, cancel, progress)
+    fetch_all(client, pl, headers, take, dest, cancel, progress)
 }
 
 /// A fetched segment waiting for its turn.
@@ -1086,11 +1125,13 @@ impl Seg<'_, '_> {
     }
 }
 
-/// Download a finished media playlist's segments; see `segments`.
-fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)], dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<String, Error> {
+/// Download a finished media playlist's segments, or those of a part; see `segments`. The checkpoint counts
+/// within the part, which a job never changes.
+fn fetch_all(client: &Http, mut pl: hls::MediaPlaylist, headers: &[(String, String)], take: Take, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<Got, Error> {
     if pl.segments.is_empty() {
         return Err(Error::Failed("HLS playlist has no segments".into()));
     }
+    let begins = take.part.map_or(Ok(0.0), |(start, end)| pl.keep(start, end))?;
     let state_file = beside(dest, "state");
     let segs: Vec<_> = pl.init.iter().chain(&pl.segments).collect();
     let count = segs.len();
@@ -1208,7 +1249,7 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
     let _ = std::fs::remove_file(&state_file);
     let last = segs.last().map(|s| s.url.as_str()).unwrap_or("");
     let fmp4 = pl.init.is_some() || last.contains(".m4s") || last.contains(".mp4");
-    Ok(if fmp4 { "mp4" } else { "ts" }.into())
+    Ok((if fmp4 { "mp4" } else { "ts" }.into(), begins))
 }
 
 /// Record a live media playlist from just behind its live edge: reload it about every target
@@ -1218,7 +1259,7 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
 /// ending the recording. `start` holds the first sequence number, shared with a separate audio recording.
 /// shortcut: a paused and resumed video+audio recording can drift by the difference in where each stopped; resume both from aligned tails if that matters.
 #[allow(clippy::too_many_arguments)]
-fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Path, stop: &AtomicBool, progress: Progress, mut pl: hls::MediaPlaylist, start: &OnceLock<u64>) -> Result<String, Error> {
+fn live(client: &Http, media_url: &str, headers: &[(String, String)], recorded: Option<&AtomicU64>, dest: &Path, stop: &AtomicBool, progress: Progress, mut pl: hls::MediaPlaylist, start: &OnceLock<u64>) -> Result<String, Error> {
     let mut out = OpenOptions::new().create(true).append(true).open(dest)?;
     let mut bytes = out.metadata()?.len();
     let keys = Keys::default();
@@ -1241,6 +1282,9 @@ fn live(client: &Http, media_url: &str, headers: &[(String, String)], dest: &Pat
                     buf.write_to(&mut out)?;
                     bytes += buf.len as u64;
                     got = true;
+                    if let Some(ms) = recorded {
+                        ms.fetch_add((s.duration * 1000.0) as u64, Ordering::Relaxed);
+                    }
                     progress(bytes, None);
                 }
                 Err(Error::Canceled) => break,
@@ -1743,7 +1787,7 @@ mod tests {
         let (http, url) = (crate::http::Http::new(), format!("{base}/live.m3u8"));
         for _ in 0..2 {
             let pl = crate::hls::parse_media(&http.get(&url, &[]).unwrap().body, &url);
-            assert_eq!(super::live(&http, &url, &[], &dest, &AtomicBool::new(false), &mut |_, _| {}, pl, &std::sync::OnceLock::new()).unwrap(), "mp4");
+            assert_eq!(super::live(&http, &url, &[], None, &dest, &AtomicBool::new(false), &mut |_, _| {}, pl, &std::sync::OnceLock::new()).unwrap(), "mp4");
         }
         // The init segment once, then each session's segments.
         assert_eq!(std::fs::read(&dest).unwrap(), b"IAA");
@@ -1815,10 +1859,28 @@ mod tests {
     fn download(url: String, dest: std::path::PathBuf, cancel: Arc<AtomicBool>) -> std::sync::mpsc::Receiver<Result<String, String>> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let r = super::segments(&crate::http::Http::new(), &url, &[], &dest, &cancel, &mut |_, _| {}, &std::sync::OnceLock::new());
+            let r = super::segments(&crate::http::Http::new(), &url, &[], Default::default(), &dest, &cancel, &mut |_, _| {}, &std::sync::OnceLock::new()).map(|got| got.0);
             let _ = tx.send(r.map_err(|e| format!("{e:?}")));
         });
         rx
+    }
+
+    #[test]
+    fn a_part_fetches_only_its_segments_and_resumes() {
+        let dir = folder("hls-part");
+        let url = serve_hls(["a", "b", "c", "d", "e", "f"].map(|n| (n, n.repeat(3).into_bytes(), true, 0)).to_vec(), "");
+        let take = super::Take { part: Some((3.2, Some(4.0))), recorded: None };
+        for (i, partial) in [None, Some("CCC")].into_iter().enumerate() {
+            let dest = dir.join(format!("{i}.ts"));
+            if let Some(data) = partial {
+                std::fs::write(&dest, data).unwrap();
+                std::fs::write(super::beside(&dest, "state"), "1 3").unwrap();
+            }
+            let got = super::segments(&crate::http::Http::new(), &url, &[], take, &dest, &AtomicBool::new(false), &mut |_, _| {}, &std::sync::OnceLock::new()).unwrap();
+            assert_eq!(got.1, 2.0, "it begins one segment before the one that holds the start");
+            assert_eq!(std::fs::read_to_string(&dest).unwrap(), if partial.is_some() { "CCCddd" } else { "cccddd" });
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1966,7 +2028,7 @@ mod tests {
             let (url, dest) = (format!("{base}/{k}.m3u8"), std::env::temp_dir().join(format!("dl-sync-{}-{i}.ts", std::process::id())));
             let _ = std::fs::remove_file(&dest);
             let pl = crate::hls::parse_media(&http.get(&url, &[]).unwrap().body, &url);
-            super::live(&http, &url, &[], &dest, &AtomicBool::new(false), &mut |_, _| {}, pl, &start).unwrap();
+            super::live(&http, &url, &[], None, &dest, &AtomicBool::new(false), &mut |_, _| {}, pl, &start).unwrap();
             got.push(String::from_utf8(std::fs::read(&dest).unwrap()).unwrap());
             let _ = std::fs::remove_file(&dest);
         }

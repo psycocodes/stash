@@ -5,7 +5,7 @@ use crate::download::{self, Error as DlError};
 use crate::extract;
 use crate::http::Http;
 use crate::errors::{EMPTY, ErrorCode};
-use crate::jobs::{ExpectedMedia, Job, Kind, Output, Part, Role, Stage, State, Store, now, sanitize};
+use crate::jobs::{Cut, ExpectedMedia, Job, Kind, Output, Part, Role, Stage, State, Store, now, part_stem, sanitize};
 use crate::model::{Extracted, Mode, Options};
 use crate::select::{self, Caps, Plan};
 use crate::storage;
@@ -60,6 +60,9 @@ pub struct Probe {
     pub kind: &'static str,
     /// A playlist's length.
     pub count: Option<usize>,
+    /// Bytes of the whole thing with the saved options, when the site gives its sizes. A part of it weighs
+    /// about its share of `duration`.
+    pub size: Option<u64>,
 }
 
 impl From<Extracted> for Probe {
@@ -72,6 +75,7 @@ impl From<Extracted> for Probe {
                 duration: None,
                 kind: "playlist",
                 count: Some(p.entries.len()),
+                size: None,
             },
             Extracted::Media(m) => {
                 let any = |f: fn(&crate::model::Format) -> bool| m.formats.iter().any(f);
@@ -86,7 +90,7 @@ impl From<Extracted> for Probe {
                 } else {
                     "file"
                 };
-                Probe { title: m.title, site: m.extractor, thumbnail: m.thumbnail, duration: m.duration, kind, count: None }
+                Probe { title: m.title, site: m.extractor, thumbnail: m.thumbnail, duration: m.duration, kind, count: None, size: None }
             }
         }
     }
@@ -283,7 +287,7 @@ impl Engine {
 
     pub fn set_prefs(&self, o: Options) -> Result<(), String> {
         o.validate()?;
-        self.store.lock().unwrap().prefs = o;
+        self.store.lock().unwrap().prefs = o.lasting(); // a part or a stop time is for one download
         self.save();
         Ok(())
     }
@@ -303,7 +307,21 @@ impl Engine {
 
     /// Read what `url` leads to from its site, without queueing it.
     pub fn probe(&self, url: &str) -> Result<Probe, String> {
-        let probe = Probe::from(extract::extract(&self.http, url, &Options { playlist: None, ..self.prefs() })?);
+        let options = Options { playlist: None, ..self.prefs() };
+        let found = extract::extract(&self.http, url, &options)?;
+        let (mut size, mut length) = (None, None);
+        if let Extracted::Media(m) = &found
+            && !extract::is_live(m)
+            && let Ok(plan) = select::choose(m, &options, &self.caps)
+        {
+            size = plan.size();
+            // A stream's playlist knows its length when the site does not say.
+            if let Some(f) = plan.video.or(plan.single).or(plan.audio).filter(|f| m.duration.is_none() && download::is_segmented(f)) {
+                length = download::stream_length(&self.http, &f, options.max_height).map(|s| s.round() as u64);
+            }
+        }
+        let mut probe = Probe::from(found);
+        (probe.size, probe.duration) = (size, probe.duration.or(length));
         if probe.count == Some(0) { Err(EMPTY.into()) } else { Ok(probe) }
     }
 
@@ -677,7 +695,44 @@ impl Engine {
         });
     }
 
+    /// `process_with_http`, stopped when `Options::stop_after` or `stop_at` says so.
     fn process(&self, id: u64, url: &str, options: &Options, cancel: &AtomicBool) -> Result<(), DlError> {
+        if options.stop_after.is_none() && options.stop_at.is_none() {
+            return self.process_untimed(id, url, options, cancel);
+        }
+        // Set when the download is over, a panic in it included: the scope waits for the timer.
+        struct Over<'a>(&'a AtomicBool);
+        impl Drop for Over<'_> {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        let over = AtomicBool::new(false);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                while !over.load(Ordering::Relaxed) {
+                    if self.recording_due(id, options) {
+                        // As "stop" does: what was recorded is kept.
+                        return cancel.store(true, Ordering::Relaxed);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+            let _over = Over(&over);
+            self.process_untimed(id, url, options, cancel)
+        })
+    }
+
+    /// Whether a running recording has reached its stop time. Never before something is recorded, as an
+    /// empty recording cannot be saved.
+    fn recording_due(&self, id: u64, o: &Options) -> bool {
+        self.store.lock().unwrap().get(id).is_some_and(|j| {
+            let seconds = j.recorded.filter(|&s| j.live && j.state == State::Running && s > 0.0);
+            seconds.is_some_and(|s| o.stop_after.is_some_and(|after| s >= after as f64) || o.stop_at.is_some_and(|at| now() >= at))
+        })
+    }
+
+    fn process_untimed(&self, id: u64, url: &str, options: &Options, cancel: &AtomicBool) -> Result<(), DlError> {
         match self.process_with_http(id, url, options, cancel, &self.http) {
             Err(DlError::Expired(_)) if cancel.load(Ordering::Relaxed) => Err(DlError::Canceled),
             Err(DlError::Expired(_)) => {
@@ -696,6 +751,9 @@ impl Engine {
         }
         let media = match extracted {
             Extracted::Playlist(p) => {
+                if options.part().is_some() {
+                    return Err(DlError::Failed(crate::model::PART_OF_PLAYLIST.into()));
+                }
                 if p.entries.is_empty() {
                     return Err(DlError::Failed(EMPTY.into()));
                 }
@@ -737,12 +795,28 @@ impl Engine {
         };
         let plan = select::choose(&media, options, &self.caps)?;
         let live = extract::is_live(&media);
+        let part = options.part();
+        if let Some((start, _)) = part {
+            let playable = plan.ext != "gif" && [&plan.single, &plan.video, &plan.audio].into_iter().flatten().any(|f| f.has_video() || f.has_audio());
+            if live {
+                return Err(DlError::Failed(crate::part::OF_LIVE.into()));
+            }
+            if !playable {
+                return Err(DlError::Failed("Only a video or audio can be saved in part".into()));
+            }
+            if !self.caps.ffmpeg && !self.caps.media_muxer {
+                return Err(DlError::Failed("Saving a part needs ffmpeg; install it, or save the whole video".into()));
+            }
+            if let Some(length) = media.duration.filter(|&d| d > 0) {
+                crate::part::check_start(start, length as f64)?;
+            }
+        }
         let ids: Vec<String> = [&plan.single, &plan.video, &plan.audio].into_iter().flatten().map(|f| {
             // Keep partial ICY streams created before the extractor identified them explicitly.
             if media.extractor == extract::generic::NAME && live { "direct".into() } else { f.id.clone() }
         }).collect();
         let work = self.work_dir(id);
-        let (index, folder, stale, listed) = self
+        let (index, folder, stale, listed, before) = self
             .update(id, |j| {
                 // A direct file listed in a feed or playlist keeps the entry's title (its file name is often "default.mp3").
                 let listed = j.parent.and(media.filename.as_ref()).and(j.title.clone());
@@ -754,9 +828,15 @@ impl Engine {
                 }
                 let stale = j.formats != ids;
                 j.formats = ids.clone();
-                (j.index, j.folder.clone(), stale, listed)
+                if stale || !work.exists() {
+                    (j.bytes, j.recorded) = (0, None); // it starts over
+                }
+                (j.index, j.folder.clone(), stale, listed, j.recorded)
             })
             .ok_or(DlError::Canceled)?;
+        if live && before.is_none() && options.stop_at.is_some_and(|at| now() >= at) {
+            return Err(DlError::Failed("The time to stop this recording passed before it began".into()));
+        }
         if stale {
             let _ = std::fs::remove_dir_all(&work);
         }
@@ -788,11 +868,14 @@ impl Engine {
         };
         let audio_done = std::sync::atomic::AtomicU64::new(0);
         let audio_dest = side_audio.map(|a| work.join(format!("audio.{}", a.ext)));
+        let recorded = std::sync::atomic::AtomicU64::new(0);
+        let take = download::Take { part, recorded: Some(&recorded) };
+        // Its bytes, and where in the whole video it begins.
         let side = side_audio.zip(audio_dest.clone()).map(|(a, dest)| {
             let audio_done = &audio_done;
             move |stop: &AtomicBool| match a.protocol {
-                crate::model::Protocol::Dash => download::hls(http, a, None, &dest, stop, &mut |_, _| {}).map(|_| 0),
-                _ => download::http(http, a, &dest, stop, &mut |done, _| audio_done.store(done, Ordering::Relaxed)),
+                crate::model::Protocol::Dash => download::hls(http, a, None, take, &dest, stop, &mut |_, _| {}).map(|out| (0, out.starts.0)),
+                _ => download::http(http, a, &dest, stop, &mut |done, _| audio_done.store(done, Ordering::Relaxed)).map(|n| (n, 0.0)),
             }
         });
         let streams: Vec<(Role, &crate::model::Format)> = [(Role::Media, &plan.single), (Role::Video, &plan.video), (Role::Audio, &plan.audio)]
@@ -800,7 +883,7 @@ impl Engine {
             .filter_map(|(r, f)| f.as_ref().map(|f| (r, f)))
             .filter(|(r, _)| !(side_audio.is_some() && *r == Role::Audio))
             .collect();
-        let (_, side_bytes) = download::alongside(cancel, side, |cancel| -> Result<(), DlError> {
+        let (_, side_got) = download::alongside(cancel, side, |cancel| -> Result<(), DlError> {
         for (role, f) in streams {
             let name = match role {
                 Role::Video => "video",
@@ -812,10 +895,11 @@ impl Engine {
             }
             let dest = work.join(format!("{name}.{}", f.ext));
             let mut progress = |done: u64, t: Option<u64>| {
-                if last.elapsed() < Duration::from_millis(500) {
+                // Every segment of a live stream counts, for `recording_due`.
+                if last.elapsed() < Duration::from_millis(500) && !(download::is_segmented(f) && t.is_none()) {
                     return;
                 }
-                last = Instant::now();
+                let since = std::mem::replace(&mut last, Instant::now()).elapsed();
                 let mut st = self.store.lock().unwrap();
                 if let Some(j) = st.get(id) {
                     if download::is_segmented(f) {
@@ -824,18 +908,23 @@ impl Engine {
                             // A playlist with no total is a live edge, even if the extractor did not say so.
                             j.live = true;
                             j.bytes = done; // a live recording counts bytes
+                            j.recorded = Some(before.unwrap_or(0.0) + recorded.load(Ordering::Relaxed) as f64 / 1000.0);
                         }
                     } else {
                         let all = base + done + audio_done.load(Ordering::Relaxed);
                         j.bytes = all;
                         j.progress = total.map(|t| all as f32 / t.max(1) as f32);
+                        if live {
+                            // Radio has no timestamps here: the time it was received.
+                            j.recorded = Some(j.recorded.unwrap_or(0.0) + since.as_secs_f64());
+                        }
                     }
                 }
                 drop(st);
                 self.save_progress();
             };
             if download::is_segmented(f) {
-                let out = download::hls(http, f, options.max_height, &dest, cancel, &mut progress)?;
+                let out = download::hls(http, f, options.max_height, take, &dest, cancel, &mut progress)?;
                 // A paused live recording stays where it is, so that resuming appends to it.
                 if cancel.load(Ordering::Relaxed) && self.update(id, |j| j.state) == Some(State::Paused) {
                     return Err(DlError::Canceled);
@@ -851,7 +940,7 @@ impl Engine {
                 if let Some(aext) = out.audio {
                     let apath = work.join(format!("audio.{aext}"));
                     std::fs::rename(dest.with_extension("audio"), &apath)?;
-                    parts.push(Part { role: Role::Audio, path: apath.to_string_lossy().into(), ext: aext, lang: None });
+                    parts.push(Part { role: Role::Audio, path: apath.to_string_lossy().into(), ext: aext, lang: None, starts: part.map(|_| out.starts.1) });
                 }
                 let fixed = work.join(format!("{name}.{ext}"));
                 if fixed != dest {
@@ -861,23 +950,32 @@ impl Engine {
                     continue; // The HLS variant supplied a separate audio rendition.
                 }
                 let role = if parts.iter().any(|p| p.role == Role::Audio) { Role::Video } else { role };
-                parts.push(Part { role, path: fixed.to_string_lossy().into(), ext, lang: None });
+                parts.push(Part { role, path: fixed.to_string_lossy().into(), ext, lang: None, starts: part.map(|_| out.starts.0) });
             } else {
                 base += download::http(http, f, &dest, cancel, &mut progress)?;
-                parts.push(Part { role, path: dest.to_string_lossy().into(), ext: f.ext.clone(), lang: None });
+                parts.push(Part { role, path: dest.to_string_lossy().into(), ext: f.ext.clone(), lang: None, starts: None });
             }
         }
         Ok(())
         })?;
-        let whole = base + side_bytes.unwrap_or(0);
-        if let (Some(_), Some(a), Some(dest)) = (side_bytes, side_audio, audio_dest) {
-            parts.push(Part { role: Role::Audio, path: dest.to_string_lossy().into(), ext: a.ext.clone(), lang: None });
+        let whole = base + side_got.map_or(0, |(bytes, _)| bytes);
+        if let (Some((_, start)), Some(a), Some(dest)) = (side_got, side_audio, audio_dest) {
+            parts.push(Part { role: Role::Audio, path: dest.to_string_lossy().into(), ext: a.ext.clone(), lang: None, starts: part.map(|_| start) });
+        }
+        if part.is_some() {
+            let start = |r: Role| parts.iter().find(|p| p.role == r).and_then(|p| Some((Path::new(&p.path), p.starts?)));
+            let exact = start(Role::Video).zip(start(Role::Audio)).map(|(v, a)| crate::part::audio_start(v, a));
+            if let Some(a) = parts.iter_mut().find(|p| p.role == Role::Audio) {
+                a.starts = exact.or(a.starts);
+            }
         }
         let mut missing_subtitles = Vec::new();
         for s in plan.subtitles.iter().chain(&hls_subs) {
             let dest = work.join(format!("sub.{}.{}", sanitize(&s.lang), s.ext));
-            if dest.exists() || download::small(http, &s.url, &dest, cancel).is_ok() {
-                parts.push(Part { role: Role::Subtitle, path: dest.to_string_lossy().into(), ext: s.ext.clone(), lang: Some(s.lang.clone()) });
+            if part.is_some() && !crate::part::can_cut_subtitle(&s.ext) {
+                missing_subtitles.push(sanitize(&s.lang)); // whole, it would not match the part
+            } else if dest.exists() || download::small(http, &s.url, &dest, cancel).is_ok() {
+                parts.push(Part { role: Role::Subtitle, path: dest.to_string_lossy().into(), ext: s.ext.clone(), lang: Some(s.lang.clone()), starts: None });
             } else {
                 missing_subtitles.push(sanitize(&s.lang));
             }
@@ -899,9 +997,20 @@ impl Engine {
         let video = options.mode == Mode::Video && (plan.video.is_some() || plan.single.as_ref().is_some_and(|f| f.has_video()));
         // One file with a picture may well be silent, whatever the site's list says (X gives silent videos an audio codec).
         let audio = parts.iter().any(|p| p.role == Role::Audio) || plan.single.as_ref().is_some_and(|f| f.has_audio() && !f.has_video());
-        let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds: media.duration.filter(|&d| d > 0) });
+        let duration = media.duration.filter(|&d| d > 0);
+        let duration_seconds = match part {
+            None => duration,
+            Some((start, end)) => {
+                let end = end.into_iter().chain(duration.map(|d| d as f64)).reduce(f64::min);
+                end.map(|e| (e - start).round() as u64).filter(|&d| d > 0)
+            }
+        };
+        let expected_media = (video || audio).then_some(ExpectedMedia { video, audio, duration_seconds });
+        let stem = sanitize(&title_stem);
+        let stem = part.map(|p| part_stem(&stem, p)).unwrap_or(stem);
+        let cut = part.map(|(start, end)| Cut { start, end });
         self.update(id, |j| {
-            j.output = Some(Output { stem: sanitize(&title_stem), ext, folder, parts, expected_media, convert });
+            j.output = Some(Output { stem, ext, folder, parts, expected_media, convert, cut });
             j.missing_subtitles = missing_subtitles;
             j.state = if j.state == State::Running { State::Downloaded } else { j.state };
             j.progress = Some(1.0);
@@ -1073,6 +1182,42 @@ mod tests {
         assert!(live_flag.load(Ordering::Relaxed));
         assert!(!file_flag.load(Ordering::Relaxed));
         assert_eq!(engine.jobs()[0].state, State::Running, "the downloader may still publish its result");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_recording_is_due_by_recorded_seconds_or_the_clock() {
+        use super::{Engine, Options, State, now};
+        let dir = std::env::temp_dir().join(format!("dl-due-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = Engine::open(&dir, Default::default()).unwrap();
+        let id = engine.submit("https://example.com/live", &Options::default()).unwrap().remove(0).id;
+        let after = Options { stop_after: Some(10), ..Options::default() };
+        let at = |t| Options { stop_at: Some(t), ..Options::default() };
+        engine.update(id, |j| { j.state = State::Running; j.live = true; });
+        assert!(!engine.recording_due(id, &at(now())), "nothing is recorded yet");
+        engine.update(id, |j| j.recorded = Some(9.9));
+        assert!(!engine.recording_due(id, &after) && !engine.recording_due(id, &at(now() + 60)));
+        assert!(engine.recording_due(id, &at(now())));
+        engine.update(id, |j| j.recorded = Some(10.0));
+        assert!(engine.recording_due(id, &after));
+        engine.update(id, |j| j.live = false);
+        assert!(!engine.recording_due(id, &after), "an ordinary download is never cut short");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_part_is_for_one_download_and_its_errors_are_shown() {
+        use super::{Engine, Options};
+        let dir = std::env::temp_dir().join(format!("dl-part-prefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = Engine::open(&dir, Default::default()).unwrap();
+        engine.set_prefs(Options { start: Some(5.0), stop_after: Some(9), max_height: Some(720), ..Options::default() }).unwrap();
+        assert_eq!(engine.prefs(), Options { max_height: Some(720), ..Options::default() });
+        // The page shows an error's own words only under this code.
+        for e in [crate::model::PART_OF_PLAYLIST, crate::part::OF_LIVE, &crate::part::check_start(90.0, 60.0).unwrap_err()] {
+            assert_eq!(serde_json::to_value(crate::errors::ErrorCode::of(e)).unwrap(), "internal", "{e}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

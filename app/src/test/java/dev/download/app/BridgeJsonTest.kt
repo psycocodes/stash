@@ -54,6 +54,18 @@ class BridgeJsonTest {
         assertTrue(o.isNull("playlist"))
     }
 
+    @Test fun submitOptionsCarryAPartAndAStopTime() {
+        val prefs = JSONObject("""{"mode":"video","playlist":true}""")
+        val part = BridgeJson.submitOptions(prefs, JSONObject("""{"start":12.5,"end":90}"""))
+        assertEquals(12.5, part.getDouble("start"), 0.0)
+        assertEquals(90, part.getInt("end"))
+        assertFalse(part.getBoolean("playlist"))
+        val live = BridgeJson.submitOptions(prefs, JSONObject("""{"stop_after":60.0,"stop_at":1800000000}"""))
+        assertEquals("60", live.get("stop_after").toString())
+        assertEquals(1800000000L, live.getLong("stop_at"))
+        assertTrue(live.getBoolean("playlist"))
+    }
+
     @Test(expected = CoreError::class)
     fun badHeightIsRefused() {
         BridgeJson.submitOptions(JSONObject(), JSONObject("""{"max_height":-4}"""))

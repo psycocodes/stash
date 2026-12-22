@@ -4,7 +4,7 @@
 use download_engine::{Caps, Engine, Options};
 use jni::JNIEnv;
 use jni::objects::{JClass, JIntArray, JString};
-use jni::sys::{jint, jlong, jstring};
+use jni::sys::{jdouble, jint, jlong, jstring};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
 
@@ -268,4 +268,12 @@ pub extern "system" fn Java_dev_download_app_Core_gifFrame(mut env: JNIEnv, _: J
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_download_app_Core_gifEnd(mut env: JNIEnv, _: JClass, handle: jlong) -> jstring {
     respond(&mut env, move || gifenc::end(handle))
+}
+
+/// Write the subtitles in `path` that are said from `from` to `to` seconds (negative: the end) to a file beside
+/// it, moved to begin at zero: `{path}`, or null when nothing is said.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_download_app_Core_cutSubtitle(mut env: JNIEnv, _: JClass, path: JString, from: jdouble, to: jdouble) -> jstring {
+    let path = arg(&mut env, &path);
+    respond(&mut env, move || Ok(json!({ "path": download_engine::part::cut_subtitle_file(path.as_ref(), from, (to >= 0.0).then_some(to))? })))
 }

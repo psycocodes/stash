@@ -148,6 +148,12 @@ struct NewDownload {
     subtitles: Option<bool>,
     compat: Option<bool>,
     playlist: Option<bool>,
+    /// A part of one video or audio, in seconds.
+    start: Option<f64>,
+    end: Option<f64>,
+    /// When a live recording ends: after this many recorded seconds, or at this Unix time.
+    stop_after: Option<u64>,
+    stop_at: Option<u64>,
 }
 
 fn height(v: &Value) -> Result<Option<u32>, String> {
@@ -184,10 +190,11 @@ fn link(url: &str) -> Result<&str, String> {
 fn submit(engine: &Engine, body: &[u8], out: &Path) -> Result<Value, (u16, String)> {
     let bad = |e: String| (400, e);
     let req: NewDownload = serde_json::from_slice(body).map_err(|e| (400, format!("bad request body: {e}")))?;
+    let prefs = engine.prefs().timed(req.start, req.end, req.stop_after, req.stop_at);
     // A link's own words are never read as options; the words around links in a text are.
     let (text, base) = match (&req.url, &req.text) {
-        (Some(url), None) => (link(url).map_err(bad)?, engine.prefs()),
-        (None, Some(text)) => (text.as_str(), engine.preview(text, &engine.prefs()).map_err(bad)?.options),
+        (Some(url), None) => (link(url).map_err(bad)?, prefs),
+        (None, Some(text)) => (text.as_str(), engine.preview(text, &prefs).map_err(bad)?.options),
         _ => return Err(bad("send either url or text".into())),
     };
     let opts = Options {
@@ -199,6 +206,7 @@ fn submit(engine: &Engine, body: &[u8], out: &Path) -> Result<Value, (u16, Strin
         subtitles: req.subtitles.unwrap_or(base.subtitles),
         compat: req.compat.unwrap_or(base.compat),
         playlist: req.playlist.or(base.playlist),
+        ..base
     };
     // A playlist counts once, however long it is.
     let active = engine.jobs().iter().filter(|j| j.parent.is_none() && matches!(j.state, State::Queued | State::Running | State::Paused | State::Downloaded)).count();
@@ -1203,6 +1211,16 @@ mod tests {
         // A single link still works, and its own words are not options.
         let r = send(json!({"url": "https://a.example/audio/playlist", "playlist": true})).unwrap();
         assert_eq!((&r["job"]["options"]["mode"], &r["job"]["options"]["playlist"]), (&json!("video"), &json!(true)));
+        // A part and a stop time, with a link or a text; a part of a playlist is refused.
+        let r = send(json!({"url": "https://a.example/part", "start": 1.5, "end": 90, "stop_after": 60})).unwrap();
+        let o = &r["job"]["options"];
+        assert_eq!((&o["start"], &o["end"], &o["stop_after"], &o["playlist"]), (&json!(1.5), &json!(90.0), &json!(60), &json!(false)));
+        assert_eq!(send(json!({"text": "https://a.example/part2", "end": 5})).unwrap()["job"]["options"]["end"], json!(5.0));
+        for bad in [json!({"start": 5, "end": 4}), json!({"start": 5, "playlist": true}), json!({"stop_after": 0}), json!({"stop_at": 5}), json!({"start": "5"})] {
+            let mut v = bad.clone();
+            v["url"] = json!("https://a.example/bad");
+            assert_eq!(send(v).unwrap_err().0, 400, "{bad}");
+        }
         let r = send(json!({"text": "ftp://x/y"})).unwrap();
         assert!(r["job"].is_null() && r["skipped"][0]["url"] == "ftp://x/y");
         for bad in [json!({}), json!({"url": "https://a.example", "text": "x"}), json!({"text": "nothing"}), json!({"url": "https://a.example", "out": "/etc"}), json!({"url": "https://a.example", "folder": "../x"})] {

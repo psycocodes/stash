@@ -14,6 +14,7 @@ pub mod http;
 pub mod jobs;
 pub mod links;
 pub mod model;
+pub mod part;
 pub mod persist;
 pub mod rules;
 pub mod select;
