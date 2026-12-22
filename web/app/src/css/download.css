@@ -96,7 +96,7 @@
 .s-dp .pg.list .btns{margin-top:0}
 
 /* result: the notched ticket, on dots that span the page and fade out at its edges */
-.s-dp .pg.done .field{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle,#ffffff17 1.15px,#0000 1.65px) 0 0/20px 20px;-webkit-mask-image:radial-gradient(closest-side,#000 35%,#0000);mask-image:radial-gradient(closest-side,#000 35%,#0000)}
+.s-dp .pg.done .field{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle,#ffffff1f 1.15px,#0000 1.65px) 0 0/20px 20px;-webkit-mask-image:radial-gradient(72% 62% at 50% 50%,#000 35%,#0000);mask-image:radial-gradient(72% 62% at 50% 50%,#000 35%,#0000)}
 .s-dp .pg.done>.top{position:relative;z-index:1}
 .s-dp .res{position:relative;flex:1 0 auto;display:flex;flex-direction:column;justify-content:center;text-align:center}
 .s-dp .cw13{display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:0 6px;width:100%;max-width:410px;margin:0 auto}
