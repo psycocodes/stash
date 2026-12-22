@@ -73,7 +73,12 @@ function render(force) {
   curEl?.remove(); app.prepend(el);
   $$('dialog[open]').forEach(d => d.close()); cur = SCREENS[key]; curKey = key; curEl = el;
   cur.mount(el, arg, ctx, from);
-  if (from && from !== 'onb' && from !== key && !force) anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+  if (from && from !== 'onb' && from !== key && !force) {
+    // Between Home and the Vault the bar is one object that changes shape, so only what is around it fades.
+    const one = ctx.cls === 'phone' && [from, key].sort().join() === 'home,vault';
+    for (const x of one ? [...el.children].flatMap(c => c.matches('.vfab') ? [] : c.matches('.dock') ? [...c.children].filter(b => !b.matches('.hbar')) : [c]) : [el])
+      anim(x, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+  }
   refreshNav();
 }
 
@@ -165,6 +170,8 @@ async function boot() {
   if (!ctx.settings.onboarded) {
     const el = bare(el => onboarding.mount(el, ctx, async from => {
       await save({ onboarded: true });
+      // A new Vault starts with folders for the usual sites; one that already has folders is left alone.
+      host.folders().then(t => { if (!t.folders?.length) return host.starterFolders() }).catch(e => toast(e.message));
       // Home mounts underneath first; its arrow starts exactly where the coin's arrow is.
       app.classList.remove('bare'); ctx.from = from; cur = null; curKey = 'onb'; curEl = el; onboarding.unmount();
       history.replaceState(null, '', '#/home'); render(true);
@@ -174,6 +181,7 @@ async function boot() {
     return;
   }
   render(true); splashAway();
+  if (curKey === 'job') cur.update(parse().arg); // its entrance ran under the splash
 }
 function showPair(msg) {
   const el = bare(el => pair.mount(el, host, msg, () => { el.remove(); app.classList.remove('bare'); boot() }));

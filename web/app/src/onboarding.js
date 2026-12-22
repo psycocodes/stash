@@ -52,7 +52,7 @@ function body() {
     bottom: `<div class="pcs"><span class="pc" data-p="notifications">${BELL}Notifications<i></i></span><span class="pc" data-p="storage">${sv(FOLD, 1.8, 16)}Storage<i></i></span></div><div class="bts"><button class="gb wh" type="button" data-a="grant">Grant permissions</button><button class="sk" type="button" data-a="skip">Skip for now</button></div>`,
   };
   return {
-    top: '<h3>Where should saves go?</h3><p>stash sorts everything inside this folder.</p>',
+    top: '<h3>Where should saves go?</h3><p>stash sorts everything in here: YouTube, Music, Instagram, X and more each get a folder.</p>',
     bottom: `<p class="pd">${sv(FOLD, 1.8, 18)}<span>Default: <b>${esc(folder)}</b></span></p><div class="bts"><button class="gb wh" type="button" data-a="finish">Use this folder</button>${ctx.host.kind === 'android' ? '<button class="gb ln" type="button" data-a="choose">Choose another folder</button>' : ''}</div>`,
   };
 }

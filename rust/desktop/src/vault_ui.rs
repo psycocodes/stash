@@ -7,7 +7,7 @@
 
 use crate::queue_ui::RAIL;
 use crate::theme::*;
-use crate::ui::{StashApp, icon, picture, round, short};
+use crate::ui::{Tap, StashApp, icon, picture, round, short};
 use stash_engine::rules::{MediaType, Rule, Tree};
 use stash_engine::vault::{FileEntry, FolderEntry, Listing};
 use gpui::{
@@ -411,25 +411,25 @@ impl StashApp {
             let w = f32::from(window.viewport_size().width);
             if this.vault.rel.is_empty() || w < SPLIT || !root { RAIL + width - SIDE + if !root && w >= SPLIT { LIST_W } else { 0. } } else { RAIL + LIST_W - SIDE }
         };
-        let sort = btn(if root { "v-sort" } else { "f-sort" }, "sort", "Sort").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+        let sort = btn(if root { "v-sort" } else { "f-sort" }, "sort", "Sort").on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| {
             let x = right(this, window);
             this.open_sort_menu(x, cx);
         }));
-        let search = btn(if root { "v-search" } else { "f-search" }, "search", "Search").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_search(window, cx)));
+        let search = btn(if root { "v-search" } else { "f-search" }, "search", "Search").on_tap(cx.listener(|this, _: &ClickEvent, window, cx| this.open_search(window, cx)));
         let bar = div().flex().items_center().gap(px(10.)).h(px(44.));
         if root {
             return bar
                 .child(div().flex_1().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("Vault"))
-                .child(btn("v-new", "plus", "New folder").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_dialog(None, window, cx))))
-                .child(btn("v-rules", "rules", "Rules").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_rules(window, cx))))
+                .child(btn("v-new", "plus", "New folder").on_tap(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_dialog(None, window, cx))))
+                .child(btn("v-rules", "rules", "Rules").on_tap(cx.listener(|this, _: &ClickEvent, window, cx| this.open_rules(window, cx))))
                 .when(!empty, |d| d.child(sort))
                 .child(search);
         }
         let up = here.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default();
         let crumb = up.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Vault").to_uppercase();
-        bar.child(btn("f-back", "back", "Back").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_folder(up.clone(), cx))))
+        bar.child(btn("f-back", "back", "Back").on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_folder(up.clone(), cx))))
             .child(div().flex_1().min_w_0().truncate().font_family(MONO).text_size(px(11.)).text_color(rgb(T3)).child(format!("{crumb} ›")))
-            .child(btn("f-more", "more", "Edit folder").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_folder_dialog(Some(here.clone()), window, cx))))
+            .child(btn("f-more", "more", "Edit folder").on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_folder_dialog(Some(here.clone()), window, cx))))
             .child(sort)
             .child(search)
     }
@@ -485,7 +485,7 @@ impl StashApp {
                     .text_size(px(12.5))
                     .cursor_pointer()
                     .child(name)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if root {
                             this.vault.root_chip = name;
                         } else {
@@ -636,7 +636,7 @@ impl StashApp {
                 cx.notify();
             }))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_folder_menu(&entry, e.position, cx)))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_folder(open.clone(), cx)))
+            .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_folder(open.clone(), cx)))
     }
 
     /// A file as a Line card at folder size, over its picture when it has one.
@@ -699,7 +699,7 @@ impl StashApp {
             .child(div().absolute().right(px(side)).bottom(px(12. * k)).font_family(MONO).text_size(fs(9.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba_a(tc, 0.9)).child(short(&f.ext.to_uppercase(), 5)));
         let (rel, name) = (f.path.clone(), f.name.clone());
         card.on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, _, cx| this.open_file_menu(rel.clone(), name.clone(), e.position, cx)))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_file(&full, cx)))
+            .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_file(&full, cx)))
     }
 
     pub fn open_file(&mut self, full: &std::path::Path, cx: &mut Context<Self>) {

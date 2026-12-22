@@ -4,6 +4,7 @@
 //! - `{"op":"create","name":..,"parent":id?,"rule":choice?,"colour":..?}` → `{"id":..}`
 //! - `{"op":"edit","id":..,"name":..?,"rule":choice?,"take":bool?,"colour":..?,"move":id?}` → `{}`
 //! - `{"op":"remove","id":..,"keep":bool}` → `{"removed":[folder]}`
+//! - `{"op":"starter"}` → `{"added":n}`: the starter folders that were missing
 //! - `{"op":"restore"}` → `{}`: the last removed folder is back
 //!
 //! A rule choice is `{"kind":"auto"}`, `{"kind":"none"}` or `{"kind":"set","site":..?,"type":..?}`.
@@ -71,6 +72,7 @@ pub fn apply(t: &mut Tree, op: &Value) -> Result<Value, String> {
             let keep = op["keep"].as_bool().unwrap_or(true);
             Ok(json!({ "removed": t.remove(id, keep)? }))
         }
+        "starter" => Ok(json!({ "added": t.add_starter() })),
         "restore" => t.restore_last().map(|()| json!({})),
         other => Err(format!("unknown folder operation “{other}”")),
     }

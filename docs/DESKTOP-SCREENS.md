@@ -87,7 +87,8 @@ in their type colour with a picture when there is one.
 ## Rules
 
 Reached from the Vault's **Rules** button or Settings. Each rule is a sentence, in the order they
-win; a new one is made by filling in the same sentence. **Where would this go?** tries a link.
+win, and leaves out what the rule does not ask about; a new one is made by filling in the same sentence. **Where would this go?**
+tries a link. With no rules, one button adds the [starter folders](RULES.md#starter-folders). First run adds them as well.
 
 ## Settings
 
@@ -97,16 +98,16 @@ folder** (a dialog that opens the system picker), Folder rules, finished rows. N
 download finishes, when something fails. Look and feel: **Sounds**, **Less motion**. Then Privacy,
 Storage, About.
 
-A coffee card shows once after 50 saves. Its link is not decided: `COFFEE_URL` in
-`settings_ui.rs` is empty, and while it is empty no card shows.
+About ends with links to GitHub and the tip page. A coffee card shows once after 50 saves, on Home above the bar.
 
 ## Sounds and notifications
 
-The four files in `web/app/assets/sounds`: stashed, done, all done, failed. Endings within 300 ms
+The files in `web/app/assets/sounds`: stashed, done, all done, failed, a tap for every button and a tick when a drag along the
+rail passes a tab. Endings within 300 ms
 are told together, there are 4 s of quiet between sounds, they play only while the window has focus,
 and the **Sounds** switch turns them off. Linux plays them with `pw-play`, `paplay` or `aplay`,
-macOS with `afplay`; a missing player or audio device is not an error. Windows is silent. No audio
-crate is added.
+macOS with `afplay`; a missing player or audio device is not an error. Windows uses `PlaySoundW`,
+which plays one sound at a time. No audio crate is added.
 
 Notifications go through the system service; clicking one opens its download in the Queue.
 

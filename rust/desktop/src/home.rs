@@ -12,7 +12,7 @@ use crate::timing::{
     format_part_range, format_timing_clock, is_part_active, is_youtube_url, parse_timing_seconds,
     part_summary_text, range_step, youtube_url_at,
 };
-use crate::ui::{StashApp, Tab, icon, picture};
+use crate::ui::{Tap, StashApp, Tab, icon, picture};
 use stash_engine::{ErrorCode, Mode, Options};
 use stash_engine::links::{extract_links, other_links, without_links};
 use stash_engine::rules::MediaType;
@@ -736,7 +736,7 @@ impl StashApp {
                     |d| d.text_color(rgb(T3)),
                     rgb(ACCENT),
                 )))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                .on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     if is_start {
                         this.home.start_field.focus.focus(window, cx);
                     } else {
@@ -912,7 +912,7 @@ impl StashApp {
                         .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
                         .child("Find the time on YouTube")
                         .child(icon("open", 13., T3))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             let target = youtube_url_at(&url_for_yt, this.home.part_start);
                             cx.open_url(&target);
                         })),
@@ -933,7 +933,7 @@ impl StashApp {
                     .hover(|s| s.bg(rgb(0x242424)))
                     .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
                     .child("Use the whole video")
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.use_whole_video(duration, cx))),
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.use_whole_video(duration, cx))),
             );
 
         div()
@@ -963,7 +963,7 @@ impl StashApp {
                             .hover(|s| s.bg(rgb(0x2a2a2a)))
                             .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
                             .child(icon("back", 15., TEXT))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_part(window, cx))),
+                            .on_tap(cx.listener(|this, _: &ClickEvent, window, cx| this.close_part(window, cx))),
                     )
                     .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Part of the video"))
                     .child(div().flex_1())
@@ -1125,7 +1125,7 @@ impl StashApp {
                     .cursor_pointer()
                     .focus_visible(|s| s.border_2().border_color(rgb(ACCENT)))
                     .child(label)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.home.whole = whole;
                         if whole {
                             this.home.part_open = false;
@@ -1171,7 +1171,7 @@ impl StashApp {
                     .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
                     .child(div().font_family(MONO).text_size(px(10.)).text_color(rgb(T3)).child(col.name().to_uppercase()))
                     .child(div().flex().items_center().gap(px(4.)).font_weight(FontWeight::MEDIUM).truncate().child(value).child(icon("down", 12., T3)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match col {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| match col {
                         Col::Part => {
                             if let Some(d) = duration.filter(|&d| d > 0) {
                                 this.open_part(d, window, cx);
@@ -1234,7 +1234,7 @@ impl StashApp {
                         .focus_visible(|s| s.bg(rgba_a(0xffffff, 0.09)))
                         .child(preset.row_label())
                         .when(on, |d| d.child(icon("check", 14., TEXT)))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        .on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.home.stop_preset = preset;
                             this.close_picker(window, cx);
                         }))
@@ -1278,7 +1278,7 @@ impl StashApp {
                         .focus_visible(|s| s.bg(rgba_a(0xffffff, 0.09)))
                         .child(value)
                         .when(on, |d| d.child(icon("check", 14., TEXT)))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        .on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.home.draft = options.clone();
                             this.close_picker(window, cx);
                         }))
@@ -1345,7 +1345,7 @@ impl StashApp {
         };
         let copied = (clip > 0).then(|| {
             let text = if clip > 1 { format!("{clip} copied links") } else { crate::ui::short(&bare(&self.home.clip[0]), 24) };
-            chip("clip", text).tab_index(0).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            chip("clip", text).tab_index(0).on_tap(cx.listener(|this, _: &ClickEvent, window, cx| {
                 // One link goes into the field to be read; several are stashed as they are.
                 if this.home.clip.len() > 1 {
                     return this.stash(window, cx);
@@ -1362,7 +1362,7 @@ impl StashApp {
                 .aria_label("Clear")
                 .tab_index(0)
                 .child(icon("x", 14., T2))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                .on_tap(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.link.focus.focus(window, cx);
                     this.clear_link(cx);
                 }))
@@ -1430,7 +1430,7 @@ impl StashApp {
             .when(is_live, |d| d.child(div().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(rgb(RED))))
             .child(label)
             .when_some(detail, |d, det| d.child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(0x5a5a5a)).child(det)))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.stash(window, cx)));
+            .on_tap(cx.listener(|this, _: &ClickEvent, window, cx| this.stash(window, cx)));
         // Out of onboarding the bar rises into place once the coin has opened.
         let rise = if from.is_some() { ease_in(prog(t, 0.56, 0.56)) } else { 1. };
         let bar = dock()
@@ -1464,9 +1464,10 @@ impl StashApp {
             let cols = columns_for(kind.filter(|&k| k != "playlist"), self.home.draft.mode == Mode::Audio, dur, self.home.whole);
             self.picker_menu(&cols, dock_left, dock_w, h, above, window, cx)
         });
+        let tip = if typed || self.home.note.is_some() { None } else { self.coffee_card(cx).map(|c| dock().bottom(px(above)).child(c)) };
         let note = self.home.note.clone().filter(|_| card.is_none()).map(|n| dock().bottom(px(above)).flex().justify_center().text_size(px(13.)).text_color(rgb(T2)).child(n));
 
-        div().size_full().relative().child(field).children(card).children(note).child(bar).children(menu.flatten())
+        div().size_full().relative().child(field).children(card).children(tip).children(note).child(bar).children(menu.flatten())
     }
 }
 

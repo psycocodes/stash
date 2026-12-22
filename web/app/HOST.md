@@ -20,6 +20,7 @@ The UI only ever calls `window.stashHost`. Every method returns a Promise. Error
 | `probe(url)` | `{title, site, thumbnail, duration, kind, count, size}`, read from the site before stashing. `kind` is video, audio, photo, gif, file or playlist; `count` is a playlist's length; `size` is the bytes of the whole thing, so a part weighs about its share of `duration`; `thumbnail` is a `data:` URL. Unknown values are `null` |
 | `route(url, type?)` | `{folder, id, rule}`: where a new download would go now (`folder: null` is the base folder), and the rule that decided |
 | `rules()` | `{rules:[{id, folder, host, type, origin, conflict?}]}` in the order they win |
+| `starterFolders()` | the tree, with the starter folders (YouTube, Music, Audio, Instagram, X, TikTok, Reddit) that were missing added, each with its rule |
 | `restoreFolder()` | the tree with the last removed folder back; an error when there is none |
 | `control(id, action)` | the job, or `{removed:id}`; action is pause, resume, retry, cancel, remove, now, stop |
 | `changes(since, waitMs)` | `{rev, full, jobs:[job], removed:[id]}`; `full` replaces the list |

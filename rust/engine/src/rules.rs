@@ -212,6 +212,17 @@ pub enum RuleChoice {
     },
 }
 
+/// The folders a new stash starts with. Songs from YouTube go to Music, all other sound to Audio.
+pub const STARTER: &[(&str, Option<&str>, Option<MediaType>)] = &[
+    ("YouTube", Some("youtube.com"), None),
+    ("Music", Some("youtube.com"), Some(MediaType::Audio)),
+    ("Audio", None, Some(MediaType::Audio)),
+    ("Instagram", Some("instagram.com"), None),
+    ("X", Some("x.com"), None),
+    ("TikTok", Some("tiktok.com"), None),
+    ("Reddit", Some("reddit.com"), None),
+];
+
 const SITES: &[(&str, &str)] = &[
     ("youtube", "youtube.com"),
     ("yt", "youtube.com"),
@@ -631,6 +642,17 @@ impl Tree {
         Ok(id)
     }
 
+    /// Adds the [`STARTER`] folders that are missing, each with its rule. Whatever the person already
+    /// has stays: a folder with the same name or the same rule is left alone. Returns how many were added.
+    pub fn add_starter(&mut self) -> usize {
+        let mut added = 0;
+        for (i, (name, site, media)) in STARTER.iter().enumerate() {
+            let rule = RuleChoice::Set { site: site.map(str::to_string), media: *media };
+            added += usize::from(self.create(None, name, &rule, Some(format!("poster-{}", i % 6))).is_ok());
+        }
+        added
+    }
+
     /// Rename: an inferred rule is read again from the new name, a rule set by hand (or "No rule") stays.
     pub fn rename(&mut self, id: u64, name: &str) -> Result<(), String> {
         let parent = self.get(id).ok_or("No such folder")?.parent;
@@ -844,6 +866,24 @@ mod tests {
     fn name_of(t: &Tree, id: Option<u64>) -> String {
         id.map(|i| t.get(i).unwrap().name.clone())
             .unwrap_or_else(|| "Root".into())
+    }
+
+    #[test]
+    fn the_starter_folders_sort_and_leave_what_is_there() {
+        let mut t = Tree::default();
+        assert_eq!(t.add_starter(), STARTER.len());
+        let to = |t: &Tree, url: &str, m| t.place(url, Some(m)).folder;
+        assert_eq!(to(&t, "https://youtu.be/a", MediaType::Video).as_deref(), Some("YouTube"));
+        assert_eq!(to(&t, "https://music.youtube.com/watch?v=a", MediaType::Audio).as_deref(), Some("Music"));
+        assert_eq!(to(&t, "https://soundcloud.com/a/b", MediaType::Audio).as_deref(), Some("Audio"));
+        assert_eq!(to(&t, "https://twitter.com/a/status/1", MediaType::Photo).as_deref(), Some("X"));
+        assert_eq!(to(&t, "https://vimeo.com/1", MediaType::Video), None);
+        assert_eq!(t.add_starter(), 0, "twice changes nothing");
+        let mut mine = Tree::default();
+        mine.create(None, "music", &RuleChoice::None, None).unwrap();
+        mine.create(None, "Clips", &RuleChoice::Set { site: Some("youtube.com".into()), media: None }, None).unwrap();
+        assert_eq!(mine.add_starter(), STARTER.len() - 2);
+        assert_eq!(to(&mine, "https://youtu.be/a", MediaType::Video).as_deref(), Some("Clips"));
     }
 
     #[test]

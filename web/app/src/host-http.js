@@ -34,6 +34,7 @@ export function httpHost() {
     probe: url => call('GET', '/probe' + q({ url })),
     route: (url, type) => call('GET', '/route' + q({ url, type: type || '' })),
     rules: () => call('GET', '/rules'),
+    starterFolders: () => call('POST', '/folders/starter', {}),
     restoreFolder: () => call('POST', '/folders/restore', {}),
     async control(id, action) { const j = await call('POST', `/downloads/${id}/${action}`, {}); return j.job || j },
     changes: (since, waitMs) => call('GET', '/changes' + q({ since: since || 0, wait: waitMs || 0 })),

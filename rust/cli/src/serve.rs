@@ -21,6 +21,7 @@
 //!   GET  /v1/vault/file?path=<file> -> the file's bytes
 //!   GET  /v1/thumb?path=<file> or ?job=<id>  -> a small picture, or 204 when there is none
 //!   GET  /v1/folders  POST /v1/folders  POST|DELETE /v1/folders/<id>   the Vault folder rules
+//!   POST /v1/folders/starter  -> 200 the tree, with the starter folders that were missing
 //!   POST /v1/folders/restore  -> 200 the tree, with the last removed folder back
 //!   GET  /v1/rules            -> 200 {"rules": [...]} in the order they win
 //!   GET  /v1/route?url=<url>&type=<type>  -> 200 {"folder", "id", "rule"}: where a new download would go
@@ -701,6 +702,10 @@ fn respond(s: &mut TcpStream, srv: &Srv, who: &mut &'static str) -> (Out, String
             };
             ok(json!(engine.place(&query(&head.path, "url").unwrap_or_default(), media)))
         }
+        ("POST", ["", "v1", "folders", "starter"]) => match engine.edit_folders(|t| Ok(t.add_starter())) {
+            Ok(_) => ok(json!(engine.folders())),
+            Err(e) => fail((500, e)),
+        },
         ("POST", ["", "v1", "folders", "restore"]) => match engine.edit_folders(|t| t.restore_last()) {
             Ok(()) => ok(json!(engine.folders())),
             Err(e) => fail((409, e)),

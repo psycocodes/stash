@@ -4753,7 +4753,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "stash-android"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "gif",
  "jni",
@@ -4763,7 +4763,7 @@ dependencies = [
 
 [[package]]
 name = "stash-cli"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "aws-lc-rs",
  "httparse",
@@ -4777,7 +4777,7 @@ dependencies = [
 
 [[package]]
 name = "stash-desktop"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "gpui",
  "gpui_platform",
@@ -4790,7 +4790,7 @@ dependencies = [
 
 [[package]]
 name = "stash-engine"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "aws-lc-rs",
  "httpdate",

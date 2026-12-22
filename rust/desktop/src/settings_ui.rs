@@ -11,7 +11,7 @@ use crate::bridge::MAX_WORKERS;
 use crate::queue_ui::RAIL;
 use crate::theme::*;
 use crate::queue::Act;
-use crate::ui::{StashApp, Tab, icon};
+use crate::ui::{Tap, StashApp, Tab, icon};
 use crate::vault_sheets::dialog;
 use stash_engine::jobs::Kind;
 use stash_engine::{ErrorCode, Mode, State, extract};
@@ -19,13 +19,13 @@ use gpui::{ClickEvent, Context, Div, FontWeight, Stateful, Task, Window, div, pr
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// Where "Buy me a coffee" leads. The page is not decided yet; while this is empty no card shows.
-const COFFEE_URL: &str = "";
+const COFFEE_URL: &str = "https://buymeacoffee.com/gmohikshitg";
+const REPO_URL: &str = "https://github.com/psycocodes/stash";
 /// The card shows once, after this many saves.
 const COFFEE_SAVES: usize = 50;
 
-fn coffee_due(url: &str, saves: usize, answered: bool) -> bool {
-    !url.is_empty() && saves >= COFFEE_SAVES && !answered
+fn coffee_due(saves: usize, answered: bool) -> bool {
+    saves >= COFFEE_SAVES && !answered
 }
 
 /// What a dialog asks.
@@ -122,9 +122,9 @@ impl StashApp {
             .rounded(px(99.))
             .bg(rgb(S3))
             .flex_none()
-            .child(step_btn("w-less", "−").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings(|s| s.workers = workers.saturating_sub(1).max(1), cx))))
+            .child(step_btn("w-less", "−").on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings(|s| s.workers = workers.saturating_sub(1).max(1), cx))))
             .child(div().min_w(px(22.)).text_center().font_family(MONO).font_weight(FontWeight::SEMIBOLD).text_size(px(14.)).child(workers.to_string()))
-            .child(step_btn("w-more", "+").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings(|s| s.workers = (workers + 1).min(MAX_WORKERS), cx))));
+            .child(step_btn("w-more", "+").on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_settings(|s| s.workers = (workers + 1).min(MAX_WORKERS), cx))));
         let warn = (workers > 5).then(|| "More than 5 at once can make your computer warm and slow, and some sites slow you down.");
         let ask = |what: Pick| move |this: &mut StashApp, _: &ClickEvent, _: &mut Window, cx: &mut Context<StashApp>| this.ask(what, cx);
         let chev = || div().text_size(px(18.)).text_color(rgb(T3)).child("›");
@@ -139,17 +139,17 @@ impl StashApp {
         if let Some(w_) = warn {
             downloads.push(div().px(px(12.)).pb(px(10.)).text_size(px(11.5)).text_color(rgb(0xffb36e)).child(w_).into_any());
         }
-        downloads.push(row("dl-quality", "quality", "Video quality", &quality_label(prefs.max_height), Some(chev())).cursor_pointer().on_click(cx.listener(ask(Pick::Quality))).into_any());
+        downloads.push(row("dl-quality", "quality", "Video quality", &quality_label(prefs.max_height), Some(chev())).cursor_pointer().on_tap(cx.listener(ask(Pick::Quality))).into_any());
         downloads.push(
             row("dl-mode", "music", "Saves as", if prefs.mode == Mode::Audio { "Audio only (M4A or the site's own audio)" } else { "Video with its sound" }, Some(chev()))
                 .cursor_pointer()
-                .on_click(cx.listener(ask(Pick::Mode)))
+                .on_tap(cx.listener(ask(Pick::Mode)))
                 .into_any(),
         );
         downloads.extend([
             row("dl-subs", "subs", "Subtitles", "Keep subtitle tracks as files beside the video", Some(toggle(self, "subs", prefs.subtitles)))
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.settings_ui.toggled.insert("subs", Instant::now());
                     this.set_prefs(|o| o.subtitles = !o.subtitles, cx)
                 }))
@@ -162,7 +162,7 @@ impl StashApp {
                 Some(toggle(self, "compat", prefs.compat)),
             )
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.settings_ui.toggled.insert("compat", Instant::now());
                 this.set_prefs(|o| o.compat = !o.compat, cx)
             }))
@@ -171,11 +171,11 @@ impl StashApp {
         let saving = vec![
             row("sv-base", "folder", "Base folder", &format!("{}{}", out.display(), if is_default { " · default" } else { "" }), Some(chev()))
                 .cursor_pointer()
-                .on_click(cx.listener(ask(Pick::Base)))
+                .on_tap(cx.listener(ask(Pick::Base)))
                 .into_any(),
             row("sv-rules", "rule", "Folder rules", &format!("{rules} rule{} · where each site goes", if rules == 1 { "" } else { "s" }), Some(chev()))
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                .on_tap(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.show(Tab::Vault, window, cx);
                     this.open_rules(window, cx);
                 }))
@@ -185,30 +185,30 @@ impl StashApp {
         let notify = vec![
             row("n-done", "ok", "When a download finishes", "A notification with its name", Some(toggle(self, "done", s.notify_done)))
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.settings_ui.toggled.insert("done", Instant::now());
                     this.set_settings(|s| s.notify_done = !s.notify_done, cx)
                 }))
                 .into_any(),
             row("n-fail", "err", "When something fails", "Says why in plain words", Some(toggle(self, "fail", s.notify_fail)))
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.settings_ui.toggled.insert("fail", Instant::now());
                     this.set_settings(|s| s.notify_fail = !s.notify_fail, cx)
                 }))
                 .into_any(),
         ];
         let look = vec![
-            row("lf-sound", "sound", "Sounds", "Short sounds when something is stashed, saved or stuck", Some(toggle(self, "sounds", s.sounds)))
+            row("lf-sound", "sound", "Sounds", "Soft clicks, and a sound when something is stashed, saved or stuck", Some(toggle(self, "sounds", s.sounds)))
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.settings_ui.toggled.insert("sounds", Instant::now());
                     this.set_settings(|s| s.sounds = !s.sounds, cx)
                 }))
                 .into_any(),
             row("lf-motion", "motion", "Less motion", "Turns every animation off", Some(toggle(self, "motion", s.reduce_motion)))
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.settings_ui.toggled.insert("motion", Instant::now());
                     this.set_settings(|s| s.reduce_motion = !s.reduce_motion, cx)
                 }))
@@ -218,22 +218,21 @@ impl StashApp {
         let storage = vec![
             row("st-space", "disk", "Space used", &format!("{space} in {}", out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), Some(chev()))
                 .cursor_pointer()
-                .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     let _ = std::fs::create_dir_all(&out);
                     cx.open_with_system(&out)
                 }))
                 .into_any(),
-            row("st-data", "engine", "App data", &data.display().to_string(), Some(chev())).cursor_pointer().on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_with_system(&data))).into_any(),
+            row("st-data", "engine", "App data", &data.display().to_string(), Some(chev())).cursor_pointer().on_tap(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_with_system(&data))).into_any(),
         ];
         let about = vec![
             row("ab-version", "info", "Version", &format!("stash {} · desktop", env!("CARGO_PKG_VERSION")), None).into_any(),
             row("ab-engine", "engine", "Engine", &format!("{} · {} sites · runs on this computer", stash_engine::VERSION, extract::SITES.len()), None).into_any(),
             row("ab-licenses", "doc", "Licenses", "Geist, Geist Mono and Bricolage Grotesque (SIL OFL 1.1), GPUI (Apache-2.0)", None).into_any(),
+            row("ab-github", "link", "GitHub", "The source, and what is new", Some(chev())).cursor_pointer().on_tap(cx.listener(|_, _: &ClickEvent, _, cx| cx.open_url(REPO_URL))).into_any(),
+            row("ab-coffee", "mug", "Buy me a coffee", "stash is free. Tips keep it going.", Some(chev())).cursor_pointer().on_tap(cx.listener(|_, _: &ClickEvent, _, cx| cx.open_url(COFFEE_URL))).into_any(),
         ];
         let downloads_group = group("DOWNLOADS", downloads);
-        // shortcut: saves are counted from the history, so clearing it delays the card; keep a count if that matters.
-        let saves = self.jobs.jobs.values().filter(|j| j.kind == Kind::Download && j.state == State::Done).count();
-        let coffee = coffee_due(COFFEE_URL, saves, s.coffee_answered).then(|| coffee_card(cx));
         div().size_full().flex().justify_center().pl(px(72.)).child(
             div()
                 .id("settings-scroll")
@@ -243,7 +242,6 @@ impl StashApp {
                 .pt(px(16.))
                 .pb(px(48.))
                 .child(div().mt(px(6.)).mb(px(8.)).text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
-                .children(coffee)
                 .child(downloads_group)
                 .child(group("SAVING", saving))
                 .child(group("NOTIFICATIONS", notify))
@@ -297,7 +295,7 @@ impl StashApp {
         };
         // One choice among a few: picking it saves it and closes the dialog.
         let option = |i: usize, title: &str, sub: &str, on: bool, set: Box<dyn Fn(&mut stash_engine::Options)>, cx: &mut Context<Self>| {
-            choice(("pick", i), None, title, sub, on, if on { "✓" } else { "" }).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            choice(("pick", i), None, title, sub, on, if on { "✓" } else { "" }).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.set_prefs(|o| set(o), cx);
                 this.close_ask(cx);
             }))
@@ -324,7 +322,7 @@ impl StashApp {
                 let place = if out == crate::bridge::default_out_dir() { "Default · on this computer" } else { "On this computer" };
                 let body = div()
                     .child(choice(("base", 0), Some("folder"), &out.display().to_string(), place, true, "✓"))
-                    .child(choice(("base", 1), Some("folder"), "Choose another folder…", "Opens your system's folder picker", false, "›").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(choice(("base", 1), Some("folder"), "Choose another folder…", "Opens your system's folder picker", false, "›").on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.pick_folder(
                             |app, p, cx| {
                                 app.folder_chosen(p, cx);
@@ -345,8 +343,8 @@ impl StashApp {
                         .flex()
                         .justify_end()
                         .gap(px(8.))
-                        .child(pill("lost-later", "Not now").bg(rgb(0x1d1d1d)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_ask(cx))))
-                        .child(pill("lost-choose", "Choose folder").bg(rgb(TEXT)).text_color(rgb(INK)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        .child(pill("lost-later", "Not now").bg(rgb(0x1d1d1d)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.close_ask(cx))))
+                        .child(pill("lost-choose", "Choose folder").bg(rgb(TEXT)).text_color(rgb(INK)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.pick_folder(
                                 |app, p, cx| {
                                     app.folder_chosen(p, cx);
@@ -363,7 +361,7 @@ impl StashApp {
         let grow = &mut self.settings_ui.ask.as_mut()?.grow;
         let (veil, panel) = dialog(w, h, opened, closing, still, window, grow, head, body, foot);
         let panel = panel.bg(rgb(0x181818)).on_click(|_, _, cx| cx.stop_propagation());
-        Some(veil.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_ask(cx))).child(panel))
+        Some(veil.on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.close_ask(cx))).child(panel))
     }
 }
 
@@ -392,36 +390,45 @@ fn choice(id: (&'static str, usize), ic: Option<&str>, title: &str, sub: &str, o
         .child(div().flex_none().text_size(px(18.)).text_color(rgb(T3)).child(mark.to_string()))
 }
 
-/// "That's 50 saves", once; either button puts it away for good.
-fn coffee_card(cx: &mut Context<StashApp>) -> Div {
-    let button = |id: &'static str, label: &'static str| div().id(id).role(gpui::Role::Button).h(px(40.)).px(px(16.)).flex_none().flex().items_center().rounded(px(20.)).text_color(rgb(0xffdcb8)).cursor_pointer().child(label);
-    let answer = |open: bool| {
-        move |this: &mut StashApp, _: &ClickEvent, _: &mut gpui::Window, cx: &mut Context<StashApp>| {
-            if open {
-                cx.open_url(COFFEE_URL);
-            }
-            this.set_settings(|s| s.coffee_answered = true, cx);
+impl StashApp {
+    /// Once, on Home above the bar; either button puts it away for good.
+    pub fn coffee_card(&self, cx: &mut Context<Self>) -> Option<Div> {
+        // shortcut: saves are counted from the history, so clearing it delays the card; keep a count if that matters.
+        let saves = self.jobs.jobs.values().filter(|j| j.kind == Kind::Download && j.state == State::Done).count();
+        let answered = self.core.as_ref().ok()?.settings.lock().unwrap().coffee_answered;
+        if !coffee_due(saves, answered) {
+            return None;
         }
-    };
-    div()
-        .mt(px(14.))
-        .px(px(18.))
-        .py(px(16.))
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .rounded(px(22.))
-        .bg(rgb(0x2b2118))
-        .child(icon("mug", 32., 0xffc98f))
-        .child(
+        let button = |id: &'static str, label: &'static str, bg: u32, c: u32| div().id(id).role(gpui::Role::Button).tab_index(0).h(px(40.)).px(px(16.)).flex_none().flex().items_center().rounded(px(20.)).bg(rgb(bg)).text_color(rgb(c)).text_size(px(14.)).font_weight(FontWeight::MEDIUM).cursor_pointer().child(label);
+        let answer = |open: bool| {
+            move |this: &mut StashApp, _: &ClickEvent, _: &mut gpui::Window, cx: &mut Context<StashApp>| {
+                if open {
+                    cx.open_url(COFFEE_URL);
+                }
+                this.set_settings(|s| s.coffee_answered = true, cx);
+            }
+        };
+        Some(
             div()
-                .flex_1()
-                .min_w_0()
-                .child(div().text_size(px(15.5)).font_weight(FontWeight::SEMIBOLD).child("That's 50 saves"))
-                .child(div().text_size(px(13.)).text_color(rgb(0xd8c3ad)).child("If stash earned it, you can buy me a coffee.")),
+                .pl(px(18.))
+                .pr(px(12.))
+                .py(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .rounded(px(24.))
+                .bg(rgb(S2))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(format!("{saves} saves with stash")))
+                        .child(div().text_size(px(13.)).text_color(rgb(T2)).child("It is free. A coffee keeps it going.")),
+                )
+                .child(button("coffee-no", "Not now", S3, TEXT).on_tap(cx.listener(answer(false))))
+                .child(button("coffee-yes", "Buy me a coffee", TEXT, INK).on_tap(cx.listener(answer(true)))),
         )
-        .child(button("coffee-yes", "Buy a coffee").bg(rgb(0xffc98f)).text_color(rgb(0x2b1a08)).font_weight(FontWeight::SEMIBOLD).on_click(cx.listener(answer(true))))
-        .child(button("coffee-no", "Not now").on_click(cx.listener(answer(false))))
+    }
 }
 
 fn step_btn(id: &'static str, label: &str) -> Stateful<Div> {
@@ -480,11 +487,10 @@ mod tests {
     }
 
     #[test]
-    fn the_coffee_card_waits_for_a_page_and_fifty_saves() {
+    fn the_coffee_card_waits_for_fifty_saves() {
         use super::coffee_due;
-        assert!(!coffee_due("", 500, false), "no page yet, so nothing shows");
-        assert!(!coffee_due("https://example.org", 49, false));
-        assert!(coffee_due("https://example.org", 50, false));
-        assert!(!coffee_due("https://example.org", 50, true), "answered once");
+        assert!(!coffee_due(49, false));
+        assert!(coffee_due(50, false));
+        assert!(!coffee_due(50, true), "answered once");
     }
 }

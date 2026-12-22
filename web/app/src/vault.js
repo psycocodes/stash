@@ -73,6 +73,8 @@ const SOK = { new: 'newest', old: 'oldest', name: 'name', big: 'largest', type: 
 let SO = { k: 'new', ff: 1 }; try { const s = JSON.parse(localStorage.getItem('stash.vault.sort')); if (s && SOK[s.k]) SO = { k: s.k, ff: s.ff === 0 ? 0 : 1 } } catch { }
 let SMX = 333, SMY = 60;
 const kinds = new Map(); // folder path -> "Video · Audio", from its own listing
+/** A folder's own gradient as CSS variables, for the small swatch beside its name. */
+export const swatch = (name, colour) => pal({ n: name, g: toG(colour) });
 const thumbs = new Map();
 
 export function mount(el, arg, c, came) {
@@ -82,8 +84,12 @@ export function mount(el, arg, c, came) {
   ov = $('.vov', el);
   $('.vfab', el).onclick = e => { const b = e.target.closest('[data-f]'); if (b) b.dataset.f === 'new' ? newFolder() : SQ ? closeSearch() : openSearch() };
   $('.vs', el).onsubmit = e => { e.preventDefault(); $('#sq', el).blur() };
-  $('#sq', el).oninput = e => { if (!SQ) return; SQ.q = e.target.value; drawLast() };
-  slot(); if (came === 'home') anim($('.vs', el), [{ width: '100%' }, { width: '61px' }], { duration: 380, easing: EASE_IN }); // Home's paste bar folds into the button
+  $('#sq', el).oninput = e => { if (!SQ) return; const had = SQ.q.trim(); SQ.q = e.target.value; panes[panes.length - 1].first = !had; drawLast() };
+  slot();
+  if (came === 'home' && ctx.cls === 'phone') { // Home's paste bar folds into the button, then the plus comes up
+    anim($('.vs', el), [{ width: '100%' }, { width: '61px' }], { duration: 460, easing: EASE_IN });
+    anim($('[data-f=new]', el), [{ opacity: 0, transform: 'translateY(20px) scale(.7)' }, { opacity: 1, transform: 'none' }], { duration: 300, delay: 180, easing: EASE_IN, fill: 'backwards' });
+  }
   el.addEventListener('keydown', e => {
     if (e.key === 'Escape' && back()) return e.preventDefault();
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.vov [role=button]')) { e.preventDefault(); e.target.click() }
@@ -105,15 +111,15 @@ export function relayout() {
 const newFolder = () => { SA = 1; NF = { n: '', g: rnd1(), mode: 'random', parent: idOf(panes[panes.length - 1].path || ''), type: null, site: null }; drawAll(); setTimeout(() => $('#nfn')?.focus(), 60) };
 const openSearch = () => { SQ = { q: '', chip: 'All', items: null }; slot(); $('#sq', root).focus({ preventScroll: true }); runSearch() };
 const closeSearch = () => { SQ = null; slot(); drawLast() };
-const drawLast = () => { const p = panes[panes.length - 1]; draw(p, true); const q = SQ?.q.trim().toLowerCase(); if (q) fillThumbs(p, (SQ.items || []).filter(x => !x.isF && x.name.toLowerCase().includes(q)).slice(0, 60)) };
+const drawLast = () => { const p = panes[panes.length - 1]; draw(p, !p.first || !SQ?.q.trim()); const q = SQ?.q.trim().toLowerCase(); if (q) fillThumbs(p, (SQ.items || []).filter(x => !x.isF && x.name.toLowerCase().includes(q)).slice(0, 60)) };
 /** The round button, or the bar it grows into: the same place and height as Home's paste bar. */
 function slot() {
   const f = $('.vs', root), b = $('[data-f=search]', f), i = $('#sq', f);
   $('.vfab', root).classList.toggle('open', !!SQ); $('.vfab [data-f=new]', root).inert = !!SQ;
-  b.innerHTML = SQ ? IC.x : IC.search; b.setAttribute('aria-label', SQ ? 'Close search' : 'Search');
+  b.innerHTML = SQ ? IC.x : IC.search; anim(b.firstElementChild, [{ opacity: 0, transform: 'scale(.5) rotate(-30deg)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE_IN }); b.setAttribute('aria-label', SQ ? 'Close search' : 'Search');
   i.tabIndex = SQ ? 0 : -1; if (!SQ) { i.value = ''; i.blur() }
 }
-export function unmount() { clearInterval(tid); for (const u of thumbs.values()) if (u) URL.revokeObjectURL(u); thumbs.clear() }
+export function unmount() { clearInterval(tid); ctx.barOpen = !!SQ; for (const u of thumbs.values()) if (u) URL.revokeObjectURL(u); thumbs.clear() }
 export function update(arg) {
   const p = panes[panes.length - 1], to = arg || '';
   if (ctx.wide()) { if (p.path !== to) { p.path = to || null; p.open = 1; load(p) } return }

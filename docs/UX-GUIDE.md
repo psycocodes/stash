@@ -448,7 +448,7 @@ Six sounds. One voice: a soft, damped, low tap. No bells, no melody, no rising r
 `tap` and `tick` play at once, beside the others, and the rules below do not apply to them.
 
 **Silent, always:** scrolling, typing, progress, stages, the splash, automatic retries, things that finished while the app was closed, the CLI (no terminal bell)
-and the extension. The desktop app has no `tap` or `tick` yet.
+and the extension.
 
 **When several finish together**
 
@@ -510,8 +510,8 @@ The client picks the words from `error_code`. A code it does not know counts as 
 | A folder in the Vault | "This folder is empty." | none |
 | Vault filter | "No audio here." (video, photos, GIFs, playlists) | none |
 | Search | "Nothing called “coast”." | none |
-| Rules | "No rules yet. Everything goes to Downloads/Stash." and the empty sentence to fill in | none |
-| "Where would this go?" with no match | "No rule, so it goes to Downloads/Stash." | none |
+| Rules | "Everything lands in Downloads/stash. Rules sort it into folders for you." and the starter folders | "Add these folders", "Make my own" |
+| A tried link with no match | "Goes to Downloads/stash. No rule fits." | none |
 | Right side, nothing chosen | "Pick a download to see it here." or "Pick a folder to see it here." | none |
 | Web app cannot reach the host | "stash is not answering. Check that it is running on your computer." | Try again |
 

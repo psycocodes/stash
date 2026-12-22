@@ -38,7 +38,12 @@ export function mount(el, arg, c, came) {
   // Home's bar opens only on the way from the Vault; after first run it rises in once.
   const dock = $('.dock', el);
   if (from) anim(dock, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 560, easing: EASE_IN, fill: 'backwards' });
-  else if (came === 'vault') anim($('.hbar', el), [{ clipPath: 'inset(0 0 0 82% round 31px)' }, { clipPath: 'inset(0 0 0 0 round 31px)' }], { duration: 380, easing: EASE_IN });
+  else if (came === 'vault' && ctx.cls === 'phone') {
+    // An open search is this bar already; else the Vault's round button grows into it.
+    if (!ctx.barOpen) anim($('.hbar', el), [{ clipPath: 'inset(0 0 0 calc(100% - 61px) round 31px)' }, { clipPath: 'inset(0 0 0 0 round 31px)' }], { duration: 460, easing: EASE_IN });
+    anim($('.go', el), [{ opacity: 0, transform: 'scale(.5)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: EASE_IN });
+    anim($('.hbar input', el), [{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 120, fill: 'backwards' });
+  }
 }
 export function unmount() { clearTimeout(timer); seq++ }
 export function relayout() { }

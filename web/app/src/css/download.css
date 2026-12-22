@@ -102,8 +102,11 @@
 .s-dp .cw13{display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:0 6px;width:100%;max-width:410px;margin:0 auto}
 .s-dp .tk12{background:#171717;border-radius:22px;padding:10px;box-shadow:inset 0 0 0 1px #ffffff12;position:relative;text-align:left;transform:rotate(-1.5deg);--ny:166px;
   -webkit-mask:radial-gradient(circle at 0 var(--ny),#0000 10px,#000 10.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% var(--ny),#0000 10px,#000 10.5px) right/51% 100% no-repeat;mask:radial-gradient(circle at 0 var(--ny),#0000 10px,#000 10.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% var(--ny),#0000 10px,#000 10.5px) right/51% 100% no-repeat}
-.s-dp.in15-slide .tk12{animation:dp-slide .7s var(--in) both}
-.s-dp.in15-slide .tq13{animation:dp-rise .45s .5s var(--in) both}
+.s-dp.in15-slide .tk12{animation:dp-slide .55s var(--in) both}
+.s-dp.in15-slide :is(.nb13,.tk12 dl){animation:dp-rise .45s .14s var(--in) both}
+.s-dp.in15-slide .tk12 dl{animation-delay:.2s}
+.s-dp.in15-slide .tq13 button{animation:dp-rise .45s .26s var(--in) both}
+.s-dp.in15-slide .tq13 button:nth-child(2){animation-delay:.3s}.s-dp.in15-slide .tq13 button:nth-child(3){animation-delay:.34s}.s-dp.in15-slide .tq13 button:nth-child(4){animation-delay:.38s}
 .s-dp .h13{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px #ffffff12,inset 0 1px 0 #ffffff14}
 .s-dp .grain{position:absolute;inset:0;pointer-events:none;opacity:.22;mix-blend-mode:overlay;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E")}
 .s-dp .fa13{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
@@ -155,5 +158,5 @@
 
 @keyframes dp-pulse{50%{opacity:.25}}
 @keyframes dp-orbit{to{transform:rotate(360deg)}}
-@keyframes dp-slide{from{opacity:0;transform:translateY(56px) rotate(4.5deg)}55%{opacity:1}to{opacity:1;transform:rotate(-1.5deg)}}
+@keyframes dp-slide{from{opacity:0;transform:translateY(18px) rotate(-.5deg)}to{opacity:1;transform:rotate(-1.5deg)}}
 @keyframes dp-rise{from{opacity:0;transform:translateY(8px)}}

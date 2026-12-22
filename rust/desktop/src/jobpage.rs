@@ -8,7 +8,7 @@
 use crate::home::host_of;
 use crate::queue::{self, Act, Entry, trouble};
 use crate::theme::*;
-use crate::ui::{StashApp, icon, round};
+use crate::ui::{Tap, StashApp, icon, round};
 use crate::vault_ui;
 use stash_engine::{ErrorCode, Job, Mode, Stage, State};
 use gpui::{Bounds, ClickEvent, Context, Corners, Div, FontWeight, RenderImage, Stateful, Window, canvas, div, fill, img, linear_color_stop, linear_gradient, point, prelude::*, px, size};
@@ -234,7 +234,7 @@ impl StashApp {
             (alpha, x) = (ease_out_css(opened / 0.34), 28. * (1. - ease_in(opened / 0.34)));
         }
         let body = if ticket {
-            self.result(&e, cw, &fit, split, since - SETTLE - FADE, window, cx)
+            self.result(&e, cw, &fit, split, (since - SETTLE - FADE).min(opened), window, cx)
         } else {
             if settling {
                 window.request_animation_frame();
@@ -258,7 +258,7 @@ impl StashApp {
             .when(ticket, |d| d.child(canvas(|_, _, _| (), |b, _, window, _| paint_still_dots(b, window)).absolute().top_0().left_0().size_full()))
             .child(div().id(("job-scroll", id)).size_full().overflow_y_scroll().flex().flex_col().items_center().py(px(if h <= 700. { 14. } else { 24. })).child(column))
             .when(!split, |d| {
-                d.child(round("jp-back", "back", "Back to the Queue", 38.).absolute().left(px(20.)).top(px(22.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                d.child(round("jp-back", "back", "Back to the Queue", 38.).absolute().left(px(20.)).top(px(22.)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.queue.selected = None;
                     this.queue.back_at = Some(Instant::now());
                     cx.notify();
@@ -304,7 +304,7 @@ impl StashApp {
                 base.child(img(self.art.ball(if gray { 0x8a8a8a } else { c })).size_full())
             }
         };
-        base.when(veil > 0., |b| b.child(div().absolute().top_0().left_0().size_full().rounded(px(d / 2.)).bg(rgba_a(0, veil)))).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+        base.when(veil > 0., |b| b.child(div().absolute().top_0().left_0().size_full().rounded(px(d / 2.)).bg(rgba_a(0, veil)))).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
             if !this.thumbs.contains_key(&url) {
                 *this.queue.tint.entry(id).or_default() += 1;
             } else if !this.reduce_motion() {
@@ -477,10 +477,10 @@ impl StashApp {
         let h = fit.button;
         let asked = self.queue.ask.is_some_and(|(a, at)| a == id && at.elapsed() < ASK);
         let cancel = |label: &'static str, again: &'static str, cx: &mut Context<Self>| {
-            button("jp-cancel", if asked { again } else { label }, if asked { Button::Ask } else { Button::Danger }, h).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.confirm_cancel(id, cx)))
+            button("jp-cancel", if asked { again } else { label }, if asked { Button::Ask } else { Button::Danger }, h).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.confirm_cancel(id, cx)))
         };
         let on = |b: Stateful<Div>, a: Act, cx: &mut Context<Self>| {
-            b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            b.on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.act(id, a, cx);
                 if a == Act::Remove {
                     this.queue.selected = None;
@@ -507,7 +507,7 @@ impl StashApp {
             },
             State::Running if j.live => {
                 buttons = buttons
-                    .child(button("jp-stop", "Stop and keep", Button::Main, h).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.control(id, "stop", cx))))
+                    .child(button("jp-stop", "Stop and keep", Button::Main, h).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.control(id, "stop", cx))))
                     .child(cancel("Discard", "Discard? Click again", cx));
             }
             State::Running | State::Queued => buttons = buttons.child(on(button("jp-pause", "Pause", Button::Plain, h), Act::Pause, cx)).child(cancel("Cancel", "Cancel? Click again", cx)),
@@ -563,7 +563,7 @@ impl StashApp {
                 .hover(|s| s.text_color(rgb(ACCENT)))
                 .child(host)
                 .child(icon("copy", 16., T2))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_url(&url, cx))),
+                .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_url(&url, cx))),
         )
     }
 
@@ -596,10 +596,10 @@ impl StashApp {
         if !still && since < 1. {
             window.request_animation_frame();
         }
-        // Slide up 56 px in 700 ms, solid by 55 %. GPUI cannot rotate, so the ticket rests level.
-        let k = if still { 1. } else { (since / 0.7).clamp(0., 1.) };
-        let (ticket_y, ticket_a) = (56. * (1. - ease_in(k)), (k / 0.55).min(1.));
-        let k2 = if still { 1. } else { ((since - 0.5) / 0.45).clamp(0., 1.) };
+        // Rises 18 px as it fades in, then the tiles follow. GPUI cannot rotate, so the ticket rests level.
+        let k = if still { 1. } else { (since / 0.55).clamp(0., 1.) };
+        let (ticket_y, ticket_a) = (18. * (1. - ease_in(k)), (k / 0.55).min(1.));
+        let k2 = if still { 1. } else { ((since - 0.22) / 0.45).clamp(0., 1.) };
         let (tiles_y, tiles_a) = (8. * (1. - ease_in(k2)), ease_out_css(k2));
         let files: Vec<PathBuf> = match e.items {
             Some(_) => self.jobs.items(id).flat_map(|k| k.results.iter()).map(PathBuf::from).collect(),
@@ -720,22 +720,22 @@ impl StashApp {
             .opacity(tiles_a)
             .flex()
             .gap(px(8.))
-            .child(tile("t-open", "play", "Open").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| match &m1 {
+            .child(tile("t-open", "play", "Open").on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| match &m1 {
                 Some(p) if p.exists() => cx.open_with_system(p),
                 _ => this.say(GONE, true),
             })))
-            .child(tile("t-share", "share", "Share").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .child(tile("t-share", "share", "Share").on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some(p) = &m2 {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(p.display().to_string()));
                     this.say("Copied the file's location", false);
                     cx.notify();
                 }
             })))
-            .child(tile("t-folder", "folder", "Folder").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| match &m3 {
+            .child(tile("t-folder", "folder", "Folder").on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| match &m3 {
                 Some(p) if p.exists() => cx.reveal_path(p),
                 _ => this.say(GONE, true),
             })))
-            .child(tile("t-link", "open", "Link").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_url(&url, cx))));
+            .child(tile("t-link", "open", "Link").on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_url(&url, cx))));
         div().flex().flex_col().child(ticket).child(tiles)
     }
 

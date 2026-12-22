@@ -116,6 +116,7 @@ are left are paused, and `done` once none is left to run. `done` with `items.fai
 | `probe(url)` | `GET /probe?url=` | `{title, site, thumbnail, duration, kind, count}` for the preview, read from the site. `kind` is `video`, `audio`, `photo`, `gif`, `file` or `playlist`, and `count` is a playlist's length. `thumbnail` is something the page can show, as with `thumb` |
 | `route(url, type?)` | `GET /route?url=&type=` | `{folder, id, rule}`, with `folder` null for the base folder |
 | `rules()` | `GET /rules` | `{rules:[{id, folder, host, type, origin, conflict?}]}` in the order they win |
+| `starterFolders()` | `POST /folders/starter` | tree, with the missing [starter folders](RULES.md#starter-folders) added |
 | `restoreFolder()` | `POST /folders/restore` | tree, with the last removed folder back. An error if there is none |
 | `thumb({path} \| {job})` | `GET /thumb?path=` or `?job=` | a small cached picture the page can show, or null |
 
@@ -194,6 +195,7 @@ The logo only, no text. Speed `spSpeed=1.35`.
   side 20, bottom 23. It needs its own landscape layout.
 - The speed, time left and size strip is **outlined**, as in the original design, not a filled card.
 - The page background is the same colour as the Queue.
+- **Result:** it appears softly every time it is opened: the ticket rises 18 px while it fades in, then its text, then the tiles.
 - **Result:** the dots behind the ticket span the whole page and fade out softly at its edges. The picture has a subtle paper
   grain over it. Both apply to phone and desktop.
 
@@ -203,10 +205,15 @@ The logo only, no text. Speed `spSpeed=1.35`.
 - Search opens from a button, with the plus above it. Header buttons are icons: rules and sort. New folder and search are only the two floating buttons. The search button grows into a
   bar exactly where Home's paste bar sits, and the page behind it shows the matches from the whole Vault. Folder and file tiles are the same size. Side 14, gap
   12, corners 14.
+- From Home to the Vault and back, the paste bar and the search button are one object: it shrinks or grows in 460 ms while the
+  rest of the page fades. The search icon turns into the close button, and the first matches rise in.
 - Rules is a full page, and **each rule is a sentence**: "If it's **video** from **youtube.com**, save it to **YouTube**."
+  Words the rule does not ask about are left out: "If it's from **x.com**, save it to **X**." The folder's colour is in front, and
+  a press opens one sheet that changes or removes the rule. The last line says where everything else goes.
   Adding one means filling in that sentence: "If it's ... from ..., save it to ...", where each blank opens its choices. This is
   the Sentence design from the "Vault (Glass and Matte)" artifact. It replaces the plain rule rows in the desktop artifact.
-- The page also has "Where would this go?". The rules stay in the order they win.
+- A bar at the bottom tries a link: the answer shows above it and the rule that decided stays lit. The round button beside it adds a rule.
+  The rules stay in the order they win. With no rules the page offers the starter folders.
 - "Buy me a coffee" appears once, at 50 saves, on Home above the paste bar. Settings ends with links to GitHub and the tip page.
 
 ### Nav bar

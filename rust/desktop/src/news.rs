@@ -25,6 +25,10 @@ pub struct Finished {
 /// In order of weight: the heaviest of what gathered is the one played.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Sound {
+    /// A tab passed while dragging along the rail.
+    Tick,
+    /// A press.
+    Tap,
     Stash,
     Done,
     AllDone,
@@ -34,6 +38,8 @@ pub enum Sound {
 impl Sound {
     fn file(self) -> (&'static str, &'static [u8]) {
         match self {
+            Sound::Tick => ("tick.wav", include_bytes!("../../../web/app/assets/sounds/tick.wav")),
+            Sound::Tap => ("tap.wav", include_bytes!("../../../web/app/assets/sounds/tap.wav")),
             Sound::Stash => ("stash.wav", include_bytes!("../../../web/app/assets/sounds/stash.wav")),
             Sound::Done => ("done.wav", include_bytes!("../../../web/app/assets/sounds/done.wav")),
             Sound::AllDone => ("all-done.wav", include_bytes!("../../../web/app/assets/sounds/all-done.wav")),
@@ -43,6 +49,8 @@ impl Sound {
 
     fn length(self) -> Duration {
         Duration::from_millis(match self {
+            Sound::Tick => 45,
+            Sound::Tap => 60,
             Sound::Stash => 140,
             Sound::Done => 260,
             Sound::AllDone => 360,
@@ -171,10 +179,23 @@ impl News {
     }
 }
 
+/// Where the sound files are kept, while sounds are on.
+static CLICKS: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+pub fn clicks(data: Option<std::path::PathBuf>) {
+    *CLICKS.lock().unwrap() = data;
+}
+
+/// A tap or tick: at once, beside whatever else plays.
+pub fn click(sound: Sound) {
+    if let Some(data) = &*CLICKS.lock().unwrap() {
+        play(sound, data);
+    }
+}
+
 #[cfg(target_os = "macos")]
 const PLAYERS: &[&str] = &["afplay"];
-// shortcut: Windows has none of these, so it is silent; call PlaySoundW when Windows ships.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 const PLAYERS: &[&str] = &["pw-play", "paplay", "aplay"];
 
 /// Hands the sound to the system's player at its own level. No player or no audio device is silence.
@@ -186,13 +207,31 @@ pub fn play(sound: Sound, data: &Path) {
         if std::fs::metadata(&path).map_or(true, |m| m.len() != bytes.len() as u64) && (std::fs::create_dir_all(&dir).is_err() || std::fs::write(&path, bytes).is_err()) {
             return;
         }
-        use std::process::{Command, Stdio};
-        for player in PLAYERS {
-            if Command::new(player).arg(&path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
-                break;
-            }
-        }
+        run(&path);
     });
+}
+
+#[cfg(not(windows))]
+fn run(path: &Path) {
+    use std::process::{Command, Stdio};
+    for player in PLAYERS {
+        if Command::new(player).arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+            break;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn run(path: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn PlaySoundW(name: *const u16, module: *mut std::ffi::c_void, flags: u32) -> i32;
+    }
+    const FILENAME_NO_DEFAULT: u32 = 0x2_0000 | 0x2;
+    let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: `name` is a NUL-terminated wide string that outlives this call, which returns when the sound ends.
+    unsafe { PlaySoundW(name.as_ptr(), std::ptr::null_mut(), FILENAME_NO_DEFAULT) };
 }
 
 #[cfg(test)]

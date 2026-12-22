@@ -9,7 +9,7 @@ use crate::home::{base_name, host_of};
 use crate::jobpage::{rate, type_colour};
 use crate::queue::{self, Act, Entry, Group, Jobs, Tone};
 use crate::theme::*;
-use crate::ui::{StashApp, icon, sec_label, short};
+use crate::ui::{Tap, StashApp, icon, sec_label, short};
 use stash_engine::State;
 use gpui::{
     Bounds, ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point, ScrollHandle, Stateful, Window, canvas, div,
@@ -476,12 +476,12 @@ impl StashApp {
             .child(head)
             .children(shown.into_iter().map(|u| div().truncate().child(u)))
             .when(more > 0, |d| {
-                d.child(button("skipped-more", format!("and {more} more")).justify_start().h(px(24.)).text_color(rgb(TEXT)).child(format!("and {more} more")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                d.child(button("skipped-more", format!("and {more} more")).justify_start().h(px(24.)).text_color(rgb(TEXT)).child(format!("and {more} more")).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.skipped_all = true;
                     cx.notify();
                 })))
             });
-        let close = button("skipped-close", "Close").size(px(44.)).rounded(px(22.)).hover(|s| s.bg(rgb(S3))).child(icon("x", 14., T2)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let close = button("skipped-close", "Close").size(px(44.)).rounded(px(22.)).hover(|s| s.bg(rgb(S3))).child(icon("x", 14., T2)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
             this.skipped.clear();
             cx.notify();
         }));
@@ -529,14 +529,14 @@ impl StashApp {
                     .bg(rgb(0x1f1f1f))
                     .opacity(if idle { 0.4 } else { 1. })
                     .child(icon(if resume { "play" } else { "pause" }, 18., TEXT))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         for &id in &ids {
                             this.act(id, word, cx);
                         }
                     })),
             )
             .when(!done.is_empty(), |d| {
-                d.child(button("clear-done", "Clear done").h(px(42.)).px(px(16.)).rounded(px(21.)).bg(rgb(0x1f1f1f)).text_size(px(13.)).child("Clear done").on_click(cx.listener(
+                d.child(button("clear-done", "Clear done").h(px(42.)).px(px(16.)).rounded(px(21.)).bg(rgb(0x1f1f1f)).text_size(px(13.)).child("Clear done").on_tap(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         // One by one: the engine's clear_finished would take failed downloads too.
                         for &id in &done {
@@ -719,7 +719,7 @@ impl StashApp {
                     .child(div().text_size(px(14.5)).font_weight(FontWeight::SEMIBOLD).truncate().child(title))
                     .child(meta),
             )
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.queue.open(id);
                 cx.notify();
             }))
@@ -759,7 +759,7 @@ impl StashApp {
         let surface = self.tone(e, cw, LANE_H);
         let orb = self.orb(e, ORB);
         let bolt = (!j.live && e.items.is_none() && !j.priority && !held && j.state == State::Running).then(|| {
-            bolt(id).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            bolt(id).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.control(id, "now", cx);
             }))
@@ -781,7 +781,7 @@ impl StashApp {
             .child(div().relative().flex_1().min_w_0().child(div().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).truncate().child(title)).child(second))
             .child(div().relative().min_w(px(46.)).text_right().font_family(MONO).text_size(px(11.)).font_weight(FontWeight::MEDIUM).child(number))
             .children(bolt)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.queue.open(id);
                 cx.notify();
             }))
@@ -799,7 +799,7 @@ impl StashApp {
         let orb = self.orb(e, ORB).when(done, |d| d.child(div().absolute().top_0().left_0().size_full().rounded(px(ORB / 2.)).flex().items_center().justify_center().bg(rgba_a(0, 0.53)).child(icon("check", 20., TEXT))));
         let folder_icon = (done && tone == Tone::Dim).then(|| icon("folder", 15., MINI_FOLDER));
         let act = |word: Act, name: &'static str, label: &'static str, cx: &mut Context<Self>| {
-            act_pill((name, id), label).child(label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            act_pill((name, id), label).child(label).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.act(id, word, cx);
             }))
@@ -820,7 +820,7 @@ impl StashApp {
                     .text_color(rgb(BOOST))
                     .child(icon("bolt", 12., BOOST))
                     .child("Do it now")
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         this.control(id, "now", cx);
                     })),
@@ -828,7 +828,7 @@ impl StashApp {
             _ => None,
         };
         let remove = matches!(j.state, State::Failed | State::Canceled).then(|| {
-            button(("drop", id), format!("Remove {title}")).size(px(32.)).rounded(px(16.)).hover(|s| s.bg(rgb(S3))).child(icon("x", 14., T3)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            button(("drop", id), format!("Remove {title}")).size(px(32.)).rounded(px(16.)).hover(|s| s.bg(rgb(S3))).child(icon("x", 14., T3)).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.act(id, Act::Remove, cx);
             }))
@@ -865,7 +865,7 @@ impl StashApp {
             )
             .children(right)
             .children(remove)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.queue.open(id);
                 cx.notify();
             }))
@@ -915,7 +915,7 @@ impl StashApp {
                     .when(matches!(word, "cancel" | "remove"), |d| d.text_color(rgb(RED_SOFT)))
                     .hover(|s| s.bg(rgba_a(0xffffff, 0.05)))
                     .child(label)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.queue.menu = None;
                         this.control(id, word, cx);
                     }))
@@ -983,7 +983,7 @@ impl StashApp {
                     .child(div().text_size(px(17.)).child(n))
                     .child(div().text_size(px(11.)).text_color(rgb(T3)).mb(px(2.)).child(unit)),
             )
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.queue.to_top = Some((-f32::from(this.queue.scroll.offset().y), Instant::now()));
                 cx.notify();
             }))

@@ -8,6 +8,21 @@ Status: proposed implementation specification for the approved routing behavior.
 - A rule has a canonical host, a media type, or both. Types are video, audio, photo, GIF, playlist and captions. Store its origin as inferred or explicit. Explicitly choosing No rule suppresses inference until the user changes that choice.
 - Route using the submitted source URL and the logical download type. A playlist's produced files and a download's attached captions follow their owning job. A standalone caption download can match a captions rule.
 
+## Starter folders
+
+A new Vault starts with these folders at the end of first run. An empty Rules page offers them too. Any that share a name or a
+rule with a folder that is already there are skipped, so adding them twice changes nothing.
+
+| Folder | Rule |
+| --- | --- |
+| YouTube | from youtube.com |
+| Music | audio from youtube.com |
+| Audio | audio |
+| Instagram | from instagram.com |
+| X | from x.com |
+| TikTok | from tiktok.com |
+| Reddit | from reddit.com |
+
 ## Normalization and inference
 
 Parse HTTP(S) URLs using a URL parser. Use the lowercase IDNA host, strip a trailing DNS dot and strip leading www, m or mobile labels. Canonicalize youtu.be to youtube.com, twitter.com to x.com and instagr.am to instagram.com using exact or label-boundary suffix matches. Preserve a specific subdomain when replacing a suffix. Reject malformed explicit site rules. A job with an unknown host can still match a type rule.

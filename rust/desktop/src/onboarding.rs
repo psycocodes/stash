@@ -4,7 +4,7 @@
 
 use crate::home::{ARROW, From, base_name};
 use crate::theme::*;
-use crate::ui::{StashApp, icon};
+use crate::ui::{Tap, StashApp, icon};
 use gpui::{
     App, Bounds, ClickEvent, Context, Div, FontWeight, KeyDownEvent, PathBuilder, Pixels, Stateful, TextAlign, TextRun, Window, canvas, div, fill, font,
     linear_color_stop, linear_gradient, point, prelude::*, px, size,
@@ -202,6 +202,9 @@ impl StashApp {
     fn finish_onboarding(&mut self, from: From, window: &mut Window, cx: &mut Context<Self>) {
         self.onboarding = None;
         self.set_settings(|s| s.onboarded = true, cx);
+        if self.core.as_ref().is_ok_and(|c| c.engine.folders().folders.is_empty()) {
+            self.add_starter_folders(cx);
+        }
         // Home grows out of the coin; with Less motion it is simply there.
         self.home.bloom = Instant::now();
         self.home.from = (!self.reduce_motion()).then_some(from);
@@ -329,11 +332,11 @@ impl StashApp {
                     .child(arrive(
                         3,
                         row()
-                            .child(button("grant", "Grant permissions").bg(rgb(TEXT)).text_color(rgb(INK)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .child(button("grant", "Grant permissions").bg(rgb(TEXT)).text_color(rgb(INK)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.grant(cx);
                                 cx.notify();
                             })))
-                            .child(button("skip", "Skip for now").text_color(rgb(T2)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .child(button("skip", "Skip for now").text_color(rgb(T2)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(o) = &mut this.onboarding {
                                     o.go(3);
                                 }
@@ -348,7 +351,7 @@ impl StashApp {
                 column
                     .w(px(386. * z))
                     .child(arrive(0, title("Where should saves go?")))
-                    .child(arrive(1, line("stash sorts everything in here. You can change it in Settings.")))
+                    .child(arrive(1, line("stash sorts everything in here: YouTube, Music, Instagram, X and more each get a folder.")))
                     .child(arrive(
                         2,
                         row()
@@ -361,13 +364,13 @@ impl StashApp {
                     .child(arrive(
                         3,
                         row()
-                            .child(button("use", "Use this folder").bg(rgb(TEXT)).text_color(rgb(INK)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .child(button("use", "Use this folder").bg(rgb(TEXT)).text_color(rgb(INK)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(o) = &mut this.onboarding {
                                     o.go(0);
                                 }
                                 cx.notify();
                             })))
-                            .child(button("choose", "Choose another folder").border_1().border_color(rgba_a(0xffffff, 0.16)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .child(button("choose", "Choose another folder").border_1().border_color(rgba_a(0xffffff, 0.16)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.pick_folder(|app, p, cx| app.set_settings(|s| s.out_dir = p, cx), cx);
                             }))),
                     ))
@@ -386,7 +389,7 @@ impl StashApp {
                 .size(px(coin_d))
                 .rounded(px(coin_d / 2.))
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                     if let Some(o) = &mut this.onboarding {
                         o.tap();
                     }

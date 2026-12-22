@@ -3,7 +3,7 @@
 //! page. Values: docs/UX-GUIDE.md section 3.
 
 use crate::theme::*;
-use crate::ui::{KEYS, StashApp, Tab, icon};
+use crate::ui::{Tap, KEYS, StashApp, Tab, icon};
 use gpui::{ClickEvent, Context, Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Window, div, prelude::*, px};
 use std::time::Instant;
 
@@ -143,7 +143,11 @@ impl StashApp {
         }
         p.dragging |= (y - p.y0).abs() > DRAG_AFTER;
         if p.dragging {
+            let near = p.aim.round();
             p.aim = tab_at(y - Self::rail_top(h));
+            if p.aim.round() != near {
+                crate::news::click(crate::news::Sound::Tick);
+            }
             cx.notify();
         }
     }
@@ -151,6 +155,9 @@ impl StashApp {
     pub fn rail_up(&mut self, e: &MouseUpEvent, h: f32, window: &mut Window, cx: &mut Context<Self>) {
         let y = f32::from(e.position.y);
         let Some(p) = self.rail.held.take() else { return };
+        if !p.dragging {
+            crate::news::click(crate::news::Sound::Tap);
+        }
         let i = if p.dragging { p.aim.round() } else { tab_at(y - Self::rail_top(h)).round() };
         self.rail.over = None;
         self.show(TABS[i as usize].0, window, cx);
@@ -220,7 +227,7 @@ impl StashApp {
                     )
                 })
                 // The pointer is handled by the rail as a whole; this is Enter and Space.
-                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                .on_tap(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     if matches!(e, ClickEvent::Keyboard(_)) {
                         this.show(tab, window, cx)
                     }

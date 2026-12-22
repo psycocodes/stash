@@ -4,7 +4,7 @@
 use crate::grow::Grow;
 use crate::field::{Field, Key};
 use crate::theme::*;
-use crate::ui::{StashApp, Tab, icon, round, short};
+use crate::ui::{Tap, StashApp, Tab, icon, round, short};
 use crate::vault_ui::{SETS, SET_NAMES, SIDE, SORTS, SharedId, TINTS, TOP, colours, media_look, name_hash, rule_sentence, type_word};
 use stash_engine::rules::{Inferred, MediaType, Origin, Rule, RuleChoice, Tree, infer};
 use stash_engine::vault::FolderEntry;
@@ -572,7 +572,7 @@ impl StashApp {
             .size_full()
             .occlude()
             .bg(rgba_a(0, veil * ease_in(k)))
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+            .on_tap(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.vault.over.menu = None;
                 this.vault.over.sort = None;
                 this.vault.press = None;
@@ -624,12 +624,12 @@ impl StashApp {
             let (p1, p2, p3, p4) = (path.clone(), path.clone(), path.clone(), path);
             let label = if rule.is_some() { "Edit rule" } else { "Add rule" };
             vec![
-                item("m-rule", "auto", label, Some(sub), TEXT).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_rule_dialog(&p1, rule.clone(), window, cx))).into_any_element(),
-                item("m-rename", "pencil", "Rename", None, TEXT).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_folder_dialog(Some(p2.clone()), window, cx))).into_any_element(),
-                item("m-colour", "palette", "Colour", None, TEXT).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_folder_dialog(Some(p3.clone()), window, cx))).into_any_element(),
+                item("m-rule", "auto", label, Some(sub), TEXT).on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_rule_dialog(&p1, rule.clone(), window, cx))).into_any_element(),
+                item("m-rename", "pencil", "Rename", None, TEXT).on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_folder_dialog(Some(p2.clone()), window, cx))).into_any_element(),
+                item("m-colour", "palette", "Colour", None, TEXT).on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_folder_dialog(Some(p3.clone()), window, cx))).into_any_element(),
                 div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(rgba_a(0xffffff, 0.07)).into_any_element(),
                 item("m-remove", "x", "Remove folder", Some("Its files stay, moved up one level".into()), RED_SOFT)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.vault.over.menu = None;
                         this.vault.press = None;
                         this.remove_folder(&p4, cx);
@@ -641,7 +641,7 @@ impl StashApp {
             let _ = name;
             vec![
                 item("m-open", "open", "Open", None, TEXT)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.vault.over.menu = None;
                         this.open_file(&full, cx);
                     }))
@@ -661,7 +661,7 @@ impl StashApp {
                 row(SharedId::from(format!("sort-{i}")))
                     .child(div().flex_1().child(*label))
                     .when(sort as usize == i, |d| d.child(icon("check", 16., TEXT)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.vault.over.sort = None;
                         this.set_settings(|s| s.vault_sort = i as u8, cx);
                         cx.notify();
@@ -675,7 +675,7 @@ impl StashApp {
             row(SharedId::from("sort-first"))
                 .child(div().flex_1().child("Folders first"))
                 .child(div().w(px(34.)).h(px(20.)).rounded(px(10.)).p(px(3.)).flex().when(first, |d| d.justify_end()).bg(rgb(if first { 0xe8e8e4 } else { 0x333333 })).child(knob))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.set_settings(|s| s.folders_first = !first, cx);
                     cx.notify();
                 }))
@@ -712,7 +712,7 @@ impl StashApp {
             .child(icon("search", 16., T3))
             .child(input(&s.field, "Search Vault", window))
             .when(!query.is_empty(), |d| {
-                d.child(round("search-clear", "x", "Clear", 32.).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                d.child(round("search-clear", "x", "Clear", 32.).on_tap(cx.listener(|this, _: &ClickEvent, window, cx| {
                     if let Some(s) = &mut this.vault.over.search {
                         s.field.set("");
                         s.field.focus.focus(window, cx);
@@ -721,7 +721,7 @@ impl StashApp {
                 })))
             });
         let chips = div().flex().flex_wrap().gap(px(6.)).mb(px(8.)).children(SEARCH_CHIPS.into_iter().map(|name| {
-            chip(SharedId::from(format!("sc-{name}")), name, chip_on == name).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            chip(SharedId::from(format!("sc-{name}")), name, chip_on == name).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some(s) = &mut this.vault.over.search {
                     s.chip = name;
                 }
@@ -752,7 +752,7 @@ impl StashApp {
             .text_color(rgb(T2))
             .cursor_pointer()
             .child("Cancel")
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.vault.over.search = None;
                 cx.notify();
             }));
@@ -796,7 +796,7 @@ impl StashApp {
             .child(mark)
             .child(div().flex_1().min_w_0().child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).truncate().child(f.name)).child(div().text_size(px(11.5)).text_color(rgb(T3)).truncate().child(f.chain)))
             .child(div().font_family(MONO).text_size(px(10.5)).text_color(rgb(T3)).child(kind))
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.vault.over.search = None;
                 if folder {
                     this.open_folder(path.clone(), cx);
@@ -840,14 +840,14 @@ impl StashApp {
             .items_center()
             .gap(px(8.))
             .mb(px(14.))
-            .child(chip("dialog-cancel", "Cancel", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_dialog(cx))))
+            .child(chip("dialog-cancel", "Cancel", false).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.close_dialog(cx))))
             .child(div().flex_1().text_center().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title))
-            .child(chip("dialog-save", done, true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_dialog(cx))));
+            .child(chip("dialog-save", done, true).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.save_dialog(cx))));
         let body = div().child(body).children(error.map(|e| div().mt(px(10.)).text_size(px(12.)).text_color(rgb(RED_SOFT)).child(e)));
         let still = self.reduce_motion();
         let Some(d) = &mut self.vault.over.dialog else { return div().into_any_element() };
         let (veil, panel) = dialog(w, h, opened, closing, still, window, &mut d.grow, head, body, None);
-        veil.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_dialog(cx))).child(panel.on_click(|_, _, cx| cx.stop_propagation())).into_any_element()
+        veil.on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.close_dialog(cx))).child(panel.on_click(|_, _, cx| cx.stop_propagation())).into_any_element()
     }
 
     fn rule_body(&mut self, name: String, kind: u8, site: String, media: Option<MediaType>, field: Option<Stateful<Div>>, cx: &mut Context<Self>) -> Div {
@@ -857,7 +857,7 @@ impl StashApp {
             _ => None,
         };
         let seg = div().flex().gap(px(6.)).mb(px(12.)).children(["From a site", "By type", "No rule"].into_iter().enumerate().map(|(i, l)| {
-            chip(("seg", i), l, kind == i as u8).flex_1().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            chip(("seg", i), l, kind == i as u8).flex_1().on_tap(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 if let Some(d) = &mut this.vault.over.dialog {
                     if let Sheet::Rule { kind, .. } = &mut d.sheet {
                         *kind = i as u8;
@@ -874,7 +874,7 @@ impl StashApp {
         let mut b = div().child(div().mb(px(14.)).text_size(px(12.5)).text_color(rgb(T2)).child(format!("Downloads that match go straight into {name}."))).child(seg);
         if kind == 0 {
             b = b.children(field).child(div().flex().flex_wrap().gap(px(6.)).mt(px(10.)).mb(px(14.)).children(SITES.into_iter().enumerate().map(|(i, s)| {
-                chip(("site", i), s, site == s).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                chip(("site", i), s, site == s).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     if let Some(f) = this.vault.over.dialog.as_mut().and_then(|d| d.field.as_mut()) {
                         f.set(s);
                     }
@@ -883,7 +883,7 @@ impl StashApp {
             })));
         } else if kind == 1 {
             b = b.child(div().flex().flex_wrap().gap(px(6.)).mb(px(14.)).children(MediaType::ALL.into_iter().enumerate().map(|(i, m)| {
-                chip(("type", i), type_word(Some(m)), media == Some(m)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                chip(("type", i), type_word(Some(m)), media == Some(m)).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     if let Some(Dialog { sheet: Sheet::Rule { media, .. }, .. }) = &mut this.vault.over.dialog {
                         *media = Some(m);
                     }
@@ -917,10 +917,10 @@ impl StashApp {
         };
         let pick = |id: SharedId, c: String, pal: [u32; 5], cx: &mut Context<Self>| {
             let on = c == colour;
-            swatch(id, pal, on).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_dialog_colour(None, Some(c.clone()), cx)))
+            swatch(id, pal, on).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_dialog_colour(None, Some(c.clone()), cx)))
         };
         let modes = div().flex().gap(px(6.)).mb(px(12.)).children(["Random", "From a file", "Pick"].into_iter().enumerate().map(|(i, l)| {
-            chip(("mode", i), l, mode == i as u8).flex_1().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_dialog_colour(Some(i as u8), (i == 0).then(any_colour), cx)))
+            chip(("mode", i), l, mode == i as u8).flex_1().on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_dialog_colour(Some(i as u8), (i == 0).then(any_colour), cx)))
         }));
         let colour_body = match mode {
             0 => div()
@@ -929,7 +929,7 @@ impl StashApp {
                 .gap(px(12.))
                 .child(swatch("sw-random", colours(Some(&colour), name), false))
                 .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(rgb(T2)).child("A random colour from the sets. New folders get one by default."))
-                .child(chip("shuffle", "Shuffle", false).flex_none().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_dialog_colour(None, Some(any_colour()), cx)))),
+                .child(chip("shuffle", "Shuffle", false).flex_none().on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.set_dialog_colour(None, Some(any_colour()), cx)))),
             1 => {
                 let mut kinds: Vec<MediaType> = Vec::new();
                 for f in self.vault.listing.iter().flat_map(|l| l.files.iter()) {
@@ -958,7 +958,7 @@ impl StashApp {
                             .justify_center()
                             .cursor_pointer()
                             .child(icon(glyph, 26., tc))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_dialog_colour(None, Some(c.clone()), cx)))
+                            .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_dialog_colour(None, Some(c.clone()), cx)))
                     }))
                 }
             }

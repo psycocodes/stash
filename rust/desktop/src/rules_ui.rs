@@ -4,8 +4,8 @@
 use crate::field::{Field, Key};
 use crate::queue_ui::RAIL;
 use crate::theme::*;
-use crate::ui::{StashApp, icon, round};
-use crate::vault_ui::{SharedId, media_look};
+use crate::ui::{Tap, StashApp, icon, round};
+use crate::vault_ui::SharedId;
 use stash_engine::rules::{MediaType, RuleChoice, RuleRow};
 use gpui::{AnyElement, ClickEvent, Context, Div, FontWeight, KeyDownEvent, Stateful, Window, div, prelude::*, px};
 use std::time::Instant;
@@ -68,28 +68,32 @@ fn media_words(m: Option<MediaType>) -> &'static str {
     }
 }
 
-/// A rule as words and tokens, `true` for a token: "If it's **video** from **youtube.com**, …".
-fn parts(row: &RuleRow) -> [(String, bool); 7] {
+/// A rule as words and tokens, `true` for a token: "If it's **audio** from **youtube.com**, save it to
+/// **Music**." What the rule does not ask about is left out.
+fn parts(row: &RuleRow) -> Vec<(String, bool)> {
     let word = |s: &str| (s.to_string(), false);
-    let token = |s: String| (s, true);
-    [
-        word("If it's"),
-        token(media_words(row.media).to_string()),
-        word("from"),
-        token(row.host.clone().unwrap_or_else(|| "any site".into())),
-        word(", save it to"),
-        token(row.folder.clone()),
-        word("."),
-    ]
+    let mut out = vec![word("If it's")];
+    if row.media.is_some() {
+        out.push((media_words(row.media).to_string(), true));
+    }
+    if let Some(h) = &row.host {
+        out.extend([word("from"), (h.clone(), true)]);
+    }
+    out.extend([word(", save it to"), (row.folder.clone(), true), word(".")]);
+    out
+}
+
+/// The folder's own colours, small, beside its name.
+fn swatch(colour: Option<&str>, name: &str, side: f32) -> Div {
+    let [_, light, main, ..] = crate::vault_ui::colours(colour, name);
+    div().size(px(side)).flex_none().rounded(px(side * 0.3)).bg(gpui::linear_gradient(150., gpui::linear_color_stop(rgb(light), 0.), gpui::linear_color_stop(rgb(main), 0.6)))
 }
 
 impl StashApp {
     pub fn open_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.vault.close_overlays();
         let probe = Field::new(cx.focus_handle());
-        // With no rules yet, the empty sentence is there to fill in.
-        let none = self.core.as_ref().is_ok_and(|c| c.engine.rules().is_empty());
-        let draft = none.then(|| Draft::new(Field::new(cx.focus_handle())));
+        let draft = None;
         self.vault.rules = Some(RulesUi { probe, example: None, draft });
         self.page_at = Instant::now();
         self.focus.focus(window, cx);
@@ -101,6 +105,15 @@ impl StashApp {
         if let Some(d) = self.vault.rules.as_mut().and_then(|r| r.draft.as_mut()) {
             d.folder = Some(name.to_string());
         }
+    }
+
+    /// The folders a new stash starts with, each with its rule; what is there already stays.
+    pub fn add_starter_folders(&mut self, cx: &mut Context<Self>) {
+        let Ok(core) = self.core.clone() else { return };
+        if let Err(e) = core.engine.edit_folders(|t| Ok(t.add_starter())) {
+            self.say(e, true);
+        }
+        self.refresh_vault(cx);
     }
 
     fn draft_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -196,6 +209,7 @@ impl StashApp {
 
     pub fn page_rules(&mut self, w: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let rows = self.core.as_ref().map(|c| c.engine.rules()).unwrap_or_default();
+        let tree = self.core.as_ref().map(|c| c.engine.folders()).unwrap_or_default();
         let tried = self.tried();
         let hit = tried.as_ref().and_then(|t| t.1);
         let Some(r) = &self.vault.rules else { return div() };
@@ -206,27 +220,61 @@ impl StashApp {
             .items_center()
             .gap(px(10.))
             .h(px(44.))
-            .child(round("rules-back", "back", "Back to the Vault", 42.).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .child(round("rules-back", "back", "Back to the Vault", 42.).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.vault.rules = None;
                 this.page_at = Instant::now();
                 cx.notify();
             })))
             .child(div().text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("Rules"));
-        let note = if rows.is_empty() { format!("No rules yet. Everything goes to {}.", self.base_words()) } else { "When two rules match, the higher one wins.".into() };
+        let note = if rows.is_empty() { format!("Everything lands in {}. Rules sort it into folders for you.", self.base_words()) } else { "New downloads go by the first rule that fits. The more exact a rule is, the higher it sits.".into() };
 
         let mut list = div().flex().flex_col().gap(px(8.));
+        if rows.is_empty() && editing.is_none() {
+            let names = stash_engine::rules::STARTER.iter().enumerate().map(|(i, (name, _, _))| {
+                div().h(px(32.)).px(px(12.)).flex().items_center().gap(px(8.)).rounded(px(16.)).bg(rgb(0x262626)).text_size(px(13.)).child(swatch(Some(&format!("poster-{}", i % 6)), name, 16.)).child(*name)
+            });
+            list = list.child(
+                div()
+                    .p(px(18.))
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(14.))
+                    .rounded(px(18.))
+                    .bg(rgb(CARD))
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Start with a folder for each"))
+                    .child(div().flex().flex_wrap().gap(px(6.)).children(names))
+                    .child(
+                        div()
+                            .id("rules-starter")
+                            .role(gpui::Role::Button)
+                            .h(px(42.))
+                            .px(px(20.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(21.))
+                            .bg(rgb(TEXT))
+                            .text_color(rgb(INK))
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .cursor_pointer()
+                            .child("Add these folders")
+                            .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.add_starter_folders(cx))),
+                    ),
+            );
+        }
         for row in &rows {
             if editing == Some(Some(row.id)) {
-                list = list.child(self.builder(false, window, cx));
+                list = list.child(self.builder(window, cx));
                 continue;
             }
-            let colour = row.media.map_or(0x5c5c5a, |m| media_look(m).1);
+            let colour = tree.folders.iter().find(|f| f.id == row.id).and_then(|f| f.colour.as_deref());
             let words = div().flex().flex_wrap().items_center().gap_x(px(5.)).text_size(px(15.)).font_weight(FontWeight::MEDIUM).children(parts(row).into_iter().map(|(s, token)| {
                 // The full stop sits against the folder's name.
                 let close = s == "." || s.starts_with(',');
                 div()
                     .when(close, |d| d.ml(px(-5.)))
-                    .when(token, |d| d.text_color(rgb(TEXT)).border_b_2().border_color(rgb(0x5a5a5a)))
+                    .when(token, |d| d.text_color(rgb(TEXT)).font_weight(FontWeight::SEMIBOLD))
                     .when(!token, |d| d.text_color(rgb(T2)))
                     .child(s)
             }));
@@ -244,10 +292,10 @@ impl StashApp {
                     .bg(rgb(if hit == Some(row.id) { 0x1c3531 } else { CARD }))
                     .cursor_pointer()
                     .when(hit != Some(row.id), |d| d.hover(|s| s.bg(rgb(0x212121))))
-                    .child(div().size(px(10.)).flex_none().rounded(px(3.)).bg(rgb(colour)))
+                    .child(swatch(colour, row.folder.rsplit('/').next().unwrap_or_default(), 26.))
                     .child(div().flex_1().min_w_0().child(words).children(row.conflict.clone().map(|c| div().mt(px(4.)).text_size(px(13.)).text_color(rgb(T3)).child(c))))
                     .child(icon("back", 16., T3).with_transformation(gpui::Transformation::rotate(gpui::percentage(0.5))))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if let Some(r) = &mut this.vault.rules {
                             r.draft = Some(Draft::of(&edit, Field::new(cx.focus_handle())));
                         }
@@ -255,8 +303,11 @@ impl StashApp {
                     })),
             );
         }
+        if !rows.is_empty() {
+            list = list.child(div().px(px(16.)).py(px(6.)).text_size(px(14.)).text_color(rgb(T2)).child(format!("Everything else goes to {}", self.base_words())));
+        }
         if editing == Some(None) {
-            list = list.child(self.builder(rows.is_empty(), window, cx));
+            list = list.child(self.builder(window, cx));
         } else {
             list = list.child(
                 div()
@@ -274,7 +325,7 @@ impl StashApp {
                     .hover(|s| s.bg(rgb(0x161616)))
                     .child(icon("plus", 18., T3))
                     .child(div().font_weight(FontWeight::MEDIUM).text_size(px(15.)).child("New rule"))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if let Some(r) = &mut this.vault.rules {
                             r.draft = Some(Draft::new(Field::new(cx.focus_handle())));
                         }
@@ -315,7 +366,7 @@ impl StashApp {
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(0x303030)))
                 .child(*label)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     if let Some(r) = &mut this.vault.rules {
                         r.example = Some(i);
                         r.probe.set("");
@@ -340,7 +391,7 @@ impl StashApp {
     }
 
     /// The sentence with its blanks, the choices of the blank picked, and the buttons.
-    fn builder(&mut self, only: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn builder(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut folders: Vec<String> = self.vault.root.folders.iter().map(|f| f.path.clone()).collect();
         let tree = self.core.as_ref().map(|c| c.engine.folders()).unwrap_or_default();
         for p in tree.folders.iter().filter_map(|f| tree.path(f.id)) {
@@ -367,7 +418,7 @@ impl StashApp {
                 .child(text)
         };
         let pick = |i: u8, label: &str, text: String, set: bool, cx: &mut Context<Self>| {
-            blank(i, label, text, set).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            blank(i, label, text, set).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some(d) = this.vault.rules.as_mut().and_then(|r| r.draft.as_mut()) {
                     d.active = i;
                 }
@@ -412,7 +463,7 @@ impl StashApp {
             0 => {
                 for (i, m) in std::iter::once(None).chain(MediaType::ALL.into_iter().map(Some)).enumerate() {
                     let on = d.set[0] && d.media == m;
-                    options.push(option(SharedId::from(format!("o-type-{i}")), media_words(m).into(), on).on_click(fill(cx, move |d| (d.media, d.set[0]) = (m, true))).into_any_element());
+                    options.push(option(SharedId::from(format!("o-type-{i}")), media_words(m).into(), on).on_tap(fill(cx, move |d| (d.media, d.set[0]) = (m, true))).into_any_element());
                 }
             }
             1 => {
@@ -422,7 +473,7 @@ impl StashApp {
                         d.other.set("");
                         (d.site, d.set[1]) = (s.map(str::to_string), true);
                     });
-                    options.push(option(SharedId::from(format!("o-site-{i}")), s.unwrap_or("any site").into(), on).on_click(set).into_any_element());
+                    options.push(option(SharedId::from(format!("o-site-{i}")), s.unwrap_or("any site").into(), on).on_tap(set).into_any_element());
                 }
                 let focused = d.other.focus.is_focused(window);
                 options.push(
@@ -448,11 +499,11 @@ impl StashApp {
                 for (i, f) in folders.iter().enumerate() {
                     let on = d.folder.as_deref() == Some(f.as_str());
                     let name = f.clone();
-                    options.push(option(SharedId::from(format!("o-folder-{i}")), f.clone(), on).on_click(fill(cx, move |d| d.folder = Some(name.clone()))).into_any_element());
+                    options.push(option(SharedId::from(format!("o-folder-{i}")), f.clone(), on).on_tap(fill(cx, move |d| d.folder = Some(name.clone()))).into_any_element());
                 }
                 options.push(
                     option(SharedId::from("o-folder-new"), "+ New folder".into(), false)
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_dialog(None, window, cx)))
+                        .on_tap(cx.listener(|this, _: &ClickEvent, window, cx| this.open_folder_dialog(None, window, cx)))
                         .into_any_element(),
                 );
             }
@@ -470,16 +521,14 @@ impl StashApp {
         let buttons = div()
             .flex()
             .gap(px(8.))
-            .child(button("rule-save", if id.is_some() { "Save" } else { "Add rule" }, TEXT, INK).when(!ready, |b| b.opacity(0.35)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_rule(cx))))
-            .when(!only, |b| {
-                b.child(button("rule-cancel", "Cancel", 0x242424, TEXT).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    if let Some(r) = &mut this.vault.rules {
-                        r.draft = None;
-                    }
-                    cx.notify();
-                })))
-            })
-            .children(id.map(|id| button("rule-remove", "Remove rule", 0x242424, RED_SOFT).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.remove_rule(id, cx)))));
+            .child(button("rule-save", if id.is_some() { "Save" } else { "Add rule" }, TEXT, INK).when(!ready, |b| b.opacity(0.35)).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| this.save_rule(cx))))
+            .child(button("rule-cancel", "Cancel", 0x242424, TEXT).on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if let Some(r) = &mut this.vault.rules {
+                    r.draft = None;
+                }
+                cx.notify();
+            })))
+            .children(id.map(|id| button("rule-remove", "Remove rule", 0x242424, RED_SOFT).on_tap(cx.listener(move |this, _: &ClickEvent, _, cx| this.remove_rule(id, cx)))));
         div()
             .id("builder")
             .flex()
@@ -518,7 +567,8 @@ mod tests {
         let row = RuleRow { id: 1, folder: "YouTube".into(), host: Some("youtube.com".into()), media: Some(MediaType::Video), origin: Origin::Explicit, conflict: None };
         let text: Vec<String> = parts(&row).into_iter().map(|p| p.0).collect();
         assert_eq!(text.join(" ").replace(" ,", ",").replace(" .", "."), "If it's video from youtube.com, save it to YouTube.");
-        let any = RuleRow { host: None, media: None, ..row };
-        assert_eq!((parts(&any)[1].0.as_str(), parts(&any)[3].0.as_str()), ("anything", "any site"));
+        let site = RuleRow { media: None, ..row };
+        let text: Vec<String> = parts(&site).into_iter().map(|p| p.0).collect();
+        assert_eq!(text.join(" ").replace(" ,", ",").replace(" .", "."), "If it's from youtube.com, save it to YouTube.");
     }
 }

@@ -11,7 +11,7 @@ tested and on what.
 | Client | Where | What it is |
 | --- | --- | --- |
 | Android app | `app/`, `rust/android/`, `web/app/` | The engine inside a native app, for phones and tablets. The screens are the web app's |
-| Desktop app | `rust/desktop/` | A native Linux app (GPUI) |
+| Desktop app | `rust/desktop/` | A native app for Linux, macOS and Windows (GPUI) |
 | CLI and host | `rust/cli/` | Downloads from the terminal. `stash serve` lets other devices use this computer |
 | Web app | `web/app/` | The same screens in a browser, served by `stash serve` |
 | Browser extension | `web/extension/` | Chromium and Firefox. Sends links to a running host |
@@ -19,6 +19,11 @@ tested and on what.
 
 The web app, the extension and the iOS Shortcut download nothing themselves. They need a paired computer running
 `stash serve`. The web app needs `stash serve --web web/app`, run from this folder.
+
+## Installing
+
+[docs/INSTALL.md](docs/INSTALL.md) has the install scripts for Linux, macOS and Windows, the Android app, the web app, the
+browser extension and the iPhone Shortcut.
 
 ## Building
 

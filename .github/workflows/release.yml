@@ -1,0 +1,120 @@
+# Builds the CLI and the desktop app for Linux, macOS and Windows.
+# Run it by hand: gh workflow run release.yml -f tag=v0.3.0 (without a tag it only builds).
+# The Android APK is built and signed on the owner's computer and added with `gh release upload`.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to make, such as v0.3.0. Empty only builds.
+        default: ""
+permissions:
+  contents: read
+env:
+  RUST: 1.100.1
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  linux:
+    runs-on: ubuntu-22.04 # the oldest glibc on offer, so the build runs on more systems
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake pkg-config libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev libzstd-dev libvulkan1
+          rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: cargo build --release --locked -p stash-cli -p stash-desktop --manifest-path rust/Cargo.toml
+      - run: |
+          mkdir dist && cp web/app/assets/icon-192.png icon.png
+          tar -czf dist/stash-cli-linux-x64.tar.gz -C rust/target/release stash
+          tar -czf dist/stash-desktop-linux-x64.tar.gz -C rust/target/release stash-desktop -C "$PWD" icon.png
+          node web/extension/build.mjs "$RUNNER_TEMP/web"
+          for n in stash-extension-chromium stash-extension-firefox stash-web; do cp "$RUNNER_TEMP"/web/$n-[0-9]*.zip dist/$n.zip; done
+      - run: |
+          STASH_FROM=dist sh install/install.sh all
+          ~/.local/bin/stash --sites | head -3
+          sh install/install.sh uninstall && test ! -e ~/.local/bin/stash
+      - uses: actions/upload-artifact@v7
+        with: { name: linux, path: dist }
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          rustup toolchain install $RUST --profile minimal && rustup default $RUST
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked -p stash-cli -p stash-desktop --manifest-path rust/Cargo.toml --target $t
+          done
+        env: { MACOSX_DEPLOYMENT_TARGET: "11.0" }
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)
+          mkdir -p dist stash.app/Contents/MacOS stash.app/Contents/Resources
+          both() { lipo -create rust/target/{aarch64,x86_64}-apple-darwin/release/$1 -output "$2"; }
+          both stash stash
+          both stash-desktop stash.app/Contents/MacOS/stash-desktop
+          sips -z 512 512 web/app/assets/icon-192.png --out icon.png >/dev/null
+          sips -s format icns icon.png --out stash.app/Contents/Resources/stash.icns >/dev/null
+          cat > stash.app/Contents/Info.plist <<END
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleName</key><string>stash</string>
+          <key>CFBundleIdentifier</key><string>dev.stash.desktop</string>
+          <key>CFBundleExecutable</key><string>stash-desktop</string>
+          <key>CFBundleIconFile</key><string>stash</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$version</string>
+          <key>CFBundleVersion</key><string>$version</string>
+          <key>LSMinimumSystemVersion</key><string>11.0</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          END
+          plutil -lint stash.app/Contents/Info.plist
+          codesign --force -s - stash && codesign --force --deep -s - stash.app
+          tar -czf dist/stash-cli-macos.tar.gz stash
+          tar -czf dist/stash-desktop-macos.tar.gz stash.app
+      - run: |
+          STASH_FROM=dist sh install/install.sh all
+          ~/.local/bin/stash --sites | head -3
+          sh install/install.sh uninstall && test ! -e ~/Applications/stash.app
+      - uses: actions/upload-artifact@v7
+        with: { name: macos, path: dist }
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install $RUST --profile minimal && rustup default $RUST
+      - run: cargo build --release --locked -p stash-cli -p stash-desktop --manifest-path rust/Cargo.toml
+        env: { RUSTFLAGS: "-C target-feature=+crt-static" } # no Visual C++ runtime to install
+      - run: |
+          mkdir dist
+          cp rust/target/release/stash.exe dist/stash-cli-windows-x64.exe
+          cp rust/target/release/stash-desktop.exe dist/stash-desktop-windows-x64.exe
+      - shell: powershell
+        run: |
+          $env:STASH_FROM = 'dist'
+          ./install/install.ps1 all
+          & "$env:LOCALAPPDATA\Programs\stash\stash.exe" --sites | Select-Object -First 3
+          ./install/install.ps1 uninstall
+          if (Test-Path "$env:LOCALAPPDATA\Programs\stash\stash.exe") { throw 'still there' }
+      - uses: actions/upload-artifact@v7
+        with: { name: windows, path: dist }
+  release:
+    if: inputs.tag != ''
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: dist, merge-multiple: true }
+      - run: |
+          (cd dist && sha256sum * > ../SHA256SUMS) && mv SHA256SUMS dist/
+          gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "stash ${TAG#v}" --notes "How to install: [docs/INSTALL.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/INSTALL.md)"
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}

@@ -217,6 +217,9 @@ impl StashApp {
         let toast = core.as_ref().ok().and_then(|c| c.warning.clone()).map(|w| (w.into(), true, Instant::now()));
         let onboarded = core.as_ref().map(|c| c.settings.lock().unwrap().onboarded).unwrap_or(true);
         let draft = core.as_ref().map(|c| c.engine.prefs()).unwrap_or_default();
+        if let Ok(c) = &core {
+            crate::news::clicks(c.settings.lock().unwrap().sounds.then(|| c.data.clone()));
+        }
         let mut app = StashApp {
             core,
             tab: Tab::Home,
@@ -426,6 +429,7 @@ impl StashApp {
             core.engine.set_slots(s.workers);
         }
         let saved = s.save(&core.data);
+        crate::news::clicks(s.sounds.then(|| core.data.clone()));
         drop(s);
         if let Err(e) = saved {
             self.say(e, true);
@@ -518,6 +522,20 @@ pub fn round(id: impl Into<ElementId>, icon: &str, label: &str, size: f32) -> St
 }
 
 /// The mono section label (`.sec`): 10 px, upper case.
+/// A click that also makes the tap sound.
+pub trait Tap: Sized {
+    fn on_tap(self, then: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self;
+}
+
+impl Tap for Stateful<Div> {
+    fn on_tap(self, then: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.on_click(move |e, window, cx| {
+            crate::news::click(crate::news::Sound::Tap);
+            then(e, window, cx)
+        })
+    }
+}
+
 pub fn sec_label(text: impl Into<SharedString>) -> Div {
     div().font_family(MONO).text_size(px(10.)).text_color(rgb(T3)).font_weight(FontWeight::MEDIUM).child(text.into().to_uppercase())
 }
@@ -653,12 +671,12 @@ impl Render for StashApp {
                             .child(msg)
                             // A folder just removed can be brought back from its own toast.
                             .when(self.vault.over.removed.as_ref().is_some_and(|r| r.at == at), |d| {
-                                d.child(div().id("undo").role(gpui::Role::Button).font_weight(FontWeight::BOLD).child("Undo").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                d.child(div().id("undo").role(gpui::Role::Button).font_weight(FontWeight::BOLD).child("Undo").on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                                     cx.stop_propagation();
                                     this.undo_remove(cx);
                                 })))
                             })
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            .on_tap(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.toast = None;
                                 cx.notify();
                             })),

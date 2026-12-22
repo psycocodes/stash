@@ -115,6 +115,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
             }
             "route" -> Core.ok(Core.route(a.string(0, "url").orEmpty(), a.string(1, "type").orEmpty()))
             "rules" -> Core.ok(Core.rules())
+            "starterFolders" -> Core.ok(Core.editFolders("""{"op":"starter"}""")).get("tree")
             "restoreFolder" -> Core.ok(Core.editFolders("""{"op":"restore"}""")).get("tree")
             "thumb" -> {
                 val of = a.obj(0, "of") ?: throw CoreError("Missing path or job")
@@ -277,7 +278,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
 
     companion object {
         val METHODS = setOf(
-            "info", "launch", "submit", "links", "probe", "route", "rules", "restoreFolder", "thumb", "control", "changes", "vault", "open", "folders", "createFolder", "editFolder",
+            "info", "launch", "submit", "links", "probe", "route", "rules", "restoreFolder", "starterFolders", "thumb", "control", "changes", "vault", "open", "folders", "createFolder", "editFolder",
             "removeFolder", "prefs", "setPrefs", "sheet", "click", "clipboard", "permission", "requestPermission", "chooseFolder",
             "settings", "setSettings", "openSystem", "shareFile", "compose",
         )

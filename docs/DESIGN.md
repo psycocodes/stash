@@ -51,7 +51,7 @@ Only the owner can open the private links (everything except Vault and Queue). O
 
 ## Download page
 
-- Result is the **Notched ticket**, centred, resting at **−1.5°**, coming in with **Slide up**: 700 ms, from 56 px lower and 6° more tilt to rest; the tiles and link follow after 500 ms (450 ms, 8 px rise).
+- Result is the **Notched ticket**, centred, resting at **−1.5°**, appearing softly each time it opens: 550 ms, from 18 px lower and 1° less tilt; its text follows, then the tiles (450 ms, 8 px rise).
 - Four square, uniform icon tiles under the ticket (Open hands the file to the phone's default app).
 - Picture: full frame. The backdrop is the plain dot grid, faint and still. Dot values "Yours": size 1.15, gap 20, strength .07.
 - Every page slides in. Video: Ripple ring, Still ball, Settle finish. Playlist: dots plus a total ring, Still ball, Settle finish. Live: Clock, Moon, Tape stops. Failing: one shake, then the note slides up. Retry: Glow back, a plain red-to-white fade. The five stages are a centred timeline.
