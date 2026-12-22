@@ -23,12 +23,13 @@
 //!
 //! Errors are `{"error": "..."}` with 400, 401, 403, 404, 405, 408, 411, 413, 415, 429 or 431.
 
-use crate::ui::Level;
+use crate::ui::{Level, bare, home};
+use crate::style::{size_of, wrap};
 use crate::{Ctx, INTERRUPTED, Runner, answer_requests, catch_interrupt, die, open, view};
 use download_engine::{Engine, Kind, Mode, Options, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::io::{Read, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -531,8 +532,28 @@ fn colour(c: Option<String>) -> Result<Option<String>, (u16, String)> {
     }
 }
 
-/// Handle one request; returns the answer and a short note for the log.
-fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
+/// The terminal's log line for a request: what happened, and the detail. `None` for plain reads.
+fn log_line(out: &Out, note: &str) -> Option<(String, String, bool)> {
+    let Out::Json(code, body) = out else { return None };
+    match *code {
+        401 => Some(("refused".into(), "wrong token".into(), true)),
+        400.. => Some(("refused".into(), body["error"].as_str().unwrap_or_default().to_string(), true)),
+        201 if body.get("job").is_some() => {
+            let n = body["jobs"].as_array().map_or(1, Vec::len);
+            let skipped = body["skipped"].as_array().map_or(0, Vec::len);
+            let mut link = bare(body["job"]["url"].as_str().unwrap_or("")).to_string();
+            if skipped > 0 {
+                link = format!("{skipped} skipped, {link}");
+            }
+            Some((format!("stashed {n}"), link, false))
+        }
+        _ if note.starts_with("GET ") => None,
+        _ => Some(("changed".into(), note.split_once(' ').map_or(note, |(_, path)| path).to_string(), false)),
+    }
+}
+
+/// Handle one request; returns the answer and a short note for the log. `who` is set to what called.
+fn respond(s: &mut TcpStream, srv: &Srv, who: &mut &'static str) -> (Out, String) {
     let deadline = Instant::now() + DEADLINE;
     let mut buf = Vec::with_capacity(1024);
     let fail = |(code, msg): (u16, String)| (Out::Json(code, json!({ "error": msg })), msg);
@@ -541,7 +562,7 @@ fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
         Err(e) => return fail(e),
     };
     let path = head.path.split('?').next().unwrap_or("").to_string();
-    let route = format!("{} {}", head.method, crate::ui::fit(&path, 48));
+    let route = format!("{} {}", head.method, crate::style::fit(&path, 48));
     let fail = |(code, msg): (u16, String)| {
         (
             Out::Json(code, json!({ "error": msg })),
@@ -561,7 +582,9 @@ fn respond(s: &mut TcpStream, srv: &Srv) -> (Out, String) {
     }
     // Browsers send Origin; the Shortcut does not need to. Only the web app served here and browser
     // extensions may call the API from a browser, and they too need the token.
-    if caller(&head, srv.web.is_some()) == Caller::Page {
+    let from = caller(&head, srv.web.is_some());
+    *who = if from == Caller::Native { "phone" } else { "browser" };
+    if from == Caller::Page {
         return fail((403, "requests from web pages are not accepted".into()));
     }
     if !authorized(&head, srv.digest) {
@@ -924,29 +947,53 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool, web: O
     let local = listener.local_addr().unwrap_or(addr);
     let ui = &ctx.ui;
     let out = std::fs::canonicalize(&ctx.out).unwrap_or_else(|_| ctx.out.clone());
+    // A person watching gets the guide's screen and log; anything piped gets the lines it always got.
+    let pretty = !ui.json && ui.tty && std::io::stdout().is_terminal();
+    ui.serve_log.store(pretty, Ordering::Relaxed);
+    let width = size_of(2).0;
+    let wrapped = |text: &str| -> Vec<String> { wrap(&ui.err.plain(text), width.saturating_sub(3)).into_iter().map(|l| format!("  {l}")).collect() };
+    if ui.tty && !ui.json && width >= 36 {
+        ui.say(&ui.err.logo(false));
+    }
     match &new {
         Some(t) if ui.json => ui.out(&json!({ "event": "paired", "token": t }).to_string()),
+        Some(t) if pretty => {
+            ui.say(&wrapped("Token, shown once. Paste it in the phone, the browser or the extension:"));
+            ui.say(&[String::new()]);
+            ui.out(t);
+            ui.say(&[String::new()]);
+        }
         Some(t) => {
             ui.out(&format!("token {t}"));
-            eprintln!("{}", ui.dim("  shown once: put it in the Shortcut as the header  Authorization: Bearer <token>"));
-            eprintln!("{}", ui.dim("  `download serve --pair` makes a new one and the old one stops working"));
+            ui.say(&wrapped("shown once: put it in the Shortcut as the header  Authorization: Bearer <token>"));
+            ui.say(&wrapped("`download serve --pair` makes a new one and the old one stops working"));
         }
-        None if !ui.json => eprintln!("{}", ui.dim("  paired earlier; `download serve --pair` makes a new token")),
+        None if !ui.json => ui.say(&wrapped("paired earlier; `download serve --pair` makes a new token").iter().map(|l| ui.err.dim(l)).collect::<Vec<_>>()),
         None => {}
     }
     if ui.json {
         ui.out(&json!({ "event": "listening", "url": format!("http://{local}"), "out": out }).to_string());
+    } else if pretty {
+        let url = format!("http://{local}");
+        // An address is for copying, so where it does not fit it moves down instead of being cut.
+        let mut lines = if url.len() + 15 <= width { vec![format!("  listening   {url}")] } else { vec!["  listening".into(), format!("  {url}")] };
+        lines.extend([
+            format!("  saving to   {}", ui.err.fit_end(&home(&out.to_string_lossy()), width.saturating_sub(15))),
+            "  Ctrl-C stops it".into(),
+            String::new(),
+        ]);
+        ui.say(&lines);
     } else {
         ui.out(&format!("listening http://{local}"));
-        eprintln!("{}", ui.dim(&format!("  saving to {} · Ctrl-C stops", out.display())));
+        ui.say(&[ui.err.dim(&format!("  saving to {} {} Ctrl-C stops", out.display(), ui.err.glyph("·", "-")))]);
     }
     match network(local.ip()) {
-        Net::Local => eprintln!("  plain HTTP on {}: the token crosses this network readable (--plain-http)", local.ip()),
-        Net::Tailscale => eprintln!("{}", ui.dim(&format!("  {} looks like a Tailscale address: Tailscale encrypts traffic to it", local.ip()))),
+        Net::Local => ui.say(&wrapped(&format!("plain HTTP on {}: the token crosses this network readable (--plain-http)", local.ip()))),
+        Net::Tailscale => ui.say(&wrapped(&format!("{} looks like a Tailscale address: Tailscale encrypts traffic to it", local.ip())).iter().map(|l| ui.err.dim(l)).collect::<Vec<_>>()),
         _ => {}
     }
     if web.is_some() && !ui.json {
-        eprintln!("{}", ui.dim(&format!("  stash web app: http://{local}/ (paste the token there once)")));
+        ui.say(&wrapped(&format!("stash web app: http://{local}/ (paste the token there once)")).iter().map(|l| ui.err.dim(l)).collect::<Vec<_>>());
     }
     let srv = Srv { engine: &engine, digest: &digest, out: &out, web: web.as_deref() };
     let active = std::sync::atomic::AtomicUsize::new(0);
@@ -984,10 +1031,16 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool, web: O
                     active.fetch_add(1, Ordering::Relaxed);
                     let (srv, active) = (&srv, &active);
                     s.spawn(move || {
-                        let (out, note) = respond(&mut stream, srv);
+                        let mut who = "phone";
+                        let (out, note) = respond(&mut stream, srv, &mut who);
+                        let line = log_line(&out, &note);
                         let quiet = matches!(out, Out::Static(..)) || note.starts_with("GET /v1/changes");
                         let code = reply_out(&mut stream, out);
-                        if code >= 400 || !quiet {
+                        if pretty {
+                            if let Some((what, detail, alert)) = line {
+                                ui.log(who, &what, &detail, alert);
+                            }
+                        } else if code >= 400 || !quiet {
                             ui.note(if code >= 400 { Level::Refused } else { Level::Info }, &format!("{}  {code}  {note}", peer.ip()));
                         }
                         active.fetch_sub(1, Ordering::Relaxed);
@@ -1001,8 +1054,8 @@ pub fn run(ctx: &Ctx, listen: Option<&str>, pair: bool, plain_http: bool, web: O
                 answer_requests(ctx, &engine, "serve");
                 asked = Instant::now();
             }
-            if drawn.elapsed() >= Duration::from_millis(150) {
-                ui.tick(&engine.jobs());
+            if drawn.elapsed() >= Duration::from_millis(200) {
+                ui.tick(|| engine.jobs());
                 drawn = Instant::now();
             }
         }

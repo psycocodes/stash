@@ -46,7 +46,7 @@ impl Request {
             return Err(format!("unknown request version {}", self.v));
         }
         if !VERBS.contains(&self.action.as_str()) {
-            return Err(format!("unknown action \"{}\"", crate::ui::fit(&self.action, 24)));
+            return Err(format!("unknown action \"{}\"", crate::style::fit(&self.action, 24)));
         }
         if self.all == !self.ids.is_empty() {
             return Err("give job numbers or `all`, not both or neither".into());
