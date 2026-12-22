@@ -17,3 +17,9 @@ Source for each bundled `app.js` is in `src/`. Build (three from npm):
   flight through a dotted tunnel (from the Dec 18 Tunnel page, without its end morph) that settles into the hero panel;
   no long scroll. Blocky progress bars in the Into the Vault log; halftone mark at the end.
   Build: `npx esbuild src/techy.js --bundle --minify --format=esm --target=es2020 --outfile=techy/app.js`
+
+## Dark iterations of One arrow (Dec 22)
+
+- `pillows/` Through the pillows (dark A): a short film opens the page by itself. The 3D arrow starts close up, whips round, and threads a red line through five coloured pillows (one per site); each leaves a saved thing on the thread. It comes straight at the viewer, then the camera pulls back to rest. Replay button. Below the hero, One arrow's sections in the dark.
+- `film/` The long shot (dark B): one scroll-driven camera move, pinned for about six screens. Close up on the arrow, pull back to a row of six separate downloader sites, a whip round, the arrow goes through each one (it leaves its own shape in them), the scene becomes a thin-line drawing with boxes at the corners, then the arrow turns and fills the screen. Without motion, a still of the drawing and the words in order.
+- Shared source: `src/cine.js` (3D parts), `src/lower.js` (the page below the hero), `src/pillows.js`, `src/film.js`.
