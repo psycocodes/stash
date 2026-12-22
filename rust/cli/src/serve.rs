@@ -563,10 +563,11 @@ fn log_line(out: &Out, note: &str) -> Option<(String, String, bool)> {
     match *code {
         401 => Some(("refused".into(), "wrong token".into(), true)),
         400.. => Some(("refused".into(), body["error"].as_str().unwrap_or_default().to_string(), true)),
-        201 if body.get("job").is_some() => {
-            let n = body["jobs"].as_array().map_or(1, Vec::len);
+        _ if body.get("skipped").is_some() => {
+            let n = body["jobs"].as_array().map_or(0, Vec::len);
             let skipped = body["skipped"].as_array().map_or(0, Vec::len);
-            let mut link = bare(body["job"]["url"].as_str().unwrap_or("")).to_string();
+            let link = body["job"]["url"].as_str().or(body["skipped"][0]["url"].as_str());
+            let mut link = bare(link.unwrap_or("")).to_string();
             if skipped > 0 {
                 link = format!("{skipped} skipped, {link}");
             }

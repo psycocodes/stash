@@ -119,23 +119,21 @@ in this order:
 
 | # | Action | Set it to |
 | --- | --- | --- |
-| 1 | **Get URLs from Input** | *Shortcut Input* |
-| 2 | **If** | *URLs* **does not have any value** |
-| 3 | **Show Notification** (inside the If) | `No link to stash` |
-| 4 | **Stop This Shortcut** (inside the If), then delete the empty *Otherwise* | |
-| 5 | **Repeat with Each** | *URLs* |
-| 6 | **Get Contents of URL** (inside the Repeat) | see below |
-| 7 | **Get Dictionary Value** | value for `error` in *Contents of URL* |
-| 8 | **If** | *Dictionary Value* **has any value** |
-| 9 | **Show Notification** (inside the If) | `Not stashed: ` *Dictionary Value* |
-| 10 | **Show Notification** (inside *Otherwise*) | `Stashed ` *Repeat Item* |
+| 1 | **Text** | *Shortcut Input* |
+| 2 | **Get Contents of URL** | see below |
+| 3 | **Get Dictionary Value** | value for `error` in *Contents of URL* |
+| 4 | **If** | *Dictionary Value* **has any value** |
+| 5 | **Show Notification** (inside the If) | `Not stashed: ` *Dictionary Value* |
+| 6 | **Get Dictionary Value** (inside *Otherwise*) | value for `jobs` in *Contents of URL* |
+| 7 | **Count** (inside *Otherwise*) | *Items* in *Dictionary Value* |
+| 8 | **Show Notification** (inside *Otherwise*) | `Stashed ` *Count* |
 
-For action 6:
+For action 2:
 
 - URL: `https://your-computer.your-tailnet.ts.net/v1/downloads`
 - Method: **POST**
 - Headers: `Authorization` with the value `Bearer <token>` (the word Bearer, a space, the token)
-- Request Body: **JSON**, one field: `url` (Text) = *Repeat Item*
+- Request Body: **JSON**, one field: `text` (Text) = *Text*
 
 That is all. Quality and video or audio follow the computer's `download prefs`. To fix them in the
 Shortcut instead, add the fields `mode` (`video` or `audio`) and `max_height` (`1080`, or `best`).
@@ -145,16 +143,19 @@ allow the Shortcut to connect to your computer.
 
 ### Why it is built this way
 
-- One request carries one link. A shared caption or two links sent as one `url` are refused
-  ("send one link, without spaces"), so action 1 pulls the links out and action 5 sends each.
-- Without actions 2 to 4, sharing text with no link would do nothing and say nothing.
+- The whole shared text goes in one request. The computer finds the links in it, takes each once and
+  leaves out the ones it does not support, so the Shortcut needs no loop.
+- Words around the links count as options, as in `download "… as audio 720p"`.
+- Text with no link at all gets the error "No link found in the text", which action 5 shows. `Stashed 0`
+  means there were links, but none that stash supports.
 
 ### If something is wrong
 
 | You see | Cause and fix |
 | --- | --- |
 | `Not stashed: missing or wrong token …` | The header must be `Bearer`, a space, the token. After `--pair`, paste the new token |
-| `Not stashed: not a link` / `only http and https links are accepted` | What was shared has no web address |
+| `Not stashed: No link found in the text` | What was shared has no web address |
+| `Stashed 0` | stash does not support the shared link |
 | `Not stashed: not found` | The URL must end in `/v1/downloads` |
 | `Not stashed: the queue is full …` | 200 downloads are already waiting |
 | Shortcuts' own "could not connect" error | The computer is asleep, `download serve` is not running, or Tailscale is off on the phone |
@@ -175,17 +176,18 @@ Result**: the 20 newest jobs with state, progress and saved file names (never fo
 
 | Request | Reply |
 |---|---|
-| `POST /v1/downloads` with `{"url", "mode", "max_height", "subtitles", "compat", "playlist"}` | `201 {"job": {…}}` |
+| `POST /v1/downloads` with `{"text" or "url", "mode", "max_height", "subtitles", "compat", "playlist", "folder"}` | `201 {"job": {…}, "jobs": [ … ], "skipped": [{"url", "reason"}]}`; `200` with `"job": null` when every link was skipped |
 | `GET /v1/downloads` | `200 {"jobs": [ …newest 20 ]}` |
 | `GET /v1/downloads/<id>` | `200 {"job": {…}}` |
 
-Fields: `url` http(s) only, at most 2048 characters. `mode` `"video"` or `"audio"`.
+Fields: `text` any text with links in it, or `url` one http(s) link of at most 2048 characters; one of
+the two. `folder` a path below the `--out` folder. `mode` `"video"` or `"audio"`.
 `max_height` a number such as `720`, text such as `"720"`/`"720p"`, or `"best"`. `subtitles`,
 `compat`, `playlist` booleans. Unknown fields are refused, so nothing from the network becomes a
 command-line flag or a path.
 
 A job: `id`, `state` (`queued`, `running`, `paused`, `done`, `failed`, `canceled`), `url`, `title`,
-`site`, `progress` (0 to 1), `bytes`, `live`, `error`, `files` (file names only), `options`,
+`site`, `progress` (0 to 1), `bytes`, `live`, `stage`, `error`, `error_code`, `attempts`, `thumbnail`, `files` (file names only), `options`,
 `created`, `updated`, and for playlists `items` `{total, saved, failed}`.
 
 Errors are `{"error": "…"}`:
@@ -198,7 +200,7 @@ Errors are `{"error": "…"}`:
 | 404 | no such job or path |
 | 405 | wrong method |
 | 408 | the request did not arrive within 5 seconds |
-| 411 / 413 / 415 / 431 | no length, body over 4 KiB, not JSON, headers over 8 KiB |
+| 411 / 413 / 415 / 431 | no length, body over 64 KiB, not JSON, headers over 8 KiB |
 | 429 | 200 jobs already waiting or running |
 
 ## Security
@@ -213,7 +215,7 @@ Errors are `{"error": "…"}`:
   computer. Do not share it after adding the token; if you did, run `download serve --pair`.
 - **No browser access.** Requests with `Origin` or `Sec-Fetch-*` headers are refused, so a web page
   open on the phone or computer cannot use the server.
-- **Small, typed input.** One link and typed options per request; sizes and time are capped.
+- **Small, typed input.** Links and typed options only; sizes and time are capped.
   Replies carry file names, never folder paths (error messages from tools such as ffprobe have local
   paths cut down to the file name).
 - **One owner of the data folder.** `download serve` holds the data-folder lock. Another
@@ -225,9 +227,10 @@ Errors are `{"error": "…"}`:
 On Linux, against this build (`cargo test -p download-cli`, and `curl` sending what the Shortcut
 sends):
 
-- One link, with and without `mode` and `max_height` (text or number): 201, and a real YouTube video
+- A text with several links, one twice and one unsupported: 201, each taken once and the other in `skipped`.
+- One link as `url`, with and without `mode` and `max_height` (text or number): 201, and a real YouTube video
   saved in `--out` with its captions.
-- A caption or two links in `url`: 400 "send one link, without spaces". A `text` field: 400.
+- A caption or two links in `url`: 400 "send one link, without spaces". Both `url` and `text`: 400.
 - Empty, `hello`, or a link without `https://`: 400 "not a link". `ftp://`: 400.
 - A page with no media: 201, and the job fails afterwards on the computer.
 - Wrong token, or the header without `Bearer`: 401. A wrong path: 404. A form body: 415.
@@ -237,7 +240,7 @@ sends):
 Not tested:
 
 - **The Shortcut on an iPhone**: the action names, notifications, the connection error, and whether
-  *Get URLs from Input* adds `https://` to a bare address.
+  *Shortcut Input* inside **Text** gives the address of a shared Safari page.
 - `tailscale serve` itself. The command and its flags are from Tailscale's documentation.
 
 ## No ready-made Shortcut file

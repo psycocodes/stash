@@ -33,10 +33,6 @@ fn respond(env: &mut JNIEnv, f: impl FnOnce() -> Result<Value, String> + std::pa
     env.new_string(v.to_string()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
-fn value(v: impl serde::Serialize) -> Result<Value, String> {
-    serde_json::to_value(v).map_err(|e| e.to_string())
-}
-
 fn options(s: &str) -> Result<Options, String> {
     if s.trim().is_empty() {
         return engine().map(|e| e.prefs());
@@ -94,21 +90,21 @@ pub extern "system" fn Java_dev_download_app_Core_submit(mut env: JNIEnv, _: JCl
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_download_app_Core_stash(mut env: JNIEnv, _: JClass, text: JString, opts: JString, folder: JString) -> jstring {
     let (text, opts, folder) = (arg(&mut env, &text), arg(&mut env, &opts), arg(&mut env, &folder));
-    respond(&mut env, move || value(engine()?.stash(&text, &options(&opts)?, Some(folder.as_str()))?))
+    respond(&mut env, move || Ok(json!(engine()?.stash(&text, &options(&opts)?, Some(folder.as_str()))?)))
 }
 
 /// What a paste would queue, without asking any site: `{links:[{url, site}], options}`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_download_app_Core_links(mut env: JNIEnv, _: JClass, text: JString) -> jstring {
     let text = arg(&mut env, &text);
-    respond(&mut env, move || value(engine()?.links(&text)?))
+    respond(&mut env, move || Ok(json!(engine()?.links(&text)?)))
 }
 
 /// What a link leads to, read from its site: `{title, site, thumbnail, duration, kind, count}`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_download_app_Core_probe(mut env: JNIEnv, _: JClass, url: JString) -> jstring {
     let url = arg(&mut env, &url);
-    respond(&mut env, move || value(engine()?.probe(&url)?))
+    respond(&mut env, move || Ok(json!(engine()?.probe(&url)?)))
 }
 
 /// The Vault folder tree: `{next_id, folders}`.
@@ -140,7 +136,7 @@ pub extern "system" fn Java_dev_download_app_Core_route(mut env: JNIEnv, _: JCla
             "" => None,
             k => Some(download_engine::rules::MediaType::parse(k).ok_or_else(|| format!("unknown type “{k}”"))?),
         };
-        value(engine()?.place(&url, media))
+        Ok(json!(engine()?.place(&url, media)))
     })
 }
 
