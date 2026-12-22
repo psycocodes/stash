@@ -12,7 +12,7 @@ fn serve(live: bool) -> String {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", l.local_addr().unwrap());
     let loads = Arc::new(AtomicUsize::new(0));
-    let start = std::time::Instant::now();
+    let first = std::sync::OnceLock::new();
     std::thread::spawn(move || {
         for c in l.incoming().flatten() {
             let mut r = BufReader::new(c.try_clone().unwrap());
@@ -26,7 +26,7 @@ fn serve(live: bool) -> String {
                 _ => {
                     let n = loads.fetch_add(1, Ordering::SeqCst);
                     let segs: String = (n..n + 4).map(|i| format!("#EXTINF:1,\ns{i}\n")).collect();
-                    let end = if !live || start.elapsed().as_millis() > 1500 { "#EXT-X-ENDLIST\n" } else { "" };
+                    let end = if !live || first.get_or_init(std::time::Instant::now).elapsed().as_millis() > 1500 { "#EXT-X-ENDLIST\n" } else { "" };
                     format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:{n}\n#EXT-X-MAP:URI=\"init\"\n{segs}{end}")
                 }
             };

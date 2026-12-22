@@ -10,14 +10,15 @@ use crate::http::Http;
 use crate::model::{Extracted, Format, Media, Options, Subtitle};
 use regex::Regex;
 use serde_json::Value;
+use std::sync::LazyLock;
 
 pub const NAME: &str = "peertube";
 
 /// Video id from a PeerTube watch/embed path, whatever the host.
 pub fn video_id(url: &str) -> Option<String> {
+    static PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/(?:videos/(?:watch|embed)|w|api/v\d/videos)/([0-9a-zA-Z-]{20,36})/?$").unwrap());
     let u = url::Url::parse(url).ok()?;
-    let re = Regex::new(r"^/(?:videos/(?:watch|embed)|w|api/v\d/videos)/([0-9a-zA-Z-]{20,36})/?$").unwrap();
-    re.captures(u.path()).map(|c| c[1].to_string())
+    PATH.captures(u.path()).map(|c| c[1].to_string())
 }
 
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {

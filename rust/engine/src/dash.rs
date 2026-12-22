@@ -33,7 +33,8 @@ fn check_segment_count(added: u64, existing: usize) -> Result<(), String> {
 }
 
 fn attr(tag: &str, key: &str) -> Option<String> {
-    Regex::new(&format!(r#"\s{key}="([^"]*)""#)).unwrap().captures(tag).map(|c| ytdlp_utils::unescape_html(&c[1]))
+    static ATTRS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\s([\w:-]+)="([^"]*)""#).unwrap());
+    ATTRS.captures_iter(tag).find(|c| &c[1] == key).map(|c| ytdlp_utils::unescape_html(&c[2]))
 }
 
 /// Formats for every BaseURL representation in `mpd` (relative URLs resolved against `base`).
@@ -43,21 +44,21 @@ pub fn base_url_formats(mpd: &str, base: &str) -> Vec<Format> {
 
 pub fn try_base_url_formats(mpd: &str, base: &str) -> Result<Vec<Format>, String> {
     check_size(mpd)?;
-    let set_re = Regex::new(r"(?s)<AdaptationSet\b([^>]*)>(.*?)</AdaptationSet>").unwrap();
-    let rep_re = Regex::new(r"(?s)<Representation\b([^>]*?)(?:/>|>(.*?)</Representation>)").unwrap();
-    let url_re = Regex::new(r"(?s)<BaseURL[^>]*>(.*?)</BaseURL>").unwrap();
+    static SET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<AdaptationSet\b([^>]*)>(.*?)</AdaptationSet>").unwrap());
+    static REP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<Representation\b([^>]*?)(?:/>|>(.*?)</Representation>)").unwrap());
+    static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<BaseURL[^>]*>(.*?)</BaseURL>").unwrap());
     let mut out = Vec::new();
     let mut count = 0;
     let mut url_bytes = 0;
-    for set in set_re.captures_iter(mpd) {
+    for set in SET.captures_iter(mpd) {
         let (set_attrs, body) = (&set[1], &set[2]);
-        for rep in rep_re.captures_iter(body) {
+        for rep in REP.captures_iter(body) {
             count += 1;
             if count > MAX_INLINE_REPRESENTATIONS {
                 return Err(format!("Inline DASH manifest exceeds the {MAX_INLINE_REPRESENTATIONS}-representation limit"));
             }
             let (a, inner) = (&rep[1], rep.get(2).map_or("", |m| m.as_str()));
-            let Some(u) = url_re.captures(inner) else { continue };
+            let Some(u) = URL.captures(inner) else { continue };
             let url = crate::hls::resolve(base, ytdlp_utils::unescape_html(u[1].trim()).as_str());
             let get = |k: &str| attr(a, k).or_else(|| attr(set_attrs, k));
             let mime = get("mimeType").unwrap_or_default();
@@ -116,7 +117,7 @@ impl Node {
 fn parse(xml: &str) -> Result<Node, String> {
     const INVALID_XML: &str = "The DASH manifest is not valid XML";
     check_size(xml)?;
-    let attr_re = Regex::new(r#"([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap();
+    static ATTRS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
     let mut stack = vec![Node::default()];
     let mut rest = xml;
     let mut elements = 0;
@@ -173,7 +174,7 @@ fn parse(xml: &str) -> Result<Node, String> {
         let name = tag.split(|c: char| c.is_whitespace()).next().unwrap_or("");
         let node = Node {
             name: name.rsplit(':').next().unwrap_or(name).to_string(),
-            attrs: attr_re
+            attrs: ATTRS
                 .captures_iter(&tag[name.len()..])
                 .map(|c| (c[1].rsplit(':').next().unwrap_or(&c[1]).to_string(), ytdlp_utils::unescape_html(c.get(2).or(c.get(3)).map_or("", |m| m.as_str()))))
                 .collect(),
