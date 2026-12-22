@@ -51,8 +51,11 @@ const CLIENTS: &[Client] = &[
 
 const WEB_VERSION: &str = "2.20260708.00.00";
 
+fn id_chars(s: &str) -> bool {
+    s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
 pub fn video_id(u: &url::Url) -> Option<String> {
-    let id_re = Regex::new(r"^[A-Za-z0-9_-]{11}$").unwrap();
     let host = u.host_str().unwrap_or("");
     let cand = if host.ends_with("youtu.be") {
         u.path_segments().and_then(|mut s| s.next()).map(str::to_string)
@@ -66,14 +69,14 @@ pub fn video_id(u: &url::Url) -> Option<String> {
         }
     };
     // "videoseries" (an embedded playlist) happens to be 11 characters long.
-    cand.filter(|c| id_re.is_match(c) && c != "videoseries")
+    cand.filter(|c| c.len() == 11 && id_chars(c) && c != "videoseries")
 }
 
 pub fn playlist_id(u: &url::Url) -> Option<String> {
     u.query_pairs()
         .find(|(k, _)| k == "list")
         .map(|(_, v)| v.to_string())
-        .filter(|v| Regex::new(r"^[A-Za-z0-9_-]{10,}$").unwrap().is_match(v))
+        .filter(|v| v.len() >= 10 && id_chars(v))
 }
 
 pub fn extract(http: &Http, url: &str, opts: &Options) -> Result<Extracted, String> {

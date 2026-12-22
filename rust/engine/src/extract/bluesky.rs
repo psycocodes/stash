@@ -11,6 +11,7 @@ use crate::http::Http;
 use crate::model::{Extracted, Format, Media, Options, Protocol, Subtitle};
 use regex::Regex;
 use serde_json::Value;
+use std::sync::LazyLock;
 
 pub const NAME: &str = "bluesky";
 
@@ -20,8 +21,8 @@ pub fn matches(host: &str) -> bool {
 
 /// `(handle or DID, post id)` from a bsky.app post link or an `at://` post URI.
 pub fn post_ref(url: &str) -> Option<(String, String)> {
-    let re = Regex::new(r"^(?:https?://(?:www\.)?(?:bsky\.app|main\.bsky\.dev)/profile/([\w.:%-]+)/post/(\w+)|at://([\w.:%-]+)/app\.bsky\.feed\.post/(\w+))").unwrap();
-    let c = re.captures(url.trim())?;
+    static POST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:https?://(?:www\.)?(?:bsky\.app|main\.bsky\.dev)/profile/([\w.:%-]+)/post/(\w+)|at://([\w.:%-]+)/app\.bsky\.feed\.post/(\w+))").unwrap());
+    let c = POST.captures(url.trim())?;
     let who = c.get(1).or(c.get(3))?.as_str().replace("%3A", ":").replace("%3a", ":");
     Some((who, c.get(2).or(c.get(4))?.as_str().to_string()))
 }

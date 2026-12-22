@@ -18,11 +18,10 @@ pub struct Command {
     pub understood: Vec<String>,
 }
 
+/// Whether `text` holds one of `words` as a word of its own.
 fn has(text: &str, words: &[&str]) -> bool {
-    words.iter().any(|w| {
-        let re = Regex::new(&format!(r"\b{}\b", regex::escape(w))).unwrap();
-        re.is_match(text)
-    })
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    words.iter().any(|w| text.match_indices(w).any(|(i, _)| !part(text[..i].chars().next_back()) && !part(text[i + w.len()..].chars().next())))
 }
 
 fn height_re() -> &'static Regex {
@@ -125,6 +124,13 @@ mod tests {
         let base = Options { mode: Mode::Audio, compat: true, ..Options::default() };
         let c = parse("https://youtu.be/x", &base).unwrap();
         assert_eq!(c.options, base);
+    }
+
+    #[test]
+    fn a_word_counts_only_on_its_own() {
+        assert!(has("as music, please", &["music"]) && has("h.264", &["x", "h.264"]) && has("(cc)", &["cc"]));
+        assert!(!has("musical", &["music"]) && !has("my_music", &["music"]) && !has("éhd", &["hd"]) && !has("accept", &["cc"]));
+        assert!(has("musical music", &["music"]), "a later match counts");
     }
 
     #[test]
