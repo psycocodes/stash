@@ -12,13 +12,13 @@ tested and on what.
 | --- | --- | --- |
 | Android app | `app/`, `rust/android/`, `web/app/` | The engine inside a native app, for phones and tablets. The screens are the web app's |
 | Desktop app | `rust/desktop/` | A native Linux app (GPUI) |
-| CLI and host | `rust/cli/` | Downloads from the terminal. `download serve` lets other devices use this computer |
-| Web app | `web/app/` | The same screens in a browser, served by `download serve` |
+| CLI and host | `rust/cli/` | Downloads from the terminal. `stash serve` lets other devices use this computer |
+| Web app | `web/app/` | The same screens in a browser, served by `stash serve` |
 | Browser extension | `web/extension/` | Chromium and Firefox. Sends links to a running host |
 | iOS Shortcut | [docs/IOS-SHORTCUT.md](docs/IOS-SHORTCUT.md) | Share a link from an iPhone to a running host |
 
 The web app, the extension and the iOS Shortcut download nothing themselves. They need a paired computer running
-`download serve`. The web app needs `download serve --web web/app`, run from this folder.
+`stash serve`. The web app needs `stash serve --web web/app`, run from this folder.
 
 ## Building
 
@@ -26,9 +26,9 @@ The CLI and the engine need Rust with edition 2024 support. The desktop app need
 FFprobe to join video with sound and to make GIFs on a computer.
 
 ```
-cargo build --manifest-path rust/Cargo.toml --release -p download-cli
-rust/target/release/download --help
-rust/target/release/download --sites
+cargo build --manifest-path rust/Cargo.toml --release -p stash-cli
+rust/target/release/stash --help
+rust/target/release/stash --sites
 ```
 
 Android needs a full JDK 17, Android SDK platform 37, NDK 29.0.14206865 and the Rust Android targets. Gradle builds
@@ -53,7 +53,7 @@ cargo test --manifest-path rust/Cargo.toml
 - [Build requirements](docs/BUILD-REQUIREMENTS.md): scope, the decided look and motion, status and open work.
 - [UX guide](docs/UX-GUIDE.md): words, sounds, tablets and behaviour the clients share.
 - [CLI screens](docs/CLI-SCREENS.md) and [desktop screens](docs/DESKTOP-SCREENS.md).
-- [Host bridge](web/app/HOST.md): what the web screens ask of Android and of `download serve`.
+- [Host bridge](web/app/HOST.md): what the web screens ask of Android and of `stash serve`.
 - [Folder rules](docs/RULES.md), [engine progress](docs/PRODUCTION.md) and [benchmark](docs/BENCHMARK.md).
 - [Confirmed requirements](docs/REQUIREMENTS.md), [V1 plan](docs/V1-PLAN.md) and [context handoff](docs/CONTEXT.md).
 - [Agent guidance](AGENTS.md): repository workflow and checks.

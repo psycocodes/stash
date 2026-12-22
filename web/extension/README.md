@@ -27,17 +27,17 @@ The version comes from `versionName` in `app/build.gradle.kts`.
 
 ## Pair
 
-1. Run `download serve --pair` on this computer. It prints a token once.
+1. Run `stash serve --pair` on this computer. It prints a token once.
 2. Open the extension's options, paste the token, press Connect. Change the address only if you gave
    `serve` another `--listen` port.
 
-The extension reaches only `download serve`. With only the desktop app running it says stash is not running.
+The extension reaches only `stash serve`. With only the desktop app running it says stash is not running.
 
 ## Permissions
 
 | Permission | What it is for |
 | --- | --- |
-| `http://127.0.0.1/*`, `http://localhost/*` | Calling `download serve`. The host sends no CORS headers, so the browser needs these. Both names, because the options accept either. No other host is asked for |
+| `http://127.0.0.1/*`, `http://localhost/*` | Calling `stash serve`. The host sends no CORS headers, so the browser needs these. Both names, because the options accept either. No other host is asked for |
 | `activeTab` | The address and title of the tab, and its selection, only when you open the popup or use the menu |
 | `scripting` | Reading the real addresses behind the selected words, in that tab, at that moment |
 | `contextMenus` | `stash link`, `stash selected links`, `stash page` |

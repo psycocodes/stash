@@ -1,5 +1,5 @@
-// window.stashHost for the web app: the /v1 API of the `download serve` that served this page.
-// The token comes from `download serve --pair` and stays in this browser's localStorage.
+// window.stashHost for the web app: the /v1 API of the `stash serve` that served this page.
+// The token comes from `stash serve --pair` and stays in this browser's localStorage.
 const TOKEN = 'stash.token', SETTINGS = 'stash.settings';
 const DEFAULTS = { atOnce: 3, wifiOnly: false, background: true, tabBar: 'island', onboarded: false };
 
@@ -10,7 +10,7 @@ export function httpHost() {
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     let r;
     try { r = await fetch('/v1' + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' }) }
-    catch { throw new Error('stash on your computer is not answering. Is `download serve` still running?') }
+    catch { throw new Error('stash on your computer is not answering. Is `stash serve` still running?') }
     let j = {};
     try { j = await r.json() } catch { }
     if (r.status === 401) { dispatchEvent(new CustomEvent('stash:unpaired')); throw new Error('Pair this browser again') }

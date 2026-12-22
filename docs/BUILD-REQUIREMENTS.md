@@ -494,7 +494,7 @@ rules for tips before any Play Store release.
 
 | | Requirement | Priority |
 | --- | --- | --- |
-| R1 | Killing the app mid-download resumes from the saved bytes, with no lost or doubled rows | P0 |
+| R1 | Killing the app mid-stash resumes from the saved bytes, with no lost or doubled rows | P0 |
 | R2 | Losing access to the chosen folder pauses the Queue and asks once, then carries on | P0 |
 | R3 | A full disk stops with a clear message and keeps what can be resumed | P0 |
 | R4 | Folders that cannot rename a file (some SD cards and cloud folders) still save, by copy | P1 |
@@ -522,7 +522,7 @@ change.
 
 ## Out of scope here
 
-iPhone and the web app use `download serve` on the owner's computer. That already has pairing tokens, the Queue, the Vault,
+iPhone and the web app use `stash serve` on the owner's computer. That already has pairing tokens, the Queue, the Vault,
 file downloads and folder rules (`rust/cli/src/serve.rs`). It has its own backlog.
 
 ## Decisions needed from the owner

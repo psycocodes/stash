@@ -1,7 +1,7 @@
-# `download` command line: screens and output
+# `stash` command line: screens and output
 
 The design is [UX-GUIDE.md](UX-GUIDE.md) section 4: the app's name and arrow are **stash**, the command
-stays `download`. This page holds what a script can rely on (stdout, `--json`, exit codes) and what a
+stays `stash`. This page holds what a script can rely on (stdout, `--json`, exit codes) and what a
 terminal shows. Everything a script reads goes to **stdout**; everything a person reads goes to
 **stderr**.
 
@@ -11,26 +11,26 @@ websites and long temporary folders shortened to `~/Videos`.
 ## Commands
 
 ```
-download <link or text>          save the links; words like 720p, "as music", "no subtitles" set options
-download - [words]               the same, links from standard input, one per line
+stash <link or text>          save the links; words like 720p, "as music", "no subtitles" set options
+stash - [words]               the same, links from standard input, one per line
 download                         in a terminal: paste links one after the other
-download paste [words]           the links on the clipboard (or piped in)
-download run                     run what is queued
-download queue [--watch]         what is waiting and running
-download history [--limit N]     saved, failed and canceled (history clear: forget them)
-download pause|resume|retry|cancel|remove <id…|all>   also while serve or a download runs
-download prefs [words|reset]     remembered options
-download serve [--listen IP[:PORT]] [--pair] [--plain-http]   accept links from a phone (IOS-SHORTCUT.md)
-download sites | --sites         what each site supports
-download probe <url> | --probe <url>   extractor output as JSON
-download help [topic]            the overview, or one page per command
+stash paste [words]           the links on the clipboard (or piped in)
+stash run                     run what is queued
+stash queue [--watch]         what is waiting and running
+stash history [--limit N]     saved, failed and canceled (history clear: forget them)
+stash pause|resume|retry|cancel|remove <id…|all>   also while serve or a stash runs
+stash prefs [words|reset]     remembered options
+stash serve [--listen IP[:PORT]] [--pair] [--plain-http]   accept links from a phone (IOS-SHORTCUT.md)
+stash sites | --sites         what each site supports
+stash probe <url> | --probe <url>   extractor output as JSON
+stash help [topic]            the overview, or one page per command
 ```
 
-`download help`, `download --help` print the overview; `download help <topic>` and
-`download <command> --help` print one page (topics: get, paste, run, queue, history, pause, resume,
+`stash help`, `stash --help` print the overview; `stash help <topic>` and
+`stash <command> --help` print one page (topics: get, paste, run, queue, history, pause, resume,
 retry, cancel, remove, now, prefs, serve, sites, probe, words, json, exit).
 
-A bare `download` asks for links when stdin and stderr are both terminals (and `--json` is not
+A bare `stash` asks for links when stdin and stderr are both terminals (and `--json` is not
 given). Otherwise it runs what is queued, and with nothing queued prints the overview.
 
 Flags anywhere: `--out DIR`, `--data DIR`, `--jobs N` (default 3), `--batch-file FILE` / `-a FILE`
@@ -39,7 +39,7 @@ is a comment.
 
 ## Several links
 
-Links can be arguments, lines of `--batch-file FILE`, or lines of standard input (`download -`). A
+Links can be arguments, lines of `--batch-file FILE`, or lines of standard input (`stash -`). A
 link given twice is taken once. Something written as a link that cannot be taken (`ftp://…`,
 `example.com/page`) is named on stderr as `skipped …, not supported`, the rest are saved, and the
 exit code is 1.
@@ -53,7 +53,7 @@ exit code is 1.
   stream is not a terminal.
 - **Without UTF-8** (`LC_ALL`, `LC_CTYPE`, `LANG`): `✓ ✕ ● › …` become `+ x * > ...`, bars are `#` on
   `.`, and the logo is the word `stash`. Only titles and paths keep other characters.
-- **Logo** on `download help` (large from 64 columns, small from 36), the prompt and `download serve`
+- **Logo** on `stash help` (large from 64 columns, small from 36), the prompt and `stash serve`
   (small, from 36). Never piped.
 - **Narrow.** Lines are cut, never wrapped. Under 64 columns sizes and speeds go; under 48 the bar is
   8 cells; under 30 only the percentage and title. Printed paths, a serve token and prose such as
@@ -92,7 +92,7 @@ cluster drifts along the track.
 ~/Videos/quick.bin
   ✕ #4 127.0.0.1:8798/missing
     The server answered HTTP 404 for this link
-    download retry 4
+    stash retry 4
   ⣿⣀⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂   7%   slow.bin                           3.2 MB    1.1 MB/s
   ⣿⣀⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂   7%   two.bin                            3.2 MB    1.1 MB/s
   2 running, 1 saved, 1 failed
@@ -113,12 +113,12 @@ At most 8 running rows, then "and N more".
 ```
 
 It ends with `✓ Data Analysis with Dr Mike Pound   11 saved`, or `✕ … 38 of 40 saved, 2 failed` with
-`download retry 7` under it.
+`stash retry 7` under it.
 
 ### Piped or logged
 
 ```
-$ download "http://127.0.0.1:8798/clip.mp4 720p"
+$ stash "http://127.0.0.1:8798/clip.mp4 720p"
 queued #1 http://127.0.0.1:8798/clip.mp4 · video · up to 720p
 o/clip.mp4
 
@@ -134,17 +134,17 @@ The `queued …`, `skipped …` and `#2 failed …` lines are on stderr; stdout 
 ```
   #3   paused 4%               slow.bin                  127.0.0.1:8798, 1.9 MB
   #5   ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦⠂⠂⠂⠂⠂   1/3  Road trip                     playlist, 1 failed
-  #2   ✕ failed                127.0.0.1:8798/missing          download retry 2
+  #2   ✕ failed                127.0.0.1:8798/missing          stash retry 2
 ```
 
 A playlist is one row. `--watch` redraws until Ctrl-C. Piped, the same without marks or bars:
-`#2  failed  127.0.0.1:8798/missing  download retry 2`. Empty: `Nothing in the queue.`
+`#2  failed  127.0.0.1:8798/missing  stash retry 2`. Empty: `Nothing in the queue.`
 
 ### History
 
 ```
   ✓ Coast, 1 of 2 saved, 1 failed                                   #9, 1 h ago
-    ~/Videos/Coast    download retry 9
+    ~/Videos/Coast    stash retry 9
   ✕ 127.0.0.1:8798/missing                                         #2, just now
     The server answered HTTP 404 for this link
 ```
@@ -154,27 +154,27 @@ Piped, each entry starts with the word `saved`, `failed` or `canceled` and paths
 ### Errors
 
 A failed download says what happened and what to type. Until the engine reports `error_code`, the
-middle line is the engine's own message and the action is always `download retry N`.
+middle line is the engine's own message and the action is always `stash retry N`.
 
 ### Preferences and controls
 
 ```
-$ download prefs "as music 1080p"
+$ stash prefs "as music 1080p"
   understood: audio only, up to 1080p
   mode       audio only
   height     up to 1080p
   …
 
-$ download pause 1
+$ stash pause 1
   pause #1
-  done by `download serve`
+  done by `stash serve`
 ```
 
 `pause`, `resume`, `retry`, `cancel` and `remove` work whether or not another process owns the data
 folder; if one does, the request is handed to it. Bad input is refused before anything is sent:
 `error: not a job number: 0` (exit 2), `#99: No such job` (exit 1).
 
-### `download serve`
+### `stash serve`
 
 In a terminal:
 
@@ -201,7 +201,7 @@ stdout piped, nothing changes from before: `token <token>` and `listening http:/
 `peer  code  request` line per request on stderr, and saved paths on stdout. Setup, API and security
 are in [IOS-SHORTCUT.md](IOS-SHORTCUT.md).
 
-### `download sites`
+### `stash sites`
 
 In a terminal each site's name, with its notes dim and wrapped to 76 columns. Piped, one
 `name: notes` line per site.
@@ -213,7 +213,7 @@ listings. stderr is unchanged.
 
 | Command | stdout |
 |---|---|
-| `download <link> --json` | `{"event":"queued","job":{…}}`, then `done`, `failed`, `retry` or `state` events with the job |
+| `stash <link> --json` | `{"event":"queued","job":{…}}`, then `done`, `failed`, `retry` or `state` events with the job |
 | `pause/resume/retry/cancel/remove --json` | `{"event":"pause","id":1}` per job |
 | `queue --json`, `history --json` | `{"jobs":[…]}` |
 | `serve --json` | `{"event":"paired","token":…}`, `{"event":"listening","url":…,"out":…}`, then job events |
@@ -230,9 +230,9 @@ A job object: `id`, `kind`, `state`, `url`, `title`, `site`, `progress`, `bytes`
 | 0 | done |
 | 1 | a job failed, a link was skipped, or a control was refused (no such job, wrong state) |
 | 2 | bad input (bad job number, bad flag value, bad `--listen`) |
-| 75 | the data folder is owned by another process that did not answer (for example `download prefs …` while `serve` runs) |
+| 75 | the data folder is owned by another process that did not answer (for example `stash prefs …` while `serve` runs) |
 | 130 | interrupted with Ctrl-C |
-| 141 | stdout was closed early, as in `download history | head -1`; no panic, no error text |
+| 141 | stdout was closed early, as in `stash history | head -1`; no panic, no error text |
 
 ## How cross-process controls work
 
@@ -250,6 +250,6 @@ One process owns a data folder at a time (`<data>/lock`). Controls from another 
    late owner never acts on a request the user already saw fail.
 4. Leftover files from crashed processes are cleaned up after 60 seconds.
 
-Tested with two real processes in `rust/cli/tests/control.rs`: controls reach `download serve` and a
-running `download <link>`, wrong input gets exit 1 or 2, `cancel all --json` reports each job, a junk
+Tested with two real processes in `rust/cli/tests/control.rs`: controls reach `stash serve` and a
+running `stash <link>`, wrong input gets exit 1 or 2, `cancel all --json` reports each job, a junk
 request file gets an "unknown action" reply, and the folder is empty afterwards.

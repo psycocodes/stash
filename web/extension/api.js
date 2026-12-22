@@ -1,5 +1,5 @@
-// Everything that talks to `download serve` on this computer (localhost HTTP, token from
-// `download serve --pair`), and the small rules about links and answers. Nothing here talks to any other server.
+// Everything that talks to `stash serve` on this computer (localhost HTTP, token from
+// `stash serve --pair`), and the small rules about links and answers. Nothing here talks to any other server.
 const api = globalThis.browser || globalThis.chrome;
 export const DEFAULT_HOST = 'http://127.0.0.1:8765';
 

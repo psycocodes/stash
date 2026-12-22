@@ -5,7 +5,7 @@ api.storage.local.get(['host', 'token']).then(c => { h.value = c.host || DEFAULT
 
 const code = text => Object.assign(document.createElement('code'), { textContent: text });
 const say = (error, ...parts) => { msg.className = error ? 'err' : ''; msg.replaceChildren(...parts) };
-const BAD_TOKEN = ['That token is not right. Run ', code('download serve --pair'), ' for a new one.'];
+const BAD_TOKEN = ['That token is not right. Run ', code('stash serve --pair'), ' for a new one.'];
 
 f.onsubmit = async e => {
   e.preventDefault();
@@ -22,7 +22,7 @@ f.onsubmit = async e => {
     say(false, folder ? `Connected. Saves to ${folder}.` : 'Connected.');
   } catch (x) {
     if (x.state === 'token') say(true, ...BAD_TOKEN);
-    else if (x.state === 'down') say(true, 'Nothing answered. Is ', code('download serve'), ' running?');
+    else if (x.state === 'down') say(true, 'Nothing answered. Is ', code('stash serve'), ' running?');
     else say(true, x.message);
   }
 };

@@ -192,7 +192,7 @@ on a rail drag at 1280x800. On a 120 Hz screen, tab 1 to tab 4 takes as long as 
 
 ## 4. CLI (N6)
 
-The command stays `download`. The app's name and arrow are **stash**. [CLI-SCREENS.md](CLI-SCREENS.md) still holds for stdout,
+The command stays `stash`. The app's name and arrow are **stash**. [CLI-SCREENS.md](CLI-SCREENS.md) still holds for stdout,
 exit codes, `--json` and the braille bar. This section changes only what a person sees in a terminal.
 
 ### Name and arrow
@@ -220,8 +220,8 @@ Without UTF-8, both sizes become the plain word `stash`.
 
 | Where | Size |
 | --- | --- |
-| `download help` in a terminal 64 or wider | large |
-| `download` with no words, `download serve`, or help from 36 to 63 wide | small |
+| `stash help` in a terminal 64 or wider | large |
+| `stash` with no words, `stash serve`, or help from 36 to 63 wide | small |
 | Everything else, narrower, or not a terminal | none |
 
 Never animate it. It prints once, with an empty line above and below. The arrow is the accent colour. Its top square and its two
@@ -281,7 +281,7 @@ times a second, and only if a line changed. Skipped links print first: `✕ skip
   ⣦⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂   4%   15 Studio reel, part two              1 MB   1.8 MB/s
   3 running, 24 waiting, 1 failed
 ```
-It ends with `✓ Road trip   40 saved`, or `✕ Road trip   38 of 40 saved, 2 failed` with `download retry 7` under it and exit code
+It ends with `✓ Road trip   40 saved`, or `✕ Road trip   38 of 40 saved, 2 failed` with `stash retry 7` under it and exit code
 1. An empty one is `✕ Nothing to save in this playlist`, also 1, because the contract sets `empty` together with `error`.
 
 **Queue.**
@@ -290,7 +290,7 @@ It ends with `✓ Road trip   40 saved`, or `✕ Road trip   38 of 40 saved, 2 f
   #13  ⣿⣿⣿⣿⣶⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂⠂ 12/40  Road trip                     playlist, 1 failed
   #14  waiting                 Together Forever                     youtube.com
   #15  paused 42%              Studio reel                 instagram.com, 10 MB
-  #9   ✕ failed                Keep Singing                    download retry 9
+  #9   ✕ failed                Keep Singing                    stash retry 9
 ```
 Empty: `Nothing in the queue.` The number comes first because every control takes it.
 
@@ -299,7 +299,7 @@ Empty: `Nothing in the queue.` The number comes first because every control take
   ✓ Whenever You Need Somebody.mp4                          #8, 9 MB, 12 min ago
     ~/Videos/Music
   ✓ Road trip, 38 of 40 saved, 2 failed                      #7, 1.4 GB, 2 h ago
-    ~/Videos/Road trip    download retry 7
+    ~/Videos/Road trip    stash retry 7
   ✕ youtube.com/watch?v=9bZkp7q19f0                                #6, yesterday
     This was removed from the site, or the link is wrong.
 ```
@@ -308,17 +308,17 @@ Empty: `Nothing in the queue.` The number comes first because every control take
 ```text
   ✕ #3 Keep Singing
     The site refused the download.
-    download retry 3
+    stash retry 3
 ```
 What happened, then the one thing to do. The line comes from [section 7](#7-errors-and-empty-states). The engine's own text shows
-only with `--json`, in `download history --json`, or when the code is `internal`. Bad input keeps its plain `error: ` line and exit code 2.
+only with `--json`, in `stash history --json`, or when the code is `internal`. Bad input keeps its plain `error: ` line and exit code 2.
 
 **Help.** Large logo, then today's overview with its headings in bold and its right column dim. Nothing else changes. Topic pages have no logo.
 ```text
-  download <link>          save it here, best quality
+  stash <link>          save it here, best quality
   download                 paste links one after the other
-  download queue           what is waiting and running
-  download help <command>  one command in full
+  stash queue           what is waiting and running
+  stash help <command>  one command in full
 ```
 These four lines come first, before "Usage".
 
@@ -377,7 +377,7 @@ queued #1 https://youtu.be/dQw4w9WgXcQ · video · up to 720p
 #1 failed: The site refused the download.
 ```
 
-**Check:** run every screen at 30, 47, 63, 80 and 120 wide: no line wraps. `download <link> 2>/dev/null` prints paths only. `download <link> 2>&1 | cat -v`
+**Check:** run every screen at 30, 47, 63, 80 and 120 wide: no line wraps. `stash <link> 2>/dev/null` prints paths only. `stash <link> 2>&1 | cat -v`
 shows no `^[`. `NO_COLOR=1` shows no `38;` and no `[2m`. `LC_ALL=C` shows no byte over 127 except inside titles and paths.
 
 ## 5. Browser extension (N8)
@@ -406,7 +406,7 @@ popup. The toolbar badge and menu text say "stash", lowercase.
 | Not a web page | "stash can't use this page." | `Close` | "Open a page with a video, then try again." |
 | Refused | "stash can't use this link." and the row line from section 7 | `Close` | |
 | Never paired | "Connect stash first." | `Connect` | Opens the options page |
-| Not answering | "stash is not running." and "Start `download serve` on this computer." | `Try again` | Link and format stay |
+| Not answering | "stash is not running." and "Start `stash serve` on this computer." | `Try again` | Link and format stay |
 | Token refused | "stash needs a new token." | `Connect` | Opens the options page |
 
 **Right-click menu.** One entry for each place, so the menu holds one or two at a time:
@@ -427,7 +427,7 @@ popup shows what went wrong first, once, with `Try again`. The button's tooltip 
 **Options.** One column, 380 wide: the arrow at 56, "stash", then Address, Token and one button, `Connect`. Labels are 13 sentence case,
 not small capitals. Fields 52 high, corners 26, on `#191919`. Under the button, one line that screen readers announce:
 "Connected. Saves to Downloads/Stash." · "Use an address on this computer, like http://127.0.0.1:8765." · "That token is not right. Run
-`download serve --pair` for a new one." · "Nothing answered. Is `download serve` running?"
+`stash serve --pair` for a new one." · "Nothing answered. Is `stash serve` running?"
 
 **Check:** in Chromium and Firefox: select a paragraph with 3 links, one twice: menu sends 2. Stop the host: menu shows `!`, popup then shows
 "stash is not running." once. The popup never scrolls sideways and stays under 600 high.
@@ -497,7 +497,7 @@ The client picks the words from `error_code`. A code it does not know counts as 
 - `folder_lost` stops the whole Queue. Ask once, in one sheet or dialog. In the web app the folder is on the computer, so the action is Retry.
 - Text is `#FF8A80`. Nothing shakes in the list and no failed row is filled red.
 - `missing_subtitles` is not an error: "Saved without English captions", in `#b4b4b0`. Three or more languages: "Saved without 3 captions".
-- In the CLI the full page line shows, then `download retry 3`, `download remove 3`, or for `folder_lost` `Use --out to pick another folder.`
+- In the CLI the full page line shows, then `stash retry 3`, `stash remove 3`, or for `folder_lost` `Use --out to pick another folder.`
 
 | Empty place | Words | Action |
 | --- | --- | --- |
@@ -566,7 +566,7 @@ Turn the page gray: every state can still be told apart.
 5. A tablet held upright shows the Spotlight beside the list from 680 of content width. Below that, one centred column.
 6. Between 840 and 979 wide, the list is 340 so its page still fits beside it.
 7. In the CLI the logo shows only on help, serve and the empty prompt. Teal is only for the arrow and the prompt.
-8. `download` with no words asks for a link instead of printing the help.
+8. `stash` with no words asks for a link instead of printing the help.
 9. No QR code when pairing.
 10. The extension's popup loses its folder-tab card and blurred picture to match the flat look.
 11. Four sounds, on at first, one switch, no volume. Switching tabs is silent.
@@ -579,6 +579,6 @@ Turn the page gray: every state can still be told apart.
 2. **Title and picture before stashing.** No host method reads them, so on Android and the web the preview can only show the address, the site and the folder. The desktop can ask the engine.
 3. **A partly failed playlist's `state`** is not in the contract. Clients should look at `items.failed`.
 4. **Which sites get "Just this video / Whole playlist".** Without a network call only YouTube's `v=` with `list=` can be recognised.
-5. **The extension only reaches `download serve`.** With only the desktop app running it will say "stash is not running."
+5. **The extension only reaches `stash serve`.** With only the desktop app running it will say "stash is not running."
 6. **Reports** still need a destination (BUILD-REQUIREMENTS, Decisions 1), so "Send a report" cannot ship yet.
 7. **The sounds need a listener**, on a phone speaker first.

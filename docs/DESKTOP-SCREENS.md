@@ -1,6 +1,6 @@
 # stash desktop: screens, states and build
 
-The desktop app lives in `rust/desktop` (crate `download-desktop`, binary `stash`). It is a
+The desktop app lives in `rust/desktop` (crate `stash-desktop`, binary `stash-desktop`). It is a
 GPUI 0.3 window that runs the shared Rust engine in-process: a background runner thread drives
 downloads, and the window follows `Engine::wait_changes` so the pages stay live. The app name is
 lowercase **stash** everywhere, and no page shows it.
@@ -140,8 +140,8 @@ Rust 1.100.1 (Rust 1.97 fails on `gpui-macros` 0.3.0). GPUI is pinned: `gpui = "
 
 ```sh
 cd rust
-cargo +1.100.1 test -p download-desktop
-cargo +1.100.1 build -p download-desktop --release
+cargo +1.100.1 test -p stash-desktop
+cargo +1.100.1 build -p stash-desktop --release
 ./target/release/stash
 ```
 
@@ -168,7 +168,7 @@ which brings `fxc.exe`):
 
 ```sh
 cd rust
-cargo +1.100.1 build -p download-desktop --release
+cargo +1.100.1 build -p stash-desktop --release
 # target\release\stash.exe
 ```
 
@@ -178,7 +178,7 @@ stops in `gpui_renderer_d3d11`'s build script: release builds compile the Direct
 eight `.cso` files from a Windows build's `gpui_renderer_d3d11` `OUT_DIR`:
 
 ```sh
-GPUI_SHADERS_DIR=/path/to/cso cargo +1.100.1 build -p download-desktop --release \
+GPUI_SHADERS_DIR=/path/to/cso cargo +1.100.1 build -p stash-desktop --release \
   --target x86_64-pc-windows-gnu
 ```
 
@@ -191,8 +191,8 @@ toolchain:
 rustup toolchain install 1.100.1
 rustup +1.100.1 target add aarch64-apple-darwin x86_64-apple-darwin
 cd rust
-cargo +1.100.1 build -p download-desktop --release --target aarch64-apple-darwin
-cargo +1.100.1 build -p download-desktop --release --target x86_64-apple-darwin
+cargo +1.100.1 build -p stash-desktop --release --target aarch64-apple-darwin
+cargo +1.100.1 build -p stash-desktop --release --target x86_64-apple-darwin
 lipo -create -output stash \
   target/aarch64-apple-darwin/release/stash target/x86_64-apple-darwin/release/stash
 ```

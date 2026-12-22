@@ -1,4 +1,4 @@
-# Download agent guidance
+# Stash agent guidance
 
 Read `README.md` for implemented status and build requirements. Read `docs/CONTEXT.md` when continuing the research-to-app work; it records the handoff, decisions, and open validation gaps.
 

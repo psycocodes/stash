@@ -49,7 +49,7 @@ function outcome(o, request, fromMenu) {
   if (o.state === 'unpaired') return message('Connect stash first.', null, button('Connect', options));
   if (o.state === 'token') return message('stash needs a new token.', null, button('Connect', options));
   const retry = button('Try again', request ? again : start);
-  if (o.state === 'down') return message('stash is not running.', ['Start ', el('code', {}, 'download serve'), ' on this computer.'],
+  if (o.state === 'down') return message('stash is not running.', ['Start ', el('code', {}, 'stash serve'), ' on this computer.'],
     links.length === 1 && addresses(links), formats(), retry);
   return message('Something went wrong.', o.message, retry);
 }

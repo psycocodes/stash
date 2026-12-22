@@ -1,5 +1,5 @@
 // Settings: grouped cards. Every row works or is not shown: the web page has no notifications, Wi-Fi or
-// background rows because `download serve` has nothing behind them.
+// background rows because `stash serve` has nothing behind them.
 import { $, $$, sv, esc, size, toast, header, sheet } from './util.js';
 import { TIP_URL } from './logic.js';
 
@@ -51,7 +51,7 @@ function groups() {
     android && toggle(IC.hap, 'haptics', 'Haptics', 'A small tick when a download finishes'), toggle(IC.mo, 'less', 'Less motion', 'Fades instead of slides')]],
   ['PRIVACY', [[IC.lock, `Everything stays ${where}`, 'No account, nothing sent anywhere but the site', '']]],
   ['STORAGE', [[IC.disk, 'Space used', used == null ? '…' : `${size(used)} in ${folder}`, '']]],
-  ['ABOUT', [[IC.info, 'Version', esc(ctx.info?.version || '—'), ''], [IC.eng, 'Engine', android ? 'Runs on this phone' : 'Runs on your computer, in download serve', ''], [IC.doc, 'Licenses', 'Fonts under the SIL Open Font License', chev, 'licenses']]]]
+  ['ABOUT', [[IC.info, 'Version', esc(ctx.info?.version || '—'), ''], [IC.eng, 'Engine', android ? 'Runs on this phone' : 'Runs on your computer, in stash serve', ''], [IC.doc, 'Licenses', 'Fonts under the SIL Open Font License', chev, 'licenses']]]]
     .map(([g, rows]) => [g, rows.filter(Boolean)]).filter(([, rows]) => rows.length);
 }
 function rowH([ic, t, sub, right, k]) { return `<div class="sr"${k && k != 'once' ? ` data-r="${k}" role="button" tabindex="0"` : ''}><span class="si">${ic}</span><div><b>${t}</b><small>${sub}</small></div>${right}</div>${k == 'once' && S.atOnce > 5 ? '<p class="wn">More than 5 at once can make your phone warm and slow, and some sites slow you down.</p>' : ''}` }
@@ -97,7 +97,7 @@ function pick(title, note, opts) {
 function baseSheet() {
   const android = ctx.host.kind === 'android', folder = esc(ctx.info?.folder || 'Downloads/Stash');
   const d = sheet('Base folder', `<h2>Base folder</h2><p>Everything stash saves goes in here. Folder rules sort it into folders inside.</p>
- <div class="opts"><div class="opt" aria-pressed="true"><span>${folder}<small>${android ? 'On this phone' : 'On your computer · set with download serve --out'}</small></span><em aria-hidden="true">✓</em></div></div>
+ <div class="opts"><div class="opt" aria-pressed="true"><span>${folder}<small>${android ? 'On this phone' : 'On your computer · set with stash serve --out'}</small></span><em aria-hidden="true">✓</em></div></div>
  ${android ? '<button type="button" class="main" data-c>Choose another folder</button>' : ''}<p class="fine">Changing it only affects new downloads. What you already have stays where it is.</p>`);
   const c = $('[data-c]', d);
   if (c) c.onclick = async () => { try { const r = await ctx.host.chooseFolder(); if (r && r.label) { ctx.info = { ...ctx.info, folder: r.label }; d.close(); draw() } } catch (e) { toast(e.message) } };

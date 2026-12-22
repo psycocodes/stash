@@ -3,7 +3,7 @@
 The stash screens in `web/app/` (onboarding, Home, Download page, Queue, Vault, Settings) are one
 static bundle used by two hosts (Rules included):
 
-- **Web app**: served by `download serve --web web/app` and talking to the `/v1` HTTP API of the
+- **Web app**: served by `stash serve --web web/app` and talking to the `/v1` HTTP API of the
   same process (`src/host-http.js`).
 - **Android app**: loaded from the APK's assets in a WebView, talking to the in-process engine over
   a JavaScript bridge (`src/host-android.js`, Kotlin `StashBridge`).
@@ -137,4 +137,4 @@ The host also owes, with no method:
 in a browser.
 
 Media processing never leaves a device the user owns: the web app only talks to the user's own
-`download serve`, never to a third-party server.
+`stash serve`, never to a third-party server.
