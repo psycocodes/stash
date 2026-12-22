@@ -3,18 +3,26 @@
 //! queues every link and opens the Queue. Values: docs/BUILD-REQUIREMENTS.md "Home" and
 //! docs/UX-GUIDE.md sections 2 and 3.
 
-use crate::field::Key;
+use crate::field::{Field, Key};
 use crate::grow::Grow;
 use crate::queue::trouble;
 use crate::theme::*;
+use crate::timing::{
+    StopPreset, apply_timing, can_choose_part, estimate_part_bytes, fmt_bytes_short,
+    format_part_range, format_timing_clock, is_part_active, is_youtube_url, parse_timing_seconds,
+    part_summary_text, range_step, youtube_url_at,
+};
 use crate::ui::{StashApp, Tab, icon, picture};
 use stash_engine::{ErrorCode, Mode, Options};
 use stash_engine::links::{extract_links, other_links, without_links};
 use stash_engine::rules::MediaType;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ObjectFit, Task, Window, canvas, div, fill, img, point,
-    prelude::*, px, size,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, Task, Window, canvas,
+    div, fill, img, point, prelude::*, px, size,
 };
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -59,6 +67,8 @@ pub enum Col {
     Format,
     Quality,
     Subtitles,
+    Part,
+    StopAfter,
 }
 
 impl Col {
@@ -67,6 +77,8 @@ impl Col {
             Col::Format => "Format",
             Col::Quality => "Quality",
             Col::Subtitles => "Subtitles",
+            Col::Part => "Part",
+            Col::StopAfter => "Stop after",
         }
     }
 
@@ -76,6 +88,8 @@ impl Col {
             Col::Format => if o.mode == Mode::Audio { "Audio" } else { "Video" }.into(),
             Col::Quality => o.max_height.map_or("Best".into(), |h| format!("{h}p")),
             Col::Subtitles => if o.subtitles { "On" } else { "Off" }.into(),
+            Col::Part => "Whole".into(),
+            Col::StopAfter => StopPreset::from_options(o).strip_value().into(),
         }
     }
 
@@ -90,6 +104,8 @@ impl Col {
             Col::Format => [Mode::Video, Mode::Audio].map(|m| with(&|n| n.mode = m)).into(),
             Col::Quality => [None, Some(2160), Some(1440), Some(1080), Some(720), Some(480)].map(|h| with(&|n| n.max_height = h)).into(),
             Col::Subtitles => [true, false].map(|s| with(&|n| n.subtitles = s)).into(),
+            Col::Part => vec![],
+            Col::StopAfter => vec![],
         }
     }
 }
@@ -98,9 +114,22 @@ impl Col {
 pub fn columns(kind: Option<&str>, audio: bool) -> &'static [Col] {
     match kind {
         Some("gif" | "photo" | "file" | "audio") => &[],
+        Some("live") => &[Col::StopAfter],
         _ if audio => &[Col::Format],
         _ => &[Col::Format, Col::Quality, Col::Subtitles],
     }
+}
+
+/// Columns including `Part` when this single video/audio has a known positive duration.
+pub fn columns_for(kind: Option<&str>, audio: bool, duration: Option<u64>, whole_playlist: bool) -> Vec<Col> {
+    if whole_playlist || kind == Some("playlist") {
+        return vec![];
+    }
+    let mut cols = columns(kind, audio).to_vec();
+    if can_choose_part(kind, whole_playlist, duration) {
+        cols.push(Col::Part);
+    }
+    cols
 }
 
 pub struct Home {
@@ -113,8 +142,23 @@ pub struct Home {
     pub picker: Option<(Col, Instant)>,
     /// The card's height on its way to the content's.
     grow: Grow,
-    column_focus: [FocusHandle; 3],
+    column_focus: [FocusHandle; 5],
     choice_focus: [FocusHandle; 6],
+    /// Inline "Part of the video" panel on the link card.
+    pub part_open: bool,
+    pub part_start: Option<f64>,
+    pub part_end: Option<f64>,
+    pub part_error: Option<String>,
+    pub start_field: Field,
+    pub end_field: Field,
+    start_handle_focus: FocusHandle,
+    end_handle_focus: FocusHandle,
+    part_back_focus: FocusHandle,
+    /// Last painted track bounds `(left, width)` for dragging the two-handle bar.
+    track_bounds: Rc<Cell<(f32, f32)>>,
+    dragging_start: Option<bool>,
+    /// Selected stop preset for a live recording.
+    pub stop_preset: StopPreset,
     /// When the bloom began (it plays once, straight out of onboarding).
     pub bloom: Instant,
     /// The coin it grows out of then.
@@ -137,7 +181,45 @@ pub struct Home {
 impl Home {
     pub fn new(draft: Options, cx: &mut App) -> Home {
         // Every other launch starts at rest: the bloom belongs to the first run.
-        Home { words: draft.clone(), picker: None, grow: Grow::default(), column_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)), choice_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)), draft, bloom: Instant::now() - Duration::from_secs(60), from: None, clip: vec![], clip_seen: vec![], whole: false, note: None, probe: Probe::Idle, since: Instant::now(), probe_task: None, thumb_task: None }
+        Home {
+            words: draft.clone(),
+            picker: None,
+            grow: Grow::default(),
+            column_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            choice_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            part_open: false,
+            part_start: None,
+            part_end: None,
+            part_error: None,
+            start_field: Field::new(cx.focus_handle()),
+            end_field: Field::new(cx.focus_handle()),
+            start_handle_focus: cx.focus_handle().tab_stop(true),
+            end_handle_focus: cx.focus_handle().tab_stop(true),
+            part_back_focus: cx.focus_handle().tab_stop(true),
+            track_bounds: Rc::new(Cell::new((0., 1.))),
+            dragging_start: None,
+            stop_preset: StopPreset::None,
+            draft,
+            bloom: Instant::now() - Duration::from_secs(60),
+            from: None,
+            clip: vec![],
+            clip_seen: vec![],
+            whole: false,
+            note: None,
+            probe: Probe::Idle,
+            since: Instant::now(),
+            probe_task: None,
+            thumb_task: None,
+        }
+    }
+
+    pub fn clear_timing(&mut self) {
+        self.part_open = false;
+        self.part_start = None;
+        self.part_end = None;
+        self.part_error = None;
+        self.dragging_start = None;
+        self.stop_preset = StopPreset::None;
     }
 
     /// Back to the preferences: nothing typed, nothing chosen.
@@ -145,6 +227,7 @@ impl Home {
         (self.draft, self.words) = (prefs.clone(), prefs);
         self.whole = false;
         self.picker = None;
+        self.clear_timing();
     }
 
     /// A word typed around the links moves what it names; a choice on the strip stays until one does.
@@ -402,6 +485,7 @@ impl StashApp {
                 if links.is_empty() {
                     self.home.since = Instant::now();
                 }
+                self.home.clear_timing();
                 self.home.probe = Probe::Idle;
                 self.home.probe_task = None;
             }
@@ -409,6 +493,7 @@ impl StashApp {
             Some(url) => {
                 self.home.since = Instant::now();
                 self.home.whole = self.home.words.playlist == Some(true);
+                self.home.clear_timing();
                 self.home.probe = Probe::Loading(url.clone());
                 let Ok(core) = self.core.clone() else { return };
                 self.home.probe_task = Some(cx.spawn(async move |this, cx| {
@@ -467,6 +552,27 @@ impl StashApp {
         if links.len() == 1 && video_in_list(&links[0]) {
             options.playlist = Some(self.home.whole);
         }
+        if typed && links.len() == 1 {
+            if let Some(err) = self.home.part_error.clone() {
+                self.home.note = Some(err);
+                cx.notify();
+                return;
+            }
+            let (kind, duration, _) = self.probe_meta(&links[0]);
+            let now = jiff::Timestamp::now().as_second();
+            let tz = jiff::tz::TimeZone::system();
+            options = apply_timing(
+                &options,
+                kind,
+                duration,
+                self.home.whole,
+                self.home.part_start,
+                self.home.part_end,
+                self.home.stop_preset,
+                now,
+                &tz,
+            );
+        }
         match core.engine.stash(&text, &options, None) {
             Ok(done) if done.jobs.is_empty() => {
                 self.home.note = Some(format!("stash does not support {}.", if done.skipped.len() > 1 { "these links" } else { "this link" }));
@@ -496,8 +602,409 @@ impl StashApp {
         core.engine.route(url, media).unwrap_or_else(|| base_name(&core.settings.lock().unwrap().out_dir))
     }
 
+    /// `(kind, duration, size)` from a ready probe matching `url`.
+    fn probe_meta(&self, url: &str) -> (Option<&'static str>, Option<u64>, Option<u64>) {
+        match &self.home.probe {
+            Probe::Ready(u, p) if u == url => (Some(p.kind), p.duration, p.size),
+            _ => (None, None, None),
+        }
+    }
+
+    pub fn open_part(&mut self, duration: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.home.picker = None;
+        self.home.part_open = true;
+        self.home.part_error = None;
+        let s = self.home.part_start.unwrap_or(0.0).clamp(0.0, duration as f64).round() as u64;
+        let e = self.home.part_end.unwrap_or(duration as f64).clamp(0.0, duration as f64).round() as u64;
+        self.home.start_field.set(format_timing_clock(s));
+        self.home.end_field.set(format_timing_clock(e));
+        self.home.start_field.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub fn close_part(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.home.part_open {
+            self.home.part_open = false;
+            self.home.dragging_start = None;
+            self.home.column_focus[Col::Part as usize].focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    fn apply_part_fields(&mut self, duration: u64) {
+        let df = duration as f64;
+        let start = match parse_timing_seconds(&self.home.start_field.text) {
+            Some(v) => v,
+            None => {
+                self.home.part_error = Some("Enter start as 90, 1:30 or 1:02:03".into());
+                return;
+            }
+        };
+        let end = match parse_timing_seconds(&self.home.end_field.text) {
+            Some(v) => v,
+            None => {
+                self.home.part_error = Some("Enter end as 90, 1:30 or 1:02:03".into());
+                return;
+            }
+        };
+        if start >= df {
+            self.home.part_error = Some(format!("Start must be before {}", format_timing_clock(duration)));
+            return;
+        }
+        let end = end.min(df);
+        if end - start < 0.1 {
+            self.home.part_error = Some("End must come after start".into());
+            return;
+        }
+        self.home.part_error = None;
+        self.home.part_start = (start > 0.0).then_some(start);
+        self.home.part_end = (end < df).then_some(end);
+    }
+
+    fn set_part_range(&mut self, start: u64, end: u64, duration: u64) {
+        let d = duration.max(1);
+        let ns = start.min(d.saturating_sub(1));
+        let ne = end.clamp(ns + 1, d);
+        self.home.part_start = (ns > 0).then_some(ns as f64);
+        self.home.part_end = (ne < d).then_some(ne as f64);
+        self.home.start_field.set(format_timing_clock(ns));
+        self.home.end_field.set(format_timing_clock(ne));
+        self.home.part_error = None;
+    }
+
+    fn use_whole_video(&mut self, duration: u64, cx: &mut Context<Self>) {
+        self.home.part_start = None;
+        self.home.part_end = None;
+        self.home.part_error = None;
+        self.home.start_field.set("0:00");
+        self.home.end_field.set(format_timing_clock(duration));
+        cx.notify();
+    }
+
+    fn part_range_drag(&mut self, x: f32, duration: u64, cx: &mut Context<Self>) {
+        let Some(is_start) = self.home.dragging_start else { return };
+        let (left, width) = self.home.track_bounds.get();
+        let frac = ((x - left) / width.max(1.)).clamp(0., 1.);
+        let sec = (frac * duration as f32).round() as u64;
+        let cur_s = self.home.part_start.unwrap_or(0.0).round() as u64;
+        let cur_e = self.home.part_end.unwrap_or(duration as f64).round() as u64;
+        if is_start {
+            self.set_part_range(sec.min(cur_e.saturating_sub(1)), cur_e, duration);
+        } else {
+            self.set_part_range(cur_s, sec.max(cur_s + 1).min(duration), duration);
+        }
+        cx.notify();
+    }
+
+    /// Inline "Part of the video" panel inside the link card, sized strictly to its content.
+    fn part_panel(&self, url: &str, duration: u64, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let line = rgb(0x303030);
+        let df = duration as f64;
+        let start_s = self.home.part_start.unwrap_or(0.0).clamp(0.0, df);
+        let end_s = self.home.part_end.unwrap_or(df).clamp(start_s, df);
+        let start_frac = (start_s / df.max(1.0)) as f32;
+        let end_frac = (end_s / df.max(1.0)) as f32;
+        let summary = part_summary_text(self.home.part_start, self.home.part_end, Some(duration));
+        let yt = is_youtube_url(url);
+        let url_for_yt = url.to_string();
+        let step = range_step(duration);
+        let bounds_cell = self.home.track_bounds.clone();
+        let bounds_drag = self.home.track_bounds.clone();
+
+        let field_box = |id: &'static str, label: &'static str, field: &Field, is_start: bool, cx: &mut Context<Self>| {
+            let focused = field.focus.is_focused(window);
+            let bad = self.home.part_error.is_some();
+            div()
+                .id(id)
+                .track_focus(&field.focus)
+                .tab_index(0)
+                .flex_1()
+                .min_w_0()
+                .px(px(12.))
+                .py(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .cursor_text()
+                .when(!is_start, |d| d.border_l_1().border_color(line))
+                .when(focused, |d| d.bg(rgb(0x262626)))
+                .child(div().font_family(MONO).text_size(px(10.)).text_color(rgb(if bad { RED_SOFT } else { T3 })).child(label))
+                .child(div().font_family(MONO).text_size(px(16.)).font_weight(FontWeight::MEDIUM).child(field.view(
+                    focused,
+                    "0:00",
+                    |d| d.text_color(rgb(TEXT)),
+                    |d| d.text_color(rgb(T3)),
+                    rgb(ACCENT),
+                )))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    if is_start {
+                        this.home.start_field.focus.focus(window, cx);
+                    } else {
+                        this.home.end_field.focus.focus(window, cx);
+                    }
+                    cx.notify();
+                }))
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                    let f = if is_start { &mut this.home.start_field } else { &mut this.home.end_field };
+                    match f.key(e) {
+                        Key::Changed => {
+                            this.apply_part_fields(duration);
+                            cx.notify();
+                        }
+                        Key::Moved => cx.notify(),
+                        Key::Submit => {
+                            this.apply_part_fields(duration);
+                            if this.home.part_error.is_none() {
+                                this.stash(window, cx);
+                            } else {
+                                cx.notify();
+                            }
+                        }
+                        Key::Escape => this.close_part(window, cx),
+                        Key::Ignored => {}
+                    }
+                }))
+        };
+
+        let track = div()
+            .id("part-track")
+            .relative()
+            .h(px(28.))
+            .w_full()
+            .cursor_pointer()
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        let pad = 9.0f32;
+                        let left = f32::from(bounds.origin.x) + pad;
+                        let width = (f32::from(bounds.size.width) - pad * 2.0).max(1.0);
+                        bounds_cell.set((left, width));
+                        (left, f32::from(bounds.origin.y) + f32::from(bounds.size.height) / 2.0, width)
+                    },
+                    move |_, (left, cy, width), window, _| {
+                        let h = 4.0f32;
+                        let bg = Bounds { origin: point(px(left), px(cy - h / 2.0)), size: size(px(width), px(h)) };
+                        window.paint_quad(fill(bg, rgb(0x3a3a3a)).corner_radii(px(2.0)));
+                        let sx = left + width * start_frac;
+                        let ex = left + width * end_frac;
+                        let active = Bounds { origin: point(px(sx), px(cy - h / 2.0)), size: size(px((ex - sx).max(2.0)), px(h)) };
+                        window.paint_quad(fill(active, rgb(TEXT)).corner_radii(px(2.0)));
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                let (left, width) = bounds_drag.get();
+                let x = f32::from(e.position.x);
+                let sx = left + width * start_frac;
+                let ex = left + width * end_frac;
+                let ds = (x - sx).abs();
+                let de = (x - ex).abs();
+                let is_start = if ds <= de { !(ds == de && x > ex) } else { false };
+                this.home.dragging_start = Some(is_start);
+                this.part_range_drag(x, duration, cx);
+            }))
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                if this.home.dragging_start.is_some() {
+                    this.part_range_drag(f32::from(e.position.x), duration, cx);
+                }
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| {
+                this.home.dragging_start = None;
+            }))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| {
+                this.home.dragging_start = None;
+            }));
+
+        let handle = |id: &'static str, label: &'static str, focus: &FocusHandle, frac: f32, is_start: bool, cx: &mut Context<Self>| {
+            let focused = focus.is_focused(window);
+            let left_pct = (frac * 100.0).clamp(0.0, 100.0);
+            div()
+                .id(id)
+                .role(gpui::Role::Slider)
+                .aria_label(label)
+                .track_focus(focus)
+                .tab_index(0)
+                .absolute()
+                .top(px(5.))
+                .left(gpui::relative(left_pct / 100.0))
+                .ml(px(-9.))
+                .w(px(18.))
+                .h(px(18.))
+                .rounded(px(9.))
+                .bg(rgb(TEXT))
+                .border_2()
+                .border_color(rgb(if focused { ACCENT } else { 0x1d1d1d }))
+                .cursor_pointer()
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                    let s = this.home.part_start.unwrap_or(0.0).round() as u64;
+                    let en = this.home.part_end.unwrap_or(duration as f64).round() as u64;
+                    let delta = if e.keystroke.modifiers.shift { 1 } else { step };
+                    match e.keystroke.key.as_str() {
+                        "left" | "down" => {
+                            if is_start {
+                                this.set_part_range(s.saturating_sub(delta), en, duration);
+                            } else {
+                                this.set_part_range(s, en.saturating_sub(delta).max(s + 1), duration);
+                            }
+                            cx.notify();
+                        }
+                        "right" | "up" => {
+                            if is_start {
+                                this.set_part_range((s + delta).min(en.saturating_sub(1)), en, duration);
+                            } else {
+                                this.set_part_range(s, (en + delta).min(duration), duration);
+                            }
+                            cx.notify();
+                        }
+                        "home" => {
+                            if is_start {
+                                this.set_part_range(0, en, duration);
+                            } else {
+                                this.set_part_range(s, s + 1, duration);
+                            }
+                            cx.notify();
+                        }
+                        "end" => {
+                            if is_start {
+                                this.set_part_range(en.saturating_sub(1), en, duration);
+                            } else {
+                                this.set_part_range(s, duration, duration);
+                            }
+                            cx.notify();
+                        }
+                        _ => {}
+                    }
+                }))
+        };
+
+        let track = track
+            .child(handle("part-start-handle", "Start time", &self.home.start_handle_focus, start_frac, true, cx))
+            .child(handle("part-end-handle", "End time", &self.home.end_handle_focus, end_frac, false, cx));
+
+        let actions = div()
+            .rounded(px(14.))
+            .border_1()
+            .border_color(line)
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .when(yt, |d| {
+                d.child(
+                    div()
+                        .id("part-find-yt")
+                        .role(gpui::Role::Button)
+                        .aria_label("Find the time on YouTube")
+                        .tab_index(0)
+                        .h(px(38.))
+                        .px(px(12.))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(13.5))
+                        .cursor_pointer()
+                        .border_b_1()
+                        .border_color(line)
+                        .hover(|s| s.bg(rgb(0x242424)))
+                        .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
+                        .child("Find the time on YouTube")
+                        .child(icon("open", 13., T3))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            let target = youtube_url_at(&url_for_yt, this.home.part_start);
+                            cx.open_url(&target);
+                        })),
+                )
+            })
+            .child(
+                div()
+                    .id("part-whole")
+                    .role(gpui::Role::Button)
+                    .aria_label("Use the whole video")
+                    .tab_index(0)
+                    .h(px(38.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .text_size(px(13.5))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(0x242424)))
+                    .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
+                    .child("Use the whole video")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.use_whole_video(duration, cx))),
+            );
+
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("part-back")
+                            .role(gpui::Role::Button)
+                            .aria_label("Back")
+                            .track_focus(&self.home.part_back_focus)
+                            .tab_index(0)
+                            .w(px(26.))
+                            .h(px(26.))
+                            .rounded(px(13.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(rgb(0x2a2a2a)))
+                            .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
+                            .child(icon("back", 15., TEXT))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_part(window, cx))),
+                    )
+                    .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Part of the video"))
+                    .child(div().flex_1())
+                    .child(div().font_family(MONO).text_size(px(10.)).text_color(rgb(T3)).child("FROM AND TO")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .rounded(px(14.))
+                    .border_1()
+                    .border_color(if self.home.part_error.is_some() { rgb(RED_SOFT) } else { line })
+                    .overflow_hidden()
+                    .child(field_box("part-start", "START", &self.home.start_field, true, cx))
+                    .child(field_box("part-end", "END", &self.home.end_field, false, cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(track)
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .font_family(MONO)
+                            .text_size(px(11.))
+                            .text_color(rgb(T3))
+                            .child("0:00")
+                            .child(format_timing_clock(duration)),
+                    ),
+            )
+            .child(match &self.home.part_error {
+                Some(err) => div().text_size(px(12.5)).text_color(rgb(RED_SOFT)).child(err.clone()),
+                None => div().text_size(px(12.5)).text_color(rgb(T2)).child(summary),
+            })
+            .child(actions)
+    }
+
     /// The card above the bar: one link with its picture, or the list of several.
-    fn preview(&self, links: &[String], cx: &mut Context<Self>) -> Div {
+    fn preview(&self, links: &[String], window: &mut Window, cx: &mut Context<Self>) -> Div {
         // What goes inside the card; the card itself is drawn by the page, as tall as this.
         let card = div().flex().flex_col().gap(px(10.)).p(px(10.));
         if links.len() > 1 {
@@ -514,16 +1021,17 @@ impl StashApp {
                         .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(host_of(l)))
                         .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(T2)).child(l.clone()))
                 })))
-                .children(self.strip(None, cx));
+                .children(self.strip(None, None, false, cx));
         }
         let url = &links[0];
         let host = host_of(url);
         let audio = self.home.draft.mode == Mode::Audio;
         let listed = video_in_list(url);
-        let (mut title, mut length, mut playlist, mut failed, mut kind) = (url.clone(), None, false, None, None);
+        let (mut title, mut length, mut duration, mut playlist, mut failed, mut kind) = (url.clone(), None, None, false, None, None);
         match &self.home.probe {
             Probe::Ready(u, p) if u == url => {
                 title = p.title.clone();
+                duration = p.duration;
                 length = p.duration.map(fmt_duration);
                 playlist = p.kind == "playlist";
                 kind = Some(p.kind);
@@ -532,16 +1040,36 @@ impl StashApp {
             _ => {}
         }
         let playlist = playlist || (listed && self.home.whole);
+        let part_eligible = can_choose_part(kind, playlist, duration);
+        let chosen_part = part_eligible
+            .then(|| format_part_range(self.home.part_start, self.home.part_end, duration))
+            .flatten();
         let media = if playlist { MediaType::Playlist } else if audio { MediaType::Audio } else { MediaType::Video };
-        let line = format!("{}{host}, goes to {}", if playlist { "Playlist, " } else { "" }, self.goes_to(url, media));
+        let line = if kind == Some("live") {
+            format!("Live now, {host}, goes to {}", self.goes_to(url, media))
+        } else {
+            format!("{}{host}, goes to {}", if playlist { "Playlist, " } else { "" }, self.goes_to(url, media))
+        };
         let tile = div().relative().w(px(128.)).h(px(72.)).rounded(px(14.)).flex_none().overflow_hidden().bg(rgb(0x2a2a2a));
         let tile = match self.thumbs.get(url) {
             Some(i) => tile.child(img(i.clone()).size_full().rounded(px(14.)).object_fit(ObjectFit::Cover)),
             None => tile.flex().items_center().justify_center().child(icon("link", 22., T3)),
         };
-        let tile = tile.when_some(length, |d, l| {
-            d.child(div().absolute().right(px(6.)).bottom(px(6.)).px(px(6.)).py(px(1.)).rounded(px(6.)).bg(rgba_a(0x000000, 0.66)).font_family(MONO).text_size(px(11.)).child(l))
+        let tile = tile.when_some(length.clone(), |d, l| {
+            let badge = match &chosen_part {
+                Some(range) => format!("{range} \u{00b7} {l}"),
+                None => l,
+            };
+            d.child(div().absolute().right(px(6.)).bottom(px(6.)).px(px(6.)).py(px(1.)).rounded(px(6.)).bg(rgba_a(0x000000, 0.66)).font_family(MONO).text_size(px(11.)).child(badge))
         });
+        let tile = tile.when(kind == Some("live"), |d| {
+            d.child(div().absolute().right(px(6.)).top(px(6.)).px(px(6.)).py(px(1.)).rounded(px(6.)).bg(rgba_a(RED, 0.9)).font_family(MONO).text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).child("LIVE"))
+        });
+        let body = if self.home.part_open && part_eligible {
+            Some(self.part_panel(url, duration.unwrap_or(0), window, cx))
+        } else {
+            self.strip(kind.filter(|_| !playlist), duration, playlist, cx)
+        };
         card.child(
             div()
                 .flex()
@@ -582,21 +1110,29 @@ impl StashApp {
                     .child(label)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.home.whole = whole;
+                        if whole {
+                            this.home.part_open = false;
+                        }
                         cx.notify();
                     }))
             };
             card.child(div().flex().h(px(40.)).p(px(4.)).rounded(px(20.)).bg(rgb(S3)).child(half("pv-one", "Just this video", false, cx)).child(half("pv-all", "Whole playlist", true, cx)))
         })
-        .children(self.strip(kind.filter(|_| !playlist), cx))
+        .children(body)
     }
 
-    /// Format, Quality and Subtitles, on the card; each opens its choices.
-    fn strip(&self, kind: Option<&str>, cx: &mut Context<Self>) -> Option<Div> {
-        let cols = columns(kind, self.home.draft.mode == Mode::Audio);
+    /// Format, Quality, Subtitles, Part and Stop after, on the card; each opens its choices.
+    fn strip(&self, kind: Option<&str>, duration: Option<u64>, whole_playlist: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let cols = columns_for(kind, self.home.draft.mode == Mode::Audio, duration, whole_playlist);
         let line = rgb(0x303030);
         (!cols.is_empty()).then(|| {
             div().flex_none().flex().h(px(STRIP_H)).rounded(px(14.)).border_1().border_color(line).children(cols.iter().enumerate().map(|(i, &col)| {
-                let value = col.value(&self.home.draft);
+                let value = match col {
+                    Col::Part => format_part_range(self.home.part_start, self.home.part_end, duration)
+                        .unwrap_or_else(|| "Whole".into()),
+                    Col::StopAfter => self.home.stop_preset.strip_value().into(),
+                    _ => col.value(&self.home.draft),
+                };
                 div()
                     .id(("strip", col as usize))
                     .role(gpui::Role::Button)
@@ -617,16 +1153,28 @@ impl StashApp {
                     .hover(|s| s.bg(rgb(0x222222)))
                     .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
                     .child(div().font_family(MONO).text_size(px(10.)).text_color(rgb(T3)).child(col.name().to_uppercase()))
-                    .child(div().flex().items_center().gap(px(4.)).font_weight(FontWeight::MEDIUM).child(value).child(icon("down", 12., T3)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_picker(col, window, cx)))
+                    .child(div().flex().items_center().gap(px(4.)).font_weight(FontWeight::MEDIUM).truncate().child(value).child(icon("down", 12., T3)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match col {
+                        Col::Part => {
+                            if let Some(d) = duration.filter(|&d| d > 0) {
+                                this.open_part(d, window, cx);
+                            }
+                        }
+                        _ => this.open_picker(col, window, cx),
+                    }))
             }))
         })
     }
 
     fn open_picker(&mut self, col: Col, window: &mut Window, cx: &mut Context<Self>) {
+        self.home.part_open = false;
         self.home.picker = Some((col, Instant::now()));
-        let now = col.value(&self.home.draft);
-        let at = col.choices(&self.home.draft).iter().position(|o| col.value(o) == now).unwrap_or(0);
+        let at = if col == Col::StopAfter {
+            StopPreset::ALL.iter().position(|&p| p == self.home.stop_preset).unwrap_or(0)
+        } else {
+            let now = col.value(&self.home.draft);
+            col.choices(&self.home.draft).iter().position(|o| col.value(o) == now).unwrap_or(0)
+        };
         self.home.choice_focus[at].focus(window, cx);
         cx.notify();
     }
@@ -643,48 +1191,94 @@ impl StashApp {
     fn picker_menu(&mut self, cols: &[Col], dock_left: f32, dock_w: f32, h: f32, above: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (col, opened) = self.home.picker?;
         let i = cols.iter().position(|&c| c == col)?;
-        let choices = col.choices(&self.home.draft);
-        let (now, n) = (col.value(&self.home.draft), choices.len());
-        let rows = choices
-            .into_iter()
-            .enumerate()
-            .map(|(k, options)| {
-                let value = col.value(&options);
-                let on = value == now;
-                div()
-                    .id(("choice", k))
-                    .role(gpui::Role::Button)
-                    .aria_label(format!("{}: {value}", col.name()))
-                    .track_focus(&self.home.choice_focus[k])
-                    .tab_index(0)
-                    .h(px(CHOICE_H))
-                    .px(px(10.))
-                    .rounded(px(12.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_size(px(13.5))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgba_a(0xffffff, 0.05)))
-                    .focus_visible(|s| s.bg(rgba_a(0xffffff, 0.09)))
-                    .child(value)
-                    .when(on, |d| d.child(icon("check", 14., TEXT)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.home.draft = options.clone();
-                        this.close_picker(window, cx);
-                    }))
-                    .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
-                        let next = match e.keystroke.key.as_str() {
-                            "down" => (k + 1) % n,
-                            "up" => (k + n - 1) % n,
-                            _ => return,
-                        };
-                        this.home.choice_focus[next].focus(window, cx);
-                        cx.notify();
-                    }))
-                    .into_any_element()
-            })
-            .collect();
+        let (rows, n): (Vec<AnyElement>, usize) = if col == Col::StopAfter {
+            let n = StopPreset::ALL.len();
+            let now = self.home.stop_preset;
+            let rows = StopPreset::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(k, preset)| {
+                    let on = preset == now;
+                    div()
+                        .id(("choice", k))
+                        .role(gpui::Role::Button)
+                        .aria_label(format!("{}: {}", col.name(), preset.row_label()))
+                        .track_focus(&self.home.choice_focus[k])
+                        .tab_index(0)
+                        .h(px(CHOICE_H))
+                        .px(px(10.))
+                        .rounded(px(12.))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(13.5))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgba_a(0xffffff, 0.05)))
+                        .focus_visible(|s| s.bg(rgba_a(0xffffff, 0.09)))
+                        .child(preset.row_label())
+                        .when(on, |d| d.child(icon("check", 14., TEXT)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.home.stop_preset = preset;
+                            this.close_picker(window, cx);
+                        }))
+                        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                            let next = match e.keystroke.key.as_str() {
+                                "down" => (k + 1) % n,
+                                "up" => (k + n - 1) % n,
+                                _ => return,
+                            };
+                            this.home.choice_focus[next].focus(window, cx);
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                })
+                .collect();
+            (rows, n)
+        } else {
+            let choices = col.choices(&self.home.draft);
+            let (now, n) = (col.value(&self.home.draft), choices.len());
+            let rows = choices
+                .into_iter()
+                .enumerate()
+                .map(|(k, options)| {
+                    let value = col.value(&options);
+                    let on = value == now;
+                    div()
+                        .id(("choice", k))
+                        .role(gpui::Role::Button)
+                        .aria_label(format!("{}: {value}", col.name()))
+                        .track_focus(&self.home.choice_focus[k])
+                        .tab_index(0)
+                        .h(px(CHOICE_H))
+                        .px(px(10.))
+                        .rounded(px(12.))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(13.5))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgba_a(0xffffff, 0.05)))
+                        .focus_visible(|s| s.bg(rgba_a(0xffffff, 0.09)))
+                        .child(value)
+                        .when(on, |d| d.child(icon("check", 14., TEXT)))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.home.draft = options.clone();
+                            this.close_picker(window, cx);
+                        }))
+                        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                            let next = match e.keystroke.key.as_str() {
+                                "down" => (k + 1) % n,
+                                "up" => (k + n - 1) % n,
+                                _ => return,
+                            };
+                            this.home.choice_focus[next].focus(window, cx);
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                })
+                .collect();
+            (rows, n)
+        };
         let x = dock_left + 10. + i as f32 * (dock_w - 20.) / cols.len() as f32;
         // The strip is the card's last child, 10 inside it.
         let y = h - (above + 10. + STRIP_H + 6.) - (n as f32 * CHOICE_H + 14.);
@@ -775,15 +1369,35 @@ impl StashApp {
             .when(!hide_text, |d| {
                 d.child(self.link.view(focused, if clip > 0 { "or type a link" } else { "Paste a link" }, |d| d.text_color(rgb(TEXT)), |d| d.text_color(rgb(0xa0a09c)), rgb(TEXT)))
             });
-        let label = button_label(count);
+        let (probe_kind, probe_dur, probe_size) = if typed && links.len() == 1 {
+            self.probe_meta(&links[0])
+        } else {
+            (None, None, None)
+        };
+        let is_live = probe_kind == Some("live");
+        let part_active = can_choose_part(probe_kind, self.home.whole, probe_dur)
+            && is_part_active(self.home.part_start, self.home.part_end, probe_dur);
+        let (label, detail): (String, Option<String>) = if is_live {
+            ("Record live".into(), self.home.stop_preset.button_detail().map(String::from))
+        } else if part_active {
+            let est = estimate_part_bytes(probe_size, self.home.part_start, self.home.part_end, probe_dur)
+                .map(fmt_bytes_short);
+            ("Stash this part".into(), est)
+        } else {
+            (button_label(count), None)
+        };
+        let aria = match &detail {
+            Some(d) => format!("{label} {d}"),
+            None => label.clone(),
+        };
         let go = div()
             .id("go")
             .role(gpui::Role::Button)
-            .aria_label(label.clone())
+            .aria_label(aria)
             .tab_index(0)
             .flex_none()
             .h(px(44.))
-            .px(px(if count > 1 { 18. } else { 26. }))
+            .px(px(if count > 1 || detail.is_some() { 18. } else { 26. }))
             .rounded(px(22.))
             .bg(rgb(TEXT))
             .text_color(rgb(0x0e0e0e))
@@ -791,11 +1405,14 @@ impl StashApp {
             .font_weight(FontWeight::SEMIBOLD)
             .flex()
             .items_center()
+            .gap(px(6.))
             .whitespace_nowrap()
             .cursor_pointer()
             .hover(|s| s.bg(rgb(0xffffff)))
             .focus_visible(|s| s.border_2().border_color(rgb(ACCENT)))
+            .when(is_live, |d| d.child(div().w(px(7.)).h(px(7.)).rounded(px(4.)).bg(rgb(RED))))
             .child(label)
+            .when_some(detail, |d, det| d.child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(rgb(0x5a5a5a)).child(det)))
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.stash(window, cx)));
         // Out of onboarding the bar rises into place once the coin has opened.
         let rise = if from.is_some() { ease_in(prog(t, 0.56, 0.56)) } else { 1. };
@@ -818,7 +1435,7 @@ impl StashApp {
         // The card slides up 14 as it fades in.
         let e = if still { 1. } else { ease_in(prog(self.home.since.elapsed().as_secs_f32(), 0., 0.38)) };
         let card = (typed && !links.is_empty()).then(|| {
-            let content = self.preview(&links, cx);
+            let content = self.preview(&links, window, cx);
             let card = self.home.grow.wrap(div().rounded(px(22.)).bg(rgb(0x1d1d1d)), 0., content, still, window);
             dock().bottom(px(above - 14. * (1. - e))).opacity(e).child(card)
         });
@@ -826,11 +1443,9 @@ impl StashApp {
             self.home.grow = Grow::default();
         }
         let menu = card.is_some().then(|| {
-            let kind = match &self.home.probe {
-                Probe::Ready(u, p) if links.len() == 1 && *u == links[0] && p.kind != "playlist" && !self.home.whole => Some(p.kind),
-                _ => None,
-            };
-            self.picker_menu(columns(kind, self.home.draft.mode == Mode::Audio), dock_left, dock_w, h, above, window, cx)
+            let (kind, dur, _) = if links.len() == 1 { self.probe_meta(&links[0]) } else { (None, None, None) };
+            let cols = columns_for(kind.filter(|&k| k != "playlist"), self.home.draft.mode == Mode::Audio, dur, self.home.whole);
+            self.picker_menu(&cols, dock_left, dock_w, h, above, window, cx)
         });
         let note = self.home.note.clone().filter(|_| card.is_none()).map(|n| dock().bottom(px(above)).flex().justify_center().text_size(px(13.)).text_color(rgb(T2)).child(n));
 
@@ -912,6 +1527,16 @@ mod tests {
             assert!(col.choices(&o).iter().all(|c| c.validate().is_ok()));
         }
         assert_eq!(Col::Quality.value(&Options { max_height: Some(360), ..o.clone() }), "360p");
+        assert_eq!(columns_for(Some("video"), false, Some(2530), false), vec![Col::Format, Col::Quality, Col::Subtitles, Col::Part]);
+        assert_eq!(columns_for(Some("video"), true, Some(2530), false), vec![Col::Format, Col::Part]);
+        assert_eq!(columns_for(Some("audio"), false, Some(180), false), vec![Col::Part]);
+        assert_eq!(columns_for(Some("live"), false, None, false), vec![Col::StopAfter]);
+        assert!(columns_for(Some("video"), false, None, false).iter().all(|c| *c != Col::Part));
+        assert!(columns_for(Some("video"), false, Some(2530), true).is_empty());
+        assert!(columns_for(Some("playlist"), false, Some(2530), false).is_empty());
+        for kind in ["gif", "photo", "file"] {
+            assert!(columns_for(Some(kind), false, Some(10), false).is_empty(), "{kind}");
+        }
     }
 
     #[test]

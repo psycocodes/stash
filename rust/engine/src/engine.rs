@@ -56,7 +56,7 @@ pub struct Probe {
     pub thumbnail: Option<String>,
     /// Seconds.
     pub duration: Option<u64>,
-    /// `video`, `audio`, `photo`, `gif`, `file` or `playlist`.
+    /// `video`, `audio`, `photo`, `gif`, `file`, `live` or `playlist`.
     pub kind: &'static str,
     /// A playlist's length.
     pub count: Option<usize>,
@@ -79,7 +79,9 @@ impl From<Extracted> for Probe {
             },
             Extracted::Media(m) => {
                 let any = |f: fn(&crate::model::Format) -> bool| m.formats.iter().any(f);
-                let kind = if any(|f| f.animated_gif || f.ext == "gif") {
+                let kind = if crate::extract::is_live(&m) {
+                    "live"
+                } else if any(|f| f.animated_gif || f.ext == "gif") {
                     "gif"
                 } else if any(|f| f.has_video()) {
                     "video"

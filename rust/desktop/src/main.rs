@@ -24,6 +24,7 @@ mod rail;
 mod rules_ui;
 mod settings_ui;
 mod theme;
+mod timing;
 mod ui;
 mod vault_sheets;
 mod vault_ui;

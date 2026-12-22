@@ -395,6 +395,8 @@ impl StashApp {
         if self.home.picker.is_some() {
             // The focus goes back to its column, not to the window.
             return self.close_picker(window, cx);
+        } else if self.home.part_open {
+            return self.close_part(window, cx);
         } else if self.settings_ui.ask.is_some() {
             self.close_ask(cx);
         } else if self.vault.over.dialog.is_some() {
