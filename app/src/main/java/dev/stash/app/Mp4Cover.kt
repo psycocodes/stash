@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import java.io.DataOutputStream
 import java.io.File

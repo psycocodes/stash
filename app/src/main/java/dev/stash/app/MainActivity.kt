@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.Manifest
 import android.animation.ValueAnimator
@@ -519,7 +519,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        const val ACTION_QUEUE = "dev.download.app.QUEUE"
+        const val ACTION_QUEUE = "dev.stash.app.QUEUE"
         const val EXTRA_JOB_ID = "jobId"
         const val EXTRA_CARD_TRANSITION = "cardTransition"
         private const val NO_JOB = -1L

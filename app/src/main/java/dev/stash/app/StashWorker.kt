@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.app.Notification
 import android.app.NotificationManager

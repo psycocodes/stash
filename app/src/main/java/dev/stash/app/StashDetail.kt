@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.content.Context
 import android.graphics.Bitmap

@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.animation.ValueAnimator
 import android.content.Context

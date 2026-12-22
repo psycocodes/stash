@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.content.Context
 import android.content.Intent
@@ -36,8 +36,8 @@ class ShareRequest internal constructor(
 data class ShareReceipt(val jobId: Long?, val imported: Int = 0, val failed: Int = 0)
 
 object ShareProbe {
-    const val QUEUE = "dev.download.app.QUEUE"
-    internal const val READY = "dev.download.app.STASH_READY"
+    const val QUEUE = "dev.stash.app.QUEUE"
+    internal const val READY = "dev.stash.app.STASH_READY"
     internal const val REQUEST_ID = "stashRequest"
     private const val RETENTION_MS = 7L * 24 * 60 * 60 * 1000
     private val coordinator = Executors.newFixedThreadPool(2)

@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "download"
+rootProject.name = "stash"
 include(":app")

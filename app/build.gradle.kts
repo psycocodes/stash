@@ -3,14 +3,14 @@ plugins {
 }
 
 android {
-    namespace = "dev.download.app"
+    namespace = "dev.stash.app"
     compileSdk {
         version = release(37)
     }
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "dev.download.app"
+        applicationId = "dev.stash.app"
         minSdk = 29
         targetSdk = 36
         versionCode = 2
@@ -77,7 +77,7 @@ val cargoBuild = tasks.register<Exec>("cargoBuild") {
     commandLine(
         "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "29",
         "-o", rustOut.get().asFile.absolutePath,
-        "build", "--release", "-p", "download-android",
+        "build", "--release", "-p", "stash-android",
     )
     inputs.dir(rustDir.dir("engine/src"))
     inputs.dir(rustDir.dir("android/src"))

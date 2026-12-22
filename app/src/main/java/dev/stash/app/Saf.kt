@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.content.ContentResolver
 import android.net.Uri

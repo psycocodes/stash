@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.content.Context
 import org.json.JSONObject
@@ -8,7 +8,7 @@ class CoreError(message: String) : Exception(message)
 /** JNI bridge to the shared Rust engine (rust/android). Calls exchange JSON strings. */
 object Core {
     init {
-        System.loadLibrary("download_core")
+        System.loadLibrary("stash_core")
     }
 
     @JvmStatic external fun init(dir: String, caps: String): String

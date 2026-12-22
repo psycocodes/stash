@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -485,7 +485,7 @@ class HostActivity : Activity() {
         const val DOMAIN = WebViewAssetLoader.DEFAULT_DOMAIN
         const val START_URL = "https://$DOMAIN/assets/ui/index.html"
         const val ACTION_QUEUE = ShareProbe.QUEUE
-        const val ACTION_SETUP = "dev.download.app.SETUP"
+        const val ACTION_SETUP = "dev.stash.app.SETUP"
         const val EXTRA_JOB_ID = "jobId"
         const val EXTRA_SECTION = "section"
         private const val STATE_SHARE = "pendingShare"

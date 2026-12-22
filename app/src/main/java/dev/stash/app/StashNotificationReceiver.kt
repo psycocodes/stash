@@ -1,4 +1,4 @@
-package dev.download.app
+package dev.stash.app
 
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -112,12 +112,12 @@ class StashNotificationReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_PAUSE = "dev.download.app.ACTION_PAUSE"
-        const val ACTION_RESUME = "dev.download.app.ACTION_RESUME"
-        const val ACTION_CANCEL = "dev.download.app.ACTION_CANCEL"
-        const val ACTION_STOP_LIVE = "dev.download.app.ACTION_STOP_LIVE"
-        const val ACTION_RETRY = "dev.download.app.ACTION_RETRY"
-        const val ACTION_STASH_READY = "dev.download.app.ACTION_STASH_READY"
+        const val ACTION_PAUSE = "dev.stash.app.ACTION_PAUSE"
+        const val ACTION_RESUME = "dev.stash.app.ACTION_RESUME"
+        const val ACTION_CANCEL = "dev.stash.app.ACTION_CANCEL"
+        const val ACTION_STOP_LIVE = "dev.stash.app.ACTION_STOP_LIVE"
+        const val ACTION_RETRY = "dev.stash.app.ACTION_RETRY"
+        const val ACTION_STASH_READY = "dev.stash.app.ACTION_STASH_READY"
         const val EXTRA_JOB_IDS = "jobIds"
         const val EXTRA_JOB_ID = "jobId"
         const val EXTRA_NOTIFY_ID = "notifyId"
