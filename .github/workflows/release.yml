@@ -34,7 +34,7 @@ jobs:
           for n in stash-extension-chromium stash-extension-firefox stash-web; do cp "$RUNNER_TEMP"/web/$n-[0-9]*.zip dist/$n.zip; done
       - run: |
           STASH_FROM=dist sh install/install.sh all
-          ~/.local/bin/stash --sites | head -3
+          ~/.local/bin/stash --sites >/dev/null
           sh install/install.sh uninstall && test ! -e ~/.local/bin/stash
       - uses: actions/upload-artifact@v7
         with: { name: linux, path: dist }
@@ -79,7 +79,7 @@ jobs:
           tar -czf dist/stash-desktop-macos.tar.gz stash.app
       - run: |
           STASH_FROM=dist sh install/install.sh all
-          ~/.local/bin/stash --sites | head -3
+          ~/.local/bin/stash --sites >/dev/null
           sh install/install.sh uninstall && test ! -e ~/Applications/stash.app
       - uses: actions/upload-artifact@v7
         with: { name: macos, path: dist }
@@ -98,7 +98,7 @@ jobs:
         run: |
           $env:STASH_FROM = 'dist'
           ./install/install.ps1 all
-          & "$env:LOCALAPPDATA\Programs\stash\stash.exe" --sites | Select-Object -First 3
+          & "$env:LOCALAPPDATA\Programs\stash\stash.exe" --sites | Out-Null; if ($LASTEXITCODE) { throw "stash does not run" }
           ./install/install.ps1 uninstall
           if (Test-Path "$env:LOCALAPPDATA\Programs\stash\stash.exe") { throw 'still there' }
       - uses: actions/upload-artifact@v7

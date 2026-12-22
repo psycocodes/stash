@@ -4,6 +4,11 @@ import { reduced, sm, mix } from './util.js';
 
 export const ARW = [[2, 0], [2, 1], [2, 2], [0, 3], [2, 3], [4, 3], [1, 4], [2, 4], [3, 4], [2, 5]];
 const TEAL = { on: [150, 242, 228], f: [26, 150, 138] };
+/** The phone's Material colours in place of teal: `on` lit, `f` at rest, both #rrggbb. */
+export function tint(on, f) {
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  TEAL.on = rgb(on); TEAL.f = rgb(f); document.documentElement.style.setProperty('--ac', on);
+}
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
 
 const all = new Map();

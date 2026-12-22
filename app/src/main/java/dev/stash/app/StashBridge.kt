@@ -2,6 +2,7 @@ package dev.stash.app
 
 import android.content.ClipboardManager
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -106,7 +107,13 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
         val app = ctx()
         Core.ensure(app)
         return when (method) {
-            "info" -> JSONObject().put("app", "stash").put("version", host.versionName()).put("folder", Vault.baseName(app))
+            "info" -> JSONObject().put("app", "stash").put("version", host.versionName()).put("folder", Vault.baseName(app)).apply {
+                // The wallpaper's Material colours. Older Android has none, so the page keeps its teal.
+                if (Build.VERSION.SDK_INT >= 31) {
+                    fun hex(id: Int) = "#%06x".format(app.getColor(id) and 0xFFFFFF)
+                    put("accent", hex(android.R.color.system_accent1_200)).put("accentDeep", hex(android.R.color.system_accent1_500))
+                }
+            }
             "launch" -> host.takeLaunch()
             "submit" -> submit(a.obj(0, "request") ?: throw CoreError("Missing link"))
             "links" -> Core.ok(Core.links(a.string(0, "text").orEmpty()))

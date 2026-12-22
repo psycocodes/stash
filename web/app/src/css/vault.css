@@ -262,7 +262,7 @@
 .s-v .vs button{background:none}
 #app:not([data-layout=phone]) .s-v .vs{max-width:420px}
 .s-v .vfab.open .vs{width:100%}
-.s-v .vfab.open .vs:focus-within{box-shadow:inset 0 0 0 1px #96f2e455}
+.s-v .vfab.open .vs:focus-within{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 33%,transparent)}
 .s-v .vs input{flex:1;min-width:0;width:0;padding:0 0 0 22px;background:none;border:0;outline:0;font-size:16px;opacity:0;transition:opacity .2s .12s}
 .s-v .vfab.open .vs input{opacity:1}
 .s-v .vs input::placeholder{color:#a0a09c}

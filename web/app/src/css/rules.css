@@ -30,7 +30,7 @@
 .s-r .rout .seg2{background:var(--s1)}
 .s-r .rbar{display:flex;gap:10px}
 .s-r .rbar input{flex:1;min-width:0;height:61px;border-radius:31px;border:0;outline:0;background:var(--s2);padding:0 22px;font-size:16px}
-.s-r .rbar input:focus{box-shadow:inset 0 0 0 1px #96f2e455}
+.s-r .rbar input:focus{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 33%,transparent)}
 .s-r .rbar input::placeholder{color:#a0a09c}
 .s-r .add{width:61px;height:61px;border-radius:31px;flex:none;display:grid;place-items:center;background:var(--tx);color:#0e0e0e}
 .sent{margin:0;font-size:14px;line-height:2.4;color:var(--t2);overflow-wrap:anywhere}

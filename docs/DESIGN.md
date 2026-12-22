@@ -58,7 +58,7 @@ Only the owner can open the private links (everything except Vault and Queue). O
 
 ## Home
 
-- Bloom start (plays once) and Ripple idle (loops, eased in, faint, centred on the arrow), Halo, Android teal (`on 150,242,228`, `f 26,150,138`, accent `#9FF0E4`).
+- Bloom start (plays once) and Ripple idle (loops, eased in, faint, centred on the arrow), Halo, Android teal (`on 150,242,228`, `f 26,150,138`, accent `#9FF0E4`). On Android 12 and newer the phone's Material colour takes teal's place (`system_accent1_200` lit, `system_accent1_500` at rest); teal is the default everywhere else.
 - The Stash mark (arrow into tray) is centred on an odd-column dot grid.
 - Spacing "Yours": halo −72, words 10, above 18, dock 106. Paste examples are always shown.
 

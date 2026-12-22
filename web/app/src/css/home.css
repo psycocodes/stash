@@ -8,7 +8,7 @@
 
 /* The bar comes first in the page (and in focus order) but sits at the bottom. */
 .hbar{order:3;display:flex;align-items:center;gap:4px;min-height:61px;border-radius:31px;background:var(--s2);padding:0 8px}
-.hbar:focus-within{box-shadow:inset 0 0 0 1px #96f2e455}
+.hbar:focus-within{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 33%,transparent)}
 .hbar .slot{display:flex;min-width:0;flex:0 1 auto}
 .hbar input{flex:1 1 60px;width:0;min-width:60px;height:44px;background:none;border:0;outline:0;font-size:16px;padding:0 10px}
 .hbar input::placeholder{color:#a0a09c}

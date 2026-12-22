@@ -5,6 +5,7 @@ import { httpHost } from './host-http.js';
 import { androidHost } from './host-android.js';
 import { store, activeCount } from './store.js';
 import { createNav } from './nav.js';
+import { tint } from './draw.js';
 import { folderName } from './model.js';
 import { sound, click, initSound } from './sound.js';
 import * as onboarding from './onboarding.js';
@@ -157,6 +158,7 @@ async function boot() {
     if (host.kind !== 'web') console.error(e);
     else return host.paired() ? showAway() : showPair(e.message);
   }
+  if (ctx.info?.accent) tint(ctx.info.accent, ctx.info.accentDeep);
   app.classList.toggle('solid', host.kind !== 'android');
   ctx.settings = await host.settings(); apply();
   initSound(() => host.kind !== 'android' && ctx.settings.sounds !== false);
