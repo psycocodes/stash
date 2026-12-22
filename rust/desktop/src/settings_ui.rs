@@ -5,12 +5,23 @@
 //! Rows the desktop has nothing real behind (Wi-Fi only, battery, tab bar style) are left out.
 
 use crate::bridge::MAX_WORKERS;
+use crate::queue_ui::RAIL;
 use crate::theme::*;
 use crate::ui::{StashApp, Tab, icon};
-use download_engine::{Mode, extract};
+use download_engine::jobs::Kind;
+use download_engine::{Mode, State, extract};
 use gpui::{ClickEvent, Context, Div, FontWeight, Stateful, Task, div, prelude::*, px};
 use std::path::Path;
 use std::time::Instant;
+
+/// Where "Buy me a coffee" leads. The page is not decided yet; while this is empty no card shows.
+const COFFEE_URL: &str = "";
+/// The card shows once, after this many saves.
+const COFFEE_SAVES: usize = 50;
+
+fn coffee_due(url: &str, saves: usize, answered: bool) -> bool {
+    !url.is_empty() && saves >= COFFEE_SAVES && !answered
+}
 
 #[derive(Default)]
 pub struct SettingsUi {
@@ -71,7 +82,7 @@ impl StashApp {
                 });
             }));
         }
-        let col_w = (w - 72. - 64.).min(560.);
+        let col_w = (w - RAIL - 40.).min(620.);
         let workers = s.workers;
         let stepper = div()
             .flex()
@@ -201,7 +212,10 @@ impl StashApp {
                 .into_any(),
             row("sv-rules", "rule", "Folder rules", &format!("{rules} rule{} · where each site goes", if rules == 1 { "" } else { "s" }), Some(chev(false)))
                 .cursor_pointer()
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show(Tab::Vault, window, cx)))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.show(Tab::Vault, window, cx);
+                    this.open_rules(window, cx);
+                }))
                 .into_any(),
             row("sv-rows", "clock", "Finished rows in the Queue", "Stay until you clear them · the files are never touched", None).into_any(),
         ];
@@ -222,6 +236,13 @@ impl StashApp {
                 .into_any(),
         ];
         let look = vec![
+            row("lf-sound", "sound", "Sounds", "Short sounds when something is stashed, saved or stuck", Some(toggle(self, "sounds", s.sounds)))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.settings_ui.toggled.insert("sounds", Instant::now());
+                    this.set_settings(|s| s.sounds = !s.sounds, cx)
+                }))
+                .into_any(),
             row("lf-motion", "motion", "Less motion", "Turns every animation off", Some(toggle(self, "motion", s.reduce_motion)))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -247,15 +268,19 @@ impl StashApp {
             row("ab-licenses", "doc", "Licenses", "Geist and Geist Mono (SIL OFL 1.1), GPUI (Apache-2.0)", None).into_any(),
         ];
         let downloads_group = group("DOWNLOADS", downloads);
+        // shortcut: saves are counted from the history, so clearing it delays the card; keep a count if that matters.
+        let saves = self.jobs.jobs.values().filter(|j| j.kind == Kind::Download && j.state == State::Done).count();
+        let coffee = coffee_due(COFFEE_URL, saves, s.coffee_answered).then(|| coffee_card(cx));
         div().size_full().flex().justify_center().pl(px(72.)).child(
             div()
                 .id("settings-scroll")
                 .w(px(col_w))
                 .h_full()
                 .overflow_y_scroll()
-                .pt(px(34.))
+                .pt(px(16.))
                 .pb(px(48.))
                 .child(div().mt(px(6.)).mb(px(8.)).text_size(px(26.)).font_weight(FontWeight::SEMIBOLD).child("Settings"))
+                .children(coffee)
                 .child(downloads_group)
                 .child(group("SAVING", saving))
                 .child(group("NOTIFICATIONS", notify))
@@ -265,6 +290,38 @@ impl StashApp {
                 .child(group("ABOUT", about)),
         )
     }
+}
+
+/// "That's 50 saves", once; either button puts it away for good.
+fn coffee_card(cx: &mut Context<StashApp>) -> Div {
+    let button = |id: &'static str, label: &'static str| div().id(id).role(gpui::Role::Button).h(px(40.)).px(px(16.)).flex_none().flex().items_center().rounded(px(20.)).text_color(rgb(0xffdcb8)).cursor_pointer().child(label);
+    let answer = |open: bool| {
+        move |this: &mut StashApp, _: &ClickEvent, _: &mut gpui::Window, cx: &mut Context<StashApp>| {
+            if open {
+                cx.open_url(COFFEE_URL);
+            }
+            this.set_settings(|s| s.coffee_answered = true, cx);
+        }
+    };
+    div()
+        .mt(px(14.))
+        .px(px(18.))
+        .py(px(16.))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .rounded(px(22.))
+        .bg(rgb(0x2b2118))
+        .child(icon("mug", 32., 0xffc98f))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().text_size(px(15.5)).font_weight(FontWeight::SEMIBOLD).child("That's 50 saves"))
+                .child(div().text_size(px(13.)).text_color(rgb(0xd8c3ad)).child("If stash earned it, you can buy me a coffee.")),
+        )
+        .child(button("coffee-yes", "Buy a coffee").bg(rgb(0xffc98f)).text_color(rgb(0x2b1a08)).font_weight(FontWeight::SEMIBOLD).on_click(cx.listener(answer(true))))
+        .child(button("coffee-no", "Not now").on_click(cx.listener(answer(false))))
 }
 
 fn step_btn(id: &'static str, label: &str) -> Stateful<Div> {
@@ -279,15 +336,15 @@ fn row(id: &'static str, ic: &str, title: &str, sub: &str, right: Option<Div>) -
         .items_center()
         .gap(px(12.))
         .px(px(12.))
-        .py(px(11.))
+        .py(px(12.))
         .min_h(px(52.))
         .child(div().size(px(30.)).flex_none().rounded(px(10.)).bg(rgb(0x1f1f1f)).flex().items_center().justify_center().child(icon(ic, 16., T2)))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(title.to_string()))
-                .child(div().text_size(px(11.5)).text_color(rgb(T3)).truncate().child(sub.to_string())),
+                .child(div().text_size(px(14.)).line_height(px(18.)).font_weight(FontWeight::MEDIUM).child(title.to_string()))
+                .child(div().text_size(px(11.5)).line_height(px(15.)).text_color(rgb(T3)).truncate().child(sub.to_string())),
         )
         .children(right)
 }
@@ -310,5 +367,14 @@ mod tests {
     fn quality_reads_like_the_artifact() {
         assert_eq!(super::quality_label(Some(1080)), "Best, up to 1080p");
         assert_eq!(super::quality_label(None), "Best available");
+    }
+
+    #[test]
+    fn the_coffee_card_waits_for_a_page_and_fifty_saves() {
+        use super::coffee_due;
+        assert!(!coffee_due("", 500, false), "no page yet, so nothing shows");
+        assert!(!coffee_due("https://example.org", 49, false));
+        assert!(coffee_due("https://example.org", 50, false));
+        assert!(!coffee_due("https://example.org", 50, true), "answered once");
     }
 }

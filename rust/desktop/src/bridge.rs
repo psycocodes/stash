@@ -65,6 +65,10 @@ pub struct Settings {
     /// Notify when a download finishes, and when one fails.
     pub notify_done: bool,
     pub notify_fail: bool,
+    /// The four short sounds (UX-GUIDE 6).
+    pub sounds: bool,
+    /// The coffee card was answered; it shows once.
+    pub coffee_answered: bool,
     /// How the Vault is ordered (`vault_ui::SORTS`), and whether folders lead.
     pub vault_sort: u8,
     pub folders_first: bool,
@@ -74,7 +78,7 @@ pub const MAX_WORKERS: usize = 6;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false, onboarded: false, notify_done: true, notify_fail: true, vault_sort: 0, folders_first: true }
+        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false, onboarded: false, notify_done: true, notify_fail: true, sounds: true, coffee_answered: false, vault_sort: 0, folders_first: true }
     }
 }
 

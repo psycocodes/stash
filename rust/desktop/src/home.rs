@@ -336,6 +336,8 @@ impl StashApp {
             }
             Ok(done) => {
                 core.runner.kick();
+                let tap = self.news.stash(Instant::now());
+                self.sound(tap);
                 self.skipped = done.skipped.into_iter().map(|s| s.url).collect();
                 self.skipped_all = false;
                 self.home.clip_seen = links;

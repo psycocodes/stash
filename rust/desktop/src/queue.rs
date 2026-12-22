@@ -1,6 +1,7 @@
 //! The window's copy of the job list, kept current from the engine's change feed, and the pure
 //! rules the Queue page draws from: groups, the spotlight pick, row text and row actions.
 
+use crate::news::Finished;
 use download_engine::jobs::Changes;
 use download_engine::{ErrorCode, Job, Kind, Options, State};
 use std::collections::{BTreeMap, HashMap};
@@ -22,14 +23,6 @@ pub fn saved_size(j: &Job) -> Option<u64> {
     (!sizes.is_empty()).then(|| sizes.iter().sum())
 }
 
-/// A job that reached an end state since the last feed: worth a notification.
-pub struct Finished {
-    /// Notifications for playlist items replace each other under the playlist's tag.
-    pub tag: u64,
-    pub title: String,
-    pub error: Option<String>,
-}
-
 impl Jobs {
     /// Apply one delta from `Engine::changes_since`. Returns jobs that just finished or failed,
     /// never on the first (full) load.
@@ -46,14 +39,15 @@ impl Jobs {
             self.jobs.remove(&id);
             self.sizes.remove(&id);
         }
-        let mut done = Vec::new();
+        let mut ended_ids = Vec::new();
         for j in c.jobs {
             let was = self.jobs.get(&j.id).map(|o| o.state);
             // A short download can go from queued to done between two polls, so a job first seen
             // already finished still counts, unless this delta is a full reload.
             let ended = matches!(j.state, State::Done | State::Failed) && was != Some(j.state) && !c.full;
-            if !first && ended && j.kind == Kind::Download {
-                done.push(Finished { tag: j.parent.unwrap_or(j.id), title: title(&j), error: j.error.clone() });
+            // A playlist is one download: its items are not told on their own.
+            if !first && ended && j.parent.is_none() && matches!(j.kind, Kind::Download | Kind::Playlist) {
+                ended_ids.push(j.id);
             }
             if j.state == State::Done {
                 if !self.sizes.contains_key(&j.id)
@@ -66,7 +60,22 @@ impl Jobs {
             }
             self.jobs.insert(j.id, j);
         }
-        done
+        // Read back as rows, once every item of a playlist is in.
+        ended_ids.into_iter().filter_map(|id| self.entry(id)).map(|e| self.ending(&e)).collect()
+    }
+
+    fn ending(&self, e: &Entry) -> Finished {
+        let j = &e.job;
+        Finished {
+            id: j.id,
+            title: title(j),
+            folder: j.folder.as_deref().and_then(|f| f.rsplit('/').next()).filter(|f| !f.is_empty()).map(str::to_string),
+            saved: e.items.map(|i| i.saved),
+            trouble: (j.state == State::Failed).then(|| match (e.items, &j.error) {
+                (Some(_), Some(words)) => words.clone(),
+                _ => trouble(j.error_code).row.to_string(),
+            }),
+        }
     }
 
     /// The playlist a job is an item of, while that playlist is still listed.
@@ -477,7 +486,7 @@ mod tests {
         j2.title = Some("Clip".into());
         let ended = m.apply(Changes { rev: 6, full: false, jobs: vec![j2.clone()], removed: vec![1], prefs: Options::default() });
         assert_eq!(ended.len(), 1);
-        assert_eq!((ended[0].tag, ended[0].title.as_str()), (2, "Clip"));
+        assert_eq!((ended[0].id, ended[0].title.as_str()), (2, "Clip"));
         assert!(m.apply(Changes { rev: 7, full: false, jobs: vec![j2], removed: vec![], prefs: Options::default() }).is_empty(), "unchanged state is not a new ending");
         assert_eq!(m.jobs.keys().copied().collect::<Vec<_>>(), vec![2]);
         assert_eq!(m.rev, 7);

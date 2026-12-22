@@ -15,6 +15,7 @@ mod glyph;
 mod home;
 mod icons;
 mod jobpage;
+mod news;
 mod onboarding;
 mod queue;
 mod queue_ui;

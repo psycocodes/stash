@@ -9,12 +9,14 @@ use crate::field::Field;
 use crate::gfx;
 use crate::home::Home;
 use crate::icons;
+use crate::news::News;
 use crate::onboarding::Onboarding;
 use crate::queue::Jobs;
 use crate::rail::Rail;
 use crate::settings_ui::SettingsUi;
 use crate::theme::*;
 use crate::vault_ui::VaultUi;
+use download_engine::jobs::Kind;
 use download_engine::{Engine, State};
 use gpui::{
     App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, Image, ImageFormat, KeyBinding, RenderImage, SharedString, Stateful,
@@ -180,6 +182,11 @@ pub struct StashApp {
     pub rail: Rail,
     /// When the page on screen came up, for its 200 ms fade.
     pub page_at: Instant,
+    /// Endings waiting to be told, and when sounds may play.
+    pub news: News,
+    news_task: Option<gpui::Task<()>>,
+    /// The window has focus: the only time a sound plays.
+    active: bool,
     /// `STASH_FRAMES=1`: print the time between frames.
     frames: Option<Instant>,
     /// The arrow's height on the onboarding frame, kept for handlers.
@@ -191,8 +198,13 @@ impl StashApp {
     pub fn new(core: Result<Arc<Core>, String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         let link = Field::new(cx.focus_handle());
+        let app = cx.entity().downgrade();
+        cx.on_system_notification_response(move |r, cx| {
+            let _ = app.update(cx, |app, cx| app.notified(&r.tag, cx));
+        });
         let subs = vec![cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
+            this.active = window.is_window_active();
+            if this.active {
                 this.check_clipboard(cx);
             }
         })];
@@ -239,6 +251,9 @@ impl StashApp {
             toast,
             rail: Rail::default(),
             page_at: Instant::now(),
+            news: News::default(),
+            news_task: None,
+            active: window.is_window_active(),
             frames: std::env::var_os("STASH_FRAMES").map(|_| Instant::now()),
             onboarding_cy: 0.,
             _subs: subs,
@@ -259,30 +274,77 @@ impl StashApp {
             self.speed.entry(j.id).or_default().sample(j.state, j.bytes, now);
         }
         let finished = self.jobs.apply(changes);
-        let (notify_done, notify_fail) = self
-            .core
-            .as_ref()
-            .map(|c| {
-                let s = c.settings.lock().unwrap();
-                (s.notify_done, s.notify_fail)
-            })
-            .unwrap_or((true, true));
-        for f in &finished {
-            if (f.error.is_none() && notify_done) || (f.error.is_some() && notify_fail) {
-                cx.show_system_notification(SystemNotification {
-                    tag: format!("stash-{}", f.tag).into(),
-                    title: f.title.clone().into(),
-                    body: f.error.clone().unwrap_or_else(|| "Saved".into()).into(),
-                    actions: vec![],
-                });
-            }
+        if !self.busy() && finished.is_empty() {
+            self.news.idle();
         }
+        let ended = !finished.is_empty();
+        let base = self.out_dir().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+        self.news.add(finished.into_iter().map(|f| crate::news::Finished { folder: f.folder.or_else(|| Some(base.clone())), ..f }).collect(), now);
+        self.wait_for_news(cx);
         self.load_pictures(cx);
         self.queue.on_feed(&self.jobs, now);
-        if !finished.is_empty() || self.tab == Tab::Vault {
+        if ended || self.tab == Tab::Vault {
             self.refresh_vault(cx);
         }
         cx.notify();
+    }
+
+    /// Something is running or waiting to run.
+    fn busy(&self) -> bool {
+        self.jobs.jobs.values().any(|j| j.kind == Kind::Download && matches!(j.state, State::Queued | State::Running | State::Downloaded))
+    }
+
+    /// Sleeps until the gathered endings are due; asking again replaces the wait.
+    fn wait_for_news(&mut self, cx: &mut Context<Self>) {
+        self.news_task = self.news.due().map(|at| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(at.saturating_duration_since(Instant::now())).await;
+                let _ = this.update(cx, |app, cx| app.tell(cx));
+            })
+        });
+    }
+
+    fn tell(&mut self, cx: &mut Context<Self>) {
+        let (messages, sound) = self.news.tick(Instant::now(), self.busy());
+        let Ok(core) = self.core.clone() else { return };
+        let (done, fail) = {
+            let s = core.settings.lock().unwrap();
+            (s.notify_done, s.notify_fail)
+        };
+        for m in messages.into_iter().filter(|m| if m.failed { fail } else { done }) {
+            cx.show_system_notification(SystemNotification { tag: m.tag.into(), title: m.title.into(), body: m.body.into(), actions: vec![] });
+        }
+        self.sound(sound);
+        self.wait_for_news(cx);
+    }
+
+    /// A notification was clicked: its download's page, or the Queue when it spoke for several.
+    fn notified(&mut self, tag: &str, cx: &mut Context<Self>) {
+        cx.activate(true);
+        let Some(window) = cx.windows().first().copied() else { return };
+        let id = tag.rsplit('-').next().and_then(|n| n.parse::<u64>().ok());
+        let app = cx.entity();
+        // The window cannot be borrowed while this update runs.
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                window.activate_window();
+                app.update(cx, |app, cx| {
+                    app.show(Tab::Queue, window, cx);
+                    if let Some(id) = id.filter(|id| app.jobs.jobs.contains_key(id)) {
+                        app.queue.open(id);
+                    }
+                    cx.notify();
+                });
+            });
+        });
+    }
+
+    /// Plays it if sounds are on and the window has focus.
+    pub fn sound(&mut self, sound: Option<crate::news::Sound>) {
+        let Ok(core) = &self.core else { return };
+        if let Some(s) = sound.filter(|_| self.active && core.settings.lock().unwrap().sounds) {
+            crate::news::play(s, &core.data);
+        }
     }
 
     /// The engine's cached picture for each download that has one, read off the UI thread.
