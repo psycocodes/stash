@@ -378,7 +378,9 @@ impl StashApp {
 
     /// Escape shuts whatever lies over the page: a dialog first, then a menu or the search.
     pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.vault.over.dialog.is_some() {
+        if self.settings_ui.ask.is_some() {
+            self.close_ask(cx);
+        } else if self.vault.over.dialog.is_some() {
             self.close_dialog(cx);
         } else {
             self.vault.close_overlays();

@@ -767,10 +767,7 @@ impl StashApp {
             }
         } else if a == Act::ChooseFolder {
             self.pick_folder(
-                move |app, folder, cx| {
-                    app.set_settings(|s| s.out_dir = folder, cx);
-                    app.act(id, Act::Retry, cx);
-                },
+                |app, folder, cx| app.folder_chosen(folder, cx),
                 cx,
             );
         } else if let Some(path) = self.jobs.jobs.get(&id).and_then(|j| j.results.first()) {

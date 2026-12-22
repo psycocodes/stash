@@ -13,11 +13,11 @@ use crate::news::News;
 use crate::onboarding::Onboarding;
 use crate::queue::Jobs;
 use crate::rail::Rail;
-use crate::settings_ui::SettingsUi;
+use crate::settings_ui::{Pick, SettingsUi, ask_about_folder};
 use crate::theme::*;
 use crate::vault_ui::VaultUi;
 use download_engine::jobs::Kind;
-use download_engine::{Engine, State};
+use download_engine::{Engine, ErrorCode, State};
 use gpui::{
     App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, Image, ImageFormat, KeyBinding, RenderImage, SharedString, Stateful,
     MouseButton, MouseMoveEvent, MouseUpEvent, Subscription, SystemNotification, Window, actions, div, prelude::*, px, svg,
@@ -255,7 +255,14 @@ impl StashApp {
         for j in &changes.jobs {
             self.speed.entry(j.id).or_default().sample(j.state, j.bytes, now);
         }
+        let newly_lost = changes.jobs.iter().any(|j| {
+            j.state == State::Failed && j.error_code == Some(ErrorCode::FolderLost) && self.jobs.jobs.get(&j.id).is_some_and(|old| old.state != State::Failed)
+        });
         let finished = self.jobs.apply(changes);
+        let any_lost = self.jobs.jobs.values().any(|j| j.state == State::Failed && j.error_code == Some(ErrorCode::FolderLost));
+        if ask_about_folder(newly_lost, any_lost, &mut self.settings_ui.asked_lost) && self.onboarding.is_none() {
+            self.ask(Pick::Lost, cx);
+        }
         if !self.busy() && finished.is_empty() {
             self.news.idle();
         }
@@ -374,6 +381,7 @@ impl StashApp {
             self.toast = None;
             self.vault.close_overlays();
             self.queue.menu = None;
+            self.settings_ui.ask = None;
             if tab == Tab::Vault {
                 self.vault.appear = Some(Instant::now());
                 self.vault.empty_since = Instant::now();
@@ -590,6 +598,7 @@ impl Render for StashApp {
         }
         let toast = self.toast.clone();
         let overlay = self.vault_overlay(w, h, window, cx);
+        let asking = self.ask_overlay(w, h, window, cx);
         // A page comes in over 200 ms and fades under a rail drag.
         let fade = ease_out_css(prog(self.page_at.elapsed().as_secs_f32(), 0., 0.2));
         if fade < 1. {
@@ -604,6 +613,7 @@ impl Render for StashApp {
             .children(self.rail_peek(w, h))
             .child(self.rail_view(h, cx).opacity(self.rail_enter()).left(px(8. - 30. * (1. - self.rail_enter()))))
             .children(overlay)
+            .children(asking)
             .when_some(toast, |d, (msg, bad, at)| {
                 d.child(
                     div().absolute().left(px(0.)).right(px(0.)).bottom(px(28.)).flex().justify_center().child(
