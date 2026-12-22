@@ -72,8 +72,6 @@ pub struct Art {
     pub vignette: Arc<RenderImage>,
     pub patch: Arc<RenderImage>,
     pub disc: Arc<Image>,
-    /// The owner's sad open box for an empty Vault (from the Vault artifact).
-    pub empty: Arc<Image>,
     balls: HashMap<u32, Arc<RenderImage>>,
     blobs: HashMap<u32, Arc<RenderImage>>,
     blurred: HashMap<String, Option<Arc<RenderImage>>>,
@@ -100,7 +98,6 @@ impl Art {
             vignette: gfx::to_render(vignette),
             patch: gfx::to_render(patch),
             disc: Arc::new(Image::from_bytes(gpui::ImageFormat::Png, include_bytes!("../assets/disc.png").to_vec())),
-            empty: Arc::new(Image::from_bytes(gpui::ImageFormat::Png, include_bytes!("../assets/empty-vault.png").to_vec())),
             balls: HashMap::new(),
             blobs: HashMap::new(),
             blurred: HashMap::new(),
@@ -182,7 +179,7 @@ pub struct StashApp {
     pub toast: Option<(SharedString, bool, Instant)>,
     pub rail: Rail,
     /// When the page on screen came up, for its 200 ms fade.
-    page_at: Instant,
+    pub page_at: Instant,
     /// `STASH_FRAMES=1`: print the time between frames.
     frames: Option<Instant>,
     /// The arrow's height on the onboarding frame, kept for handlers.
@@ -319,6 +316,10 @@ impl StashApp {
         if self.onboarding.is_some() {
             return;
         }
+        if tab == Tab::Vault {
+            // The rail's Vault is the Vault, not the Rules page under it.
+            self.vault.rules = None;
+        }
         if tab != self.tab {
             self.page_at = Instant::now();
             self.toast = None;
@@ -326,6 +327,7 @@ impl StashApp {
             self.queue.menu = None;
             if tab == Tab::Vault {
                 self.vault.appear = Some(Instant::now());
+                self.vault.empty_since = Instant::now();
             }
         }
         self.tab = tab;
@@ -451,44 +453,6 @@ pub fn round(id: impl Into<ElementId>, icon: &str, label: &str, size: f32) -> St
         .child(svg().path(icons::path(icon)).size(px(18.)).text_color(rgb(TEXT)))
 }
 
-/// A text pill button (`.rb` with a label, `.act`).
-pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, h: f32) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(h))
-        .px(px(if h >= 40. { 14. } else { 10. }))
-        .flex_none()
-        .rounded(px(h / 2.))
-        .bg(rgb(S3))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(4.))
-        .text_size(px(if h >= 40. { 12.5 } else { 12. }))
-        .text_color(rgb(TEXT))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x2a2a2a)))
-        .child(label.into())
-}
-
-/// The white primary button.
-pub fn white(id: impl Into<ElementId>, label: impl Into<SharedString>, h: f32) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(h))
-        .px(px(18.))
-        .rounded(px(h / 2.))
-        .bg(rgb(TEXT))
-        .text_color(rgb(INK))
-        .font_weight(FontWeight::SEMIBOLD)
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.92))
-        .child(label.into())
-}
-
 /// The mono section label (`.sec`): 10 px, upper case.
 pub fn sec_label(text: impl Into<SharedString>) -> Div {
     div().font_family(MONO).text_size(px(10.)).text_color(rgb(T3)).font_weight(FontWeight::MEDIUM).child(text.into().to_uppercase())
@@ -531,7 +495,16 @@ impl Render for StashApp {
             .on_action(cx.listener(|this, _: &ShowVault, w, cx| this.show(Tab::Vault, w, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, w, cx| this.show(Tab::Settings, w, cx)))
             .on_action(cx.listener(|this, _: &PasteLink, w, cx| this.paste(w, cx)))
-            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()));
+            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" {
+                    this.escape(window, cx);
+                }
+            }));
+        // A field that has gone takes the focus with it; without one, keys reach nothing.
+        if window.focused(cx).is_none() {
+            self.focus.focus(window, cx);
+        }
         if let Err(e) = self.core.as_ref() {
             return base.flex().items_center().justify_center().child(
                 div()
@@ -582,7 +555,7 @@ impl Render for StashApp {
             .children(self.rail_peek(w, h))
             .child(self.rail_view(h, cx))
             .children(overlay)
-            .when_some(toast, |d, (msg, bad, _)| {
+            .when_some(toast, |d, (msg, bad, at)| {
                 d.child(
                     div().absolute().left(px(0.)).right(px(0.)).bottom(px(28.)).flex().justify_center().child(
                         div()
@@ -596,7 +569,17 @@ impl Render for StashApp {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
                             .child(msg)
+                            // A folder just removed can be brought back from its own toast.
+                            .when(self.vault.over.removed.as_ref().is_some_and(|r| r.at == at), |d| {
+                                d.child(div().id("undo").role(gpui::Role::Button).font_weight(FontWeight::BOLD).child("Undo").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.undo_remove(cx);
+                                })))
+                            })
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.toast = None;
                                 cx.notify();

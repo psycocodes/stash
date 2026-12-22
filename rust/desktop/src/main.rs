@@ -19,9 +19,11 @@ mod onboarding;
 mod queue;
 mod queue_ui;
 mod rail;
+mod rules_ui;
 mod settings_ui;
 mod theme;
 mod ui;
+mod vault_sheets;
 mod vault_ui;
 
 use download_engine::{Caps, Engine, finalize};

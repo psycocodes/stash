@@ -23,7 +23,7 @@ pub const WIDE: f32 = 980.;
 const LIST_W: f32 = 400.;
 const SIDE: f32 = 20.;
 /// The rail's share of the left edge.
-const RAIL: f32 = 72.;
+pub const RAIL: f32 = 72.;
 const SPOT_H: f32 = 141.;
 const ROW_H: f32 = 66.;
 const LANE_H: f32 = 64.;

@@ -65,13 +65,16 @@ pub struct Settings {
     /// Notify when a download finishes, and when one fails.
     pub notify_done: bool,
     pub notify_fail: bool,
+    /// How the Vault is ordered (`vault_ui::SORTS`), and whether folders lead.
+    pub vault_sort: u8,
+    pub folders_first: bool,
 }
 
 pub const MAX_WORKERS: usize = 6;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false, onboarded: false, notify_done: true, notify_fail: true }
+        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false, onboarded: false, notify_done: true, notify_fail: true, vault_sort: 0, folders_first: true }
     }
 }
 
