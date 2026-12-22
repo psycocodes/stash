@@ -171,7 +171,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
                 val after = before.merge(o)
                 AppSettings.write(app, after)
                 if (after.atOnce != before.atOnce || after.wifiOnly != before.wifiOnly || after.background != before.background) {
-                    if (runCatching { Core.ok(Core.hasWork()).getBoolean("work") }.getOrDefault(false)) DownloadWorker.kick(app)
+                    DownloadWorker.kickIfWork(app)
                 }
                 if (after.onboarded && !before.onboarded) main.post { host.onOnboarded() }
                 after.json()

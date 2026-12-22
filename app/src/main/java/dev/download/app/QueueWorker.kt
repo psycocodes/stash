@@ -113,7 +113,7 @@ abstract class QueueWorker(ctx: Context, params: WorkerParameters) : Worker(ctx,
                     if (mayClaim) {
                         Finalizer.runAll(ctx)
                         publish()
-                        val ran = if (held()) null else runCatching { Core.ok(Core.runNext()).let { if (it.isNull("ran")) null else it.getLong("ran") } }
+                        val ran = if (held() || runCatching { Finalizer.waitingForFolder(ctx) }.getOrDefault(false)) null else runCatching { Core.ok(Core.runNext()).let { if (it.isNull("ran")) null else it.getLong("ran") } }
                             .onFailure { Log.w("QueueWorker", "worker $n", it) }.getOrNull()
                         if (ran != null) continue
                     }

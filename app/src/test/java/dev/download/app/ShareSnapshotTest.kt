@@ -216,6 +216,8 @@ class ShareSnapshotTest {
         assertEquals(ResultMessage("3 saved", "Clip and 2 more"), finishedMessage(listOf(job("Clip"), job("B"), job("C"))))
         assertEquals(ResultMessage("Road trip", "40 saved to Road trip"),
             finishedMessage(listOf(job("Road trip", Items(40, 40, 0), folder = "Road trip"))))
+        assertEquals(ResultMessage("Cat", "Saved to YouTube. No GIF on this phone, kept the MP4"),
+            finishedMessage(listOf(job("Cat").copy(mp4Only = true))))
         val partly = job("Road trip", Items(40, 38, 2))
         assertTrue(partly.stuck && partly.retryable)
         assertEquals(ResultMessage("Road trip", "38 of 40 saved, 2 failed"), needsMessage(listOf(partly)))
@@ -228,6 +230,14 @@ class ShareSnapshotTest {
         val playlist = CoreJobSnapshot(7, "playlist", null, "running", "Road trip", null, null, .3, 0, false, Items(40, 12, 1))
         val ongoing = mapJobsToOngoingNotification(listOf(playlist))!!
         assertEquals("Stashing · 12 of 40", ongoing.title)
+    }
+
+    @Test fun choosingAFolderRetriesOnlyWhatTheFolderStopped() {
+        fun job(id: Long, state: String, code: String?, kind: String = "download") = org.json.JSONObject()
+            .put("id", id).put("state", state).put("error_code", code).put("kind", kind)
+        val jobs = listOf(job(1, "failed", "folder_lost"), job(2, "failed", "disk_full"), job(3, "downloaded", null),
+            job(4, "failed", "folder_lost", "playlist"), job(5, "queued", "folder_lost"))
+        assertEquals(listOf(1L), Finalizer.folderLost(jobs))
     }
 
     @Test fun savingFailuresSayWhatTheEngineCanRead() {

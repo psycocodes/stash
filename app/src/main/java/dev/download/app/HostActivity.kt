@@ -463,7 +463,7 @@ class HostActivity : Activity() {
             bridge.permissionResult()
         }
         ShareProbe.cleanupOrphanedDrafts(applicationContext)
-        if (runCatching { Core.ok(Core.hasWork()).getBoolean("work") }.getOrDefault(false)) DownloadWorker.kick(this)
+        DownloadWorker.kickIfWork(this)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

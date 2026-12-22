@@ -255,6 +255,8 @@ internal data class Finished(
     val items: Items?,
     val failed: Boolean,
     val errorCode: String?,
+    /** A GIF post whose video this phone could not decode: the MP4 was saved. */
+    val mp4Only: Boolean = false,
 ) {
     /** Needs the person: it failed, or some of a playlist's items did. */
     val stuck get() = failed || (items?.failed ?: 0) > 0
@@ -267,9 +269,11 @@ internal data class ResultMessage(val title: String, val text: String)
 /** docs/UX-GUIDE.md 2, "Messages". */
 internal fun finishedMessage(saved: List<Finished>): ResultMessage {
     val first = saved.first()
-    if (saved.size > 1) return ResultMessage("${saved.size} saved", "${first.title} and ${saved.size - 1} more")
+    val note = if (saved.any { it.mp4Only }) ". No GIF on this phone, kept the MP4" else ""
+    if (saved.size > 1) return ResultMessage("${saved.size} saved", "${first.title} and ${saved.size - 1} more$note")
     val items = first.items
-    return ResultMessage(first.title, if (items != null) "${items.saved} saved to ${first.folder}" else "Saved to ${first.folder}")
+    val text = if (items != null) "${items.saved} saved to ${first.folder}" else "Saved to ${first.folder}"
+    return ResultMessage(first.title, text + note)
 }
 
 internal fun needsMessage(stuck: List<Finished>): ResultMessage {
@@ -595,7 +599,8 @@ internal object StashNotifications {
         val title = job.str("title")
             ?: uri?.let { runCatching { Saf.name(ctx.contentResolver, it) }.getOrNull() }
             ?: job.str("url") ?: "Download"
-        return Finished(id, title, folder, items, state == "failed", job.str("error_code")) to uri
+        val mp4Only = Store.keptMp4(ctx, id) || jobs.any { it.longOrNull("parent") == id && Store.keptMp4(ctx, it.getLong("id")) }
+        return Finished(id, title, folder, items, state == "failed", job.str("error_code"), mp4Only) to uri
     }
 
     private fun buildResult(ctx: Context, needs: Boolean, all: List<Pair<Finished, Uri?>>, notifyId: Int, alert: Boolean): Notification {

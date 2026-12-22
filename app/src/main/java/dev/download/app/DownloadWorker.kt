@@ -39,6 +39,14 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : QueueWorker(ctx, 
             WorkManager.getInstance(ctx).enqueueUniqueWork("queue", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
         }
 
+        /** For a screen that comes to the front: after a kill, work may be waiting with nobody running it. */
+        fun kickIfWork(ctx: Context) {
+            val waiting = runCatching {
+                Core.ok(Core.hasWork()).getBoolean("work") || Core.ok(Core.ready()).getJSONArray("jobs").length() > 0
+            }.getOrDefault(false)
+            if (waiting) kick(ctx)
+        }
+
         fun channel(ctx: Context) = StashNotifications.ensureChannels(ctx)
     }
 
