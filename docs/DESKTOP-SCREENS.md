@@ -6,8 +6,8 @@ downloads, and the window follows `Engine::wait_changes` so the pages stay live.
 lowercase **stash** everywhere, and no page shows it.
 
 The look and motion follow [BUILD-REQUIREMENTS.md](BUILD-REQUIREMENTS.md) and
-[UX-GUIDE.md](UX-GUIDE.md) and the owner's desktop mock-up. Geist and Geist Mono only. With
-**Less motion** on, nothing moves. Where GPUI cannot draw something, the closest drawing is used
+[UX-GUIDE.md](UX-GUIDE.md) and the owner's desktop mock-up. Geist and Geist Mono, with Bricolage
+Grotesque for the wordmark on Welcome. With **Less motion** on, nothing moves. Where GPUI cannot draw something, the closest drawing is used
 and listed under **Known differences**.
 
 ## Window and rail
@@ -110,7 +110,8 @@ going. `STASH_FRAMES=1` prints the time between frames.
 
 - GPUI 0.3 cannot rotate or scale a laid-out element, and has no radial gradients, masks or blur:
   the ticket rests level, menus fade without scaling, and soft pictures are drawn into images once.
-- No letter spacing, and no bolder cut than Geist SemiBold is bundled, so the wordmark differs.
+- GPUI has no letter spacing, so the wordmark sits a little wider. It is Bricolage Grotesque at the
+  variable file's own default cut (ExtraBold, not the mock-up's 700).
 - The Vault's folder gradients do not drift.
 - The empty Vault has no "Paste a link" button.
 - Settings keeps **Saves as**, **Subtitles** and **Plays everywhere**, and has no Progress
@@ -191,4 +192,5 @@ Linux (it needs Apple's SDK and Metal shader compiler).
 ### Licence
 
 The bundled Geist and Geist Mono fonts are under the SIL Open Font License 1.1
-(`rust/desktop/assets/fonts/OFL.txt`). GPUI is Apache-2.0.
+(`rust/desktop/assets/fonts/OFL.txt`), and so is Bricolage Grotesque, which is compiled in from
+[`web/app/assets/fonts`](../web/app/assets/fonts/OFL-BricolageGrotesque.txt). GPUI is Apache-2.0.

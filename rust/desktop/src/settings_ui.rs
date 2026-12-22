@@ -226,7 +226,7 @@ impl StashApp {
         let about = vec![
             row("ab-version", "info", "Version", &format!("stash {} · desktop", env!("CARGO_PKG_VERSION")), None).into_any(),
             row("ab-engine", "engine", "Engine", &format!("{} · {} sites · runs on this computer", download_engine::VERSION, extract::SITES.len()), None).into_any(),
-            row("ab-licenses", "doc", "Licenses", "Geist and Geist Mono (SIL OFL 1.1), GPUI (Apache-2.0)", None).into_any(),
+            row("ab-licenses", "doc", "Licenses", "Geist, Geist Mono and Bricolage Grotesque (SIL OFL 1.1), GPUI (Apache-2.0)", None).into_any(),
         ];
         let downloads_group = group("DOWNLOADS", downloads);
         // shortcut: saves are counted from the history, so clearing it delays the card; keep a count if that matters.

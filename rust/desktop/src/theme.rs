@@ -26,6 +26,8 @@ pub const TEAL_ON: [f32; 3] = [150., 242., 228.];
 pub const TEAL_F: [f32; 3] = [26., 150., 138.];
 pub const MONO: &str = "Geist Mono";
 pub const SANS: &str = "Geist";
+/// The wordmark on Welcome. The file is variable; its own default cut is the one drawn.
+pub const WORDMARK: &str = "Bricolage Grotesque";
 
 /// Type colours (DESIGN.md): video, audio, photo, GIF, playlist, captions.
 pub const TYPE_VIDEO: u32 = 0xFF6B5E;

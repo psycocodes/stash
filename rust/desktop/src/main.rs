@@ -38,12 +38,14 @@ const APP_ID: &str = "dev.download.stash";
 pub const APP_NAME: &str = "stash";
 
 /// Geist and Geist Mono (SIL OFL 1.1, see assets/fonts/OFL.txt), bundled so every platform gets them.
-const FONTS: [&[u8]; 5] = [
+const FONTS: [&[u8]; 6] = [
     include_bytes!("../assets/fonts/Geist-Regular.ttf"),
     include_bytes!("../assets/fonts/Geist-Medium.ttf"),
     include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
     include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
     include_bytes!("../assets/fonts/GeistMono-Medium.ttf"),
+    // The wordmark's face, the one the web app ships (SIL OFL, licence beside it).
+    include_bytes!("../../../web/app/assets/fonts/BricolageGrotesque.ttf"),
 ];
 
 struct Assets;

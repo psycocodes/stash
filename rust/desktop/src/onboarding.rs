@@ -93,8 +93,8 @@ fn rnd(i: usize) -> f32 {
     (v - v.floor()) as f32
 }
 
-fn text_width(window: &mut Window, text: &str, size_: f32, weight: FontWeight) -> f32 {
-    let mut f = font(SANS);
+fn text_width(window: &mut Window, text: &str, family: &'static str, size_: f32, weight: FontWeight) -> f32 {
+    let mut f = font(family);
     f.weight = weight;
     let run = TextRun { len: text.len(), font: f, color: rgb(TEXT), background_color: None, underline: None, strikethrough: None };
     f32::from(window.text_system().shape_line(text.to_string().into(), px(size_), &[run], None).width())
@@ -237,7 +237,7 @@ impl StashApp {
         let still = self.reduce_motion();
         let z = (w / 812.).min(1.45);
         let sub = (13.5 * z).max(14.);
-        let words = text_width(window, "stash", 73. * z, FontWeight::SEMIBOLD).max(text_width(window, "Save anything you can link to.", sub, FontWeight::NORMAL)).ceil();
+        let words = text_width(window, "stash", WORDMARK, 73. * z, FontWeight::EXTRA_BOLD).max(text_width(window, "Save anything you can link to.", SANS, sub, FontWeight::NORMAL)).ceil();
 
         // Pages change once their words have faded.
         let Some(o) = &mut self.onboarding else { return div().id("onboarding") };
@@ -307,7 +307,7 @@ impl StashApp {
         let column = div().absolute().top_0().left(px(words_left)).h(px(2. * cy)).flex().flex_col().justify_center();
         let column = match step {
             1 => column
-                .child(arrive(0, div().text_size(px(73. * z)).line_height(px(68. * z)).pb(px(4. * z)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child("stash")))
+                .child(arrive(0, div().text_size(px(73. * z)).line_height(px(68. * z)).pb(px(4. * z)).font_family(WORDMARK).font_weight(FontWeight::EXTRA_BOLD).whitespace_nowrap().child("stash")))
                 .child(arrive(1, div().mt(px(9. * z)).text_size(px(sub)).text_color(rgb(T2)).whitespace_nowrap().child("Save anything you can link to."))),
             2 => {
                 let ok = granted.map(|g| if still { 1. } else { prog(g.elapsed().as_secs_f32(), TICK, 0.38) });
