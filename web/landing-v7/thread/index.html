@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash: everything you keep, on one thread</title>
+<meta name="description" content="The clip for your edit, a song you're free to use, the meme for the group chat. stash saves them from YouTube, X, Pinterest and more than a hundred other sites into one place on your own device.">
+<meta name="theme-color" content="#F1F1EE">
+<meta property="og:title" content="stash: everything you keep, on one thread">
+<meta property="og:description" content="Save from more than a hundred sites into one place on your own device. No account.">
+<meta property="og:image" content="og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/schibsted.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Schibsted;src:url(fonts/schibsted.woff2) format('woff2');font-weight:400 900;font-display:swap}
+@font-face{font-family:Schibsted;src:url(fonts/schibsted-italic.woff2) format('woff2');font-weight:400 900;font-style:italic;font-display:swap}
+@font-face{font-family:Fragment;src:url(fonts/fragment-mono.woff2) format('woff2');font-display:swap}
+:root{--bg:#F1F1EE;--ink:#141414;--t2:#5d5d58;--t3:#94948d;--line:#1414141a;--red:#D42A1E;--sans:Schibsted,system-ui,sans-serif;--mono:Fragment,ui-monospace,monospace;--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--ink);-webkit-text-size-adjust:100%}
+body{font:400 18px/1.5 var(--sans);overflow-x:clip}
+html.near,html.near *{cursor:grab}html.pulling,html.pulling *{cursor:grabbing!important;user-select:none}
+a{color:inherit}
+::selection{background:#D42A1E2e;color:inherit}
+.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:fixed;left:12px;top:-60px;z-index:100;background:var(--ink);color:#fff;padding:10px 14px;border-radius:99px;text-decoration:none}.skip:focus{top:12px}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.mono{font:400 12px/1.4 var(--mono);letter-spacing:.01em}
+.kick{font:400 12px/1 var(--mono);color:var(--t3);display:flex;align-items:center;gap:10px;margin-bottom:26px}
+.kick::before{content:'';width:22px;height:2px;background:var(--red)}
+.via{position:absolute;width:1px;height:1px;pointer-events:none}
+#tback,#tfront{position:fixed;left:0;top:0;pointer-events:none}
+#tback{z-index:0}#tfront{z-index:6}
+.page{position:relative;z-index:1}
+.mark{display:inline-block;width:15px;height:18px}.mark svg{width:100%;height:100%;display:block}
+.btn{display:inline-flex;align-items:center;gap:12px;border:0;cursor:pointer;text-decoration:none;font:600 16px/1 var(--sans);border-radius:99px;padding:17px 24px;transition:transform .35s var(--ease),background .3s}
+.btn.ink{background:var(--ink);color:var(--bg)}.btn.ink:hover{transform:translateY(-2px)}
+.btn .sz{font:400 12px var(--mono);opacity:.55}
+.btn.line{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px #14141440}.btn.line:hover{box-shadow:inset 0 0 0 1px var(--ink)}
+.btn.sm{padding:11px 17px;font-size:14px}
+
+nav.top{position:fixed;inset:0 0 auto;z-index:10;display:flex;align-items:center;gap:28px;padding:18px clamp(18px,4vw,56px);transition:background .3s}
+nav.top.solid{background:#F1F1EEe8;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 1px 0 var(--line)}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;font:700 20px/1 var(--sans);letter-spacing:-.03em}
+nav.top ul{display:flex;gap:26px;list-style:none;padding:0;margin-left:auto}
+nav.top ul a{text-decoration:none;font:500 15px var(--sans);color:var(--t2)}nav.top ul a:hover{color:var(--ink)}
+@media(max-width:780px){nav.top ul{display:none}nav.top .btn{margin-left:auto}}
+
+/* opening */
+#hero{position:relative;height:100svh;min-height:760px;max-height:1020px}
+h1{position:absolute;left:clamp(18px,4vw,56px);top:clamp(118px,19vh,200px);font:500 clamp(56px,6.5vw,112px)/.9 var(--sans);letter-spacing:-.052em;z-index:2}
+h1 .l2{display:block;white-space:nowrap}
+.pw{background:linear-gradient(var(--bg),var(--bg)) 0 58%/100% 52% no-repeat;font-style:italic;font-weight:500;padding:0 .04em 0 0;position:relative}
+#tstart{display:inline-block;width:2px;height:.7em;vertical-align:middle}
+.mo{position:absolute;left:var(--x);top:var(--y);transform:rotate(var(--r,0deg));background:var(--bg);margin:0;z-index:1}
+.mo .m{position:relative;border-radius:8px;overflow:hidden;box-shadow:0 1px 1px #0000000f,0 22px 44px -26px #00000059;background:#ddd}
+.mo .m img{display:block;width:100%;height:100%;object-fit:cover}
+.mo figcaption{margin-top:11px;font:400 12.5px/1.35 var(--mono);color:var(--t2);max-width:230px}
+.mo figcaption b{display:block;font:600 15px/1.25 var(--sans);color:var(--ink);letter-spacing:-.01em;margin-bottom:2px}
+.tc{position:absolute;right:8px;bottom:8px;font:400 11px var(--mono);color:#fff;background:#0009;padding:3px 6px;border-radius:4px}
+.bar{position:absolute;left:8px;right:8px;bottom:4px;height:2px;background:#ffffff59}.bar i{display:block;height:100%;width:34%;background:var(--red)}
+.play{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:#fffffff0}
+.play::after{content:'';position:absolute;left:13px;top:10px;border-left:11px solid var(--ink);border-top:7px solid transparent;border-bottom:7px solid transparent}
+.meme{display:flex;align-items:flex-end;padding:14px;background:#141414!important;color:#fff;font:800 21px/1.02 var(--sans);letter-spacing:-.02em}
+.meme small{position:absolute;right:9px;top:9px;font:400 10px var(--mono);background:#fff;color:#141414;padding:2px 5px;border-radius:3px}
+.wave{position:absolute;left:10px;right:10px;bottom:10px;height:30px;display:flex;align-items:flex-end;gap:2px}.wave i{flex:1;background:#fff;border-radius:1px}
+.low{position:absolute;left:clamp(18px,4vw,56px);bottom:clamp(36px,7vh,80px);width:min(440px,36vw);z-index:2}
+.low p{color:var(--t2);font-size:17.5px}
+.low .ctas{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+.tools{display:flex;gap:18px;align-items:center;margin-top:22px}
+.hint{display:flex;align-items:center;gap:10px;color:var(--t3)}
+.hint i{width:26px;height:2px;background:var(--red);border-radius:2px;transform-origin:left;animation:tug 2.6s var(--ease) infinite}
+@keyframes tug{0%,60%,100%{transform:scaleX(1)}30%{transform:scaleX(1.5) translateY(-2px) rotate(-6deg)}}
+.chip{display:inline-flex;align-items:center;gap:7px;border:0;cursor:pointer;background:transparent;color:var(--t3);font:400 12px var(--mono);padding:6px 0}
+.chip:hover,.chip[aria-pressed="true"]{color:var(--ink)}.chip svg{width:14px;height:14px}
+@media(max-width:780px){
+ #hero{height:auto;min-height:0;max-height:none;padding:104px 18px 30px}
+ h1{position:relative;left:auto;top:auto;font-size:clamp(44px,13vw,64px)}
+ .moments{display:grid;grid-template-columns:1fr 1fr;gap:34px 22px;margin:44px 0 10px}
+ .mo{position:relative;left:auto;top:auto;width:auto!important}
+ .mo:nth-child(2){margin-top:46px}.mo:nth-child(3){margin-top:-14px}.mo:nth-child(4){margin-top:24px}.mo:nth-child(5){display:none}
+ .mo .m{width:100%!important}
+ .low{position:relative;left:auto;bottom:auto;width:auto;margin-top:34px}
+ .hint{display:none}
+}
+
+/* sections */
+section{position:relative;padding:clamp(90px,12vw,170px) clamp(18px,4vw,56px)}
+.wrap{max-width:1240px;margin:0 auto;position:relative}
+h2{font:500 clamp(40px,5.2vw,82px)/.96 var(--sans);letter-spacing:-.045em;text-wrap:balance;max-width:900px}
+h2 em,h3 em{font-style:italic}
+.lead{margin-top:22px;color:var(--t2);max-width:560px;font-size:19px}
+
+/* before */
+.sites{position:relative;height:330px;margin-top:56px}
+.win{position:absolute;width:250px;background:#fff;border-radius:10px;box-shadow:0 1px 1px #0000000d,0 20px 40px -26px #0006;padding:12px 14px 16px;color:var(--t2)}
+.win .dots{display:flex;gap:5px;margin-bottom:12px}.win .dots i{width:8px;height:8px;border-radius:50%;background:#e2e2de}
+.win b{display:block;font:600 15px var(--sans);color:var(--ink);margin-bottom:12px}
+.win .fk{display:flex;gap:6px}.win .fk span{flex:1;text-align:center;font:600 11px var(--sans);padding:8px 0;border-radius:5px;background:#eeeeea;color:#8a8a84}
+.win .fk span.hot{background:#1aa35a;color:#fff}.win .fk span.warn{background:#e9a81d;color:#211}
+.after{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:40px;align-items:end}
+.after h3{font:500 clamp(34px,3.8vw,58px)/1 var(--sans);letter-spacing:-.04em}
+.after p{color:var(--t2);font-size:18px;max-width:520px}
+@media(max-width:780px){.sites{height:440px}.win{width:min(250px,72vw)}.win:nth-of-type(1){left:0!important;top:10px!important}.win:nth-of-type(2){left:auto!important;right:0;top:150px!important}.win:nth-of-type(3){left:4%!important;top:290px!important}.after{grid-template-columns:1fr;gap:16px}}
+
+/* how */
+.ways{display:grid;grid-template-columns:repeat(4,1fr);gap:28px;margin-top:64px;align-items:start}
+.way:nth-child(2){margin-top:90px}.way:nth-child(3){margin-top:20px}.way:nth-child(4){margin-top:110px}
+.spec{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 1px #0000000d,0 24px 46px -28px #0006;min-height:150px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+.way p{margin-top:14px;font-size:16px;color:var(--t2)}.way p b{color:var(--ink);font-weight:600}
+.sheet{display:flex;gap:10px;justify-content:center}
+.sheet div{display:flex;flex-direction:column;align-items:center;gap:6px;font:400 10.5px var(--mono);color:var(--t3)}
+.sheet i{width:42px;height:42px;border-radius:12px;background:#ececE8}
+.sheet .me i{background:var(--ink);display:grid;place-items:center}.sheet .me{color:var(--ink)}
+.sheet .me i svg{width:14px;height:17px}
+.field{display:flex;gap:8px;align-items:center;border-radius:10px;background:#f4f4f1;padding:8px 8px 8px 12px;font:400 12.5px var(--mono);color:var(--t2)}
+.field span{margin-left:auto;font:600 12px var(--sans);background:var(--ink);color:#fff;padding:8px 12px;border-radius:7px}
+.term{background:#141414!important;color:#e9e9e4;font:400 12.5px/1.7 var(--mono)}
+.term .r{color:#ff8f84}.term .g{color:#8a8a84}
+.menu{display:grid;font:500 13px var(--sans);color:var(--t2)}.menu span{padding:8px 10px;border-radius:6px}.menu .on{background:var(--ink);color:#fff}
+.iph{margin-top:46px;color:var(--t3);font:400 13px var(--mono)}
+@media(max-width:980px){.ways{grid-template-columns:1fr 1fr}.way:nth-child(n){margin-top:0}.way:nth-child(2n){margin-top:50px}}@media(max-width:600px){.ways{grid-template-columns:1fr;gap:34px}.way:nth-child(n){margin-top:0;width:86%}.way:nth-child(2n){margin-left:auto}}
+
+/* vault */
+.vault{display:grid;grid-template-columns:1fr 1fr;gap:clamp(30px,6vw,90px);align-items:center}
+.book{position:relative;background:#fff;border-radius:14px;box-shadow:0 1px 1px #0000000d,0 30px 60px -36px #0006;padding:6px 22px 6px 6px}
+.row{display:grid;grid-template-columns:34px 1fr;align-items:center;min-height:62px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.hole{width:12px;height:26px;justify-self:center;position:relative}
+.hole::before,.hole::after{content:'';position:absolute;left:4px;width:4px;height:4px;border-radius:50%;background:#14141426}.hole::before{top:-1px}.hole::after{bottom:-1px}
+.row div{display:flex;justify-content:space-between;gap:16px;font:400 14px var(--mono);color:var(--t2)}
+.row b{font:600 16px var(--sans);color:var(--ink)}
+.rules{display:grid;gap:22px;margin-top:34px}
+.rules div{display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+.rules span{font:400 12px var(--mono);color:var(--t3);grid-column:1/3}
+.rules b{font:600 20px var(--sans);letter-spacing:-.02em}.rules b em{color:var(--red);font-style:normal}
+.rules p{grid-column:1/3;color:var(--t2);font-size:15.5px}
+@media(max-width:860px){.vault{grid-template-columns:1fr}}
+
+/* gone */
+.gone{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
+.big{font:500 clamp(130px,19vw,300px)/.8 var(--sans);letter-spacing:-.07em}
+.big small{font-size:.28em;letter-spacing:-.02em;font-style:italic}
+.big .p5{background:var(--bg)}
+.gone p{font:500 clamp(21px,2vw,29px)/1.28 var(--sans);letter-spacing:-.015em;max-width:520px}
+.gone .src{margin-top:16px;font:400 12.5px var(--mono);color:var(--t3)}
+.strands{margin-top:28px;width:min(360px,100%)}
+@media(max-width:860px){.gone{grid-template-columns:1fr}}
+
+/* faq */
+.qs{display:grid;grid-template-columns:1fr 1fr;gap:0 56px;margin-top:46px}
+details{border-top:1px solid var(--line);padding:20px 0}
+summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:16px;font:600 20px/1.25 var(--sans);letter-spacing:-.02em}
+summary::-webkit-details-marker{display:none}
+summary::after{content:'';width:12px;height:12px;flex:none;margin-top:6px;background:linear-gradient(var(--ink),var(--ink)) center/12px 1.5px no-repeat,linear-gradient(var(--ink),var(--ink)) center/1.5px 12px no-repeat;transition:transform .35s var(--ease)}
+details[open] summary::after{transform:rotate(45deg)}
+details p{margin-top:12px;color:var(--t2);max-width:500px;font-size:16.5px}
+@media(max-width:860px){.qs{grid-template-columns:1fr}}
+
+/* get */
+.get{text-align:center;padding-bottom:clamp(110px,14vw,190px)}
+.get h2{margin:0 auto;max-width:980px}
+.get .lead{margin:22px auto 0}
+.ctarow{position:relative;display:inline-block;margin-top:40px}.get .btn{font-size:19px;padding:22px 32px}
+.facts{margin-top:30px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px;font:400 12.5px var(--mono);color:var(--t3)}
+.builds{margin-top:26px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.builds a{text-decoration:none;font:500 14px var(--sans);color:var(--t2);padding:9px 14px;border-radius:99px;box-shadow:inset 0 0 0 1px var(--line)}
+.builds a:hover{color:var(--ink);box-shadow:inset 0 0 0 1px #14141455}
+.builds a em{font:400 11px var(--mono);font-style:normal;color:var(--t3);margin-left:6px}
+.builds a.me{box-shadow:inset 0 0 0 1px var(--red);color:var(--ink)}
+footer{position:relative;z-index:1;display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;padding:24px clamp(18px,4vw,56px) calc(28px + env(safe-area-inset-bottom));border-top:1px solid var(--line);font:400 12px var(--mono);color:var(--t3);background:var(--bg)}
+#stash-toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));z-index:99;transform:translate(-50%,16px);opacity:0;background:var(--ink);color:#fff;border-radius:99px;padding:12px 18px;font:500 14px var(--sans);transition:.3s var(--ease);pointer-events:none;white-space:nowrap}
+#stash-toast.on{opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<canvas id="tback" aria-hidden="true"></canvas>
+<nav class="top" aria-label="Main">
+ <a class="brand" href="#hero" aria-label="stash home"><span class="mark" data-mark></span>stash</a>
+ <ul><li><a href="#before">Why</a></li><li><a href="#how">How</a></li><li><a href="#vault">Vault</a></li><li><a href="#get">Get it</a></li></ul>
+ <a class="btn ink sm" href="#get">Get stash</a>
+</nav>
+<div class="page">
+<header id="hero">
+ <h1>Everything you keep,<span class="l2"><span id="tstart"></span>on one <span class="pw" data-pin data-hero data-at=".08,.6">thread.</span></span></h1>
+ <div class="moments">
+  <figure class="mo" data-pin data-hero data-at=".2,.3" style="--x:70%;--y:11%;--r:-1.5deg"><div class="m" style="width:236px;height:133px"><img src="img/ocean.webp" alt=""><span class="play"></span><span class="tc">00:06</span><span class="bar"><i></i></span></div><figcaption><b>A green screen clip</b>for an edit · youtube.com</figcaption></figure>
+  <figure class="mo" data-pin data-hero data-at=".25,.25" style="--x:87%;--y:35%;--r:2deg"><div class="m" style="width:128px;height:128px"><img src="img/aurora.webp" alt=""><span class="wave" aria-hidden="true"></span></div><figcaption><b>A song</b>you're free to use · soundcloud.com</figcaption></figure>
+  <figure class="mo" data-pin data-hero data-at=".7,.3" style="--x:65%;--y:47%;--r:1deg"><div class="m meme" style="width:196px;height:132px"><small>GIF</small>when it finally works</div><figcaption><b>The meme</b>for the group chat · x.com</figcaption></figure>
+  <figure class="mo" data-pin data-hero data-at=".3,.25" style="--x:85%;--y:64%;--r:-2.5deg"><div class="m" style="width:132px;height:166px"><img src="img/forest.webp" alt=""></div><figcaption><b>A reference photo</b>pinterest.com</figcaption></figure>
+  <figure class="mo" data-pin data-hero data-at=".6,.22" style="--x:47%;--y:60%;--r:-1deg"><div class="m" style="width:100px;height:176px"><img src="img/lagoon.webp" alt=""><span class="tc">0:41</span></div><figcaption><b>A recipe</b>you'll cook once · instagram.com</figcaption></figure>
+ </div>
+ <div class="low">
+  <p>The clip for your edit, a song you're free to use, the meme for the group chat. stash saves them from YouTube, X, Pinterest and more than a hundred other sites, into one place on your own device.</p>
+  <div class="ctas"><a class="btn ink" href="#get" data-cta><span data-cta-label>Get stash</span><span class="sz" data-cta-size></span></a><a class="btn line" href="#before">Why one thread</a></div>
+  <div class="tools"><span class="hint mono"><i></i>Pull the thread</span><button class="chip" id="sound" type="button" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10L5 10H2z" fill="currentColor"/><path d="M11 5.5q2 2.5 0 5" stroke="currentColor" fill="none" stroke-width="1.4"/></svg><span>Sound off</span></button></div>
+ </div>
+</header>
+
+<main id="main">
+<section id="before" aria-labelledby="before-h"><div class="wrap"><i class="via" data-pin="via" aria-hidden="true" style="left:-28px;top:-40px"></i>
+ <p class="kick">Why it exists</p>
+ <h2 id="before-h">It used to take a different site for <em>every</em> site.</h2>
+ <p class="lead" data-why-pain></p>
+ <div class="sites" aria-hidden="true"><i class="via" data-pin="via" aria-hidden="true" style="left:-28px;top:-10px"></i>
+  <div class="win" data-pin="loop" data-at=".5,.3" style="left:2%;top:40px;transform:rotate(-2deg)"><div class="dots"><i></i><i></i><i></i></div><b>a YouTube downloader</b><div class="fk"><span class="hot">Download</span><span>Download</span><span class="warn">Start</span></div></div>
+  <div class="win" data-pin="loop" data-at=".5,.3" style="left:36%;top:150px;transform:rotate(1.5deg)"><div class="dots"><i></i><i></i><i></i></div><b>an X video saver</b><div class="fk"><span>Paste</span><span class="hot">Get video</span></div></div>
+  <div class="win" data-pin="loop" data-at=".5,.3" style="left:70%;top:20px;transform:rotate(-1deg)"><div class="dots"><i></i><i></i><i></i></div><b>a Pinterest downloader</b><div class="fk"><span class="warn">HD</span><span>Download</span><span class="hot">Save</span></div></div>
+ </div>
+ <div class="after"><h3>stash pulls it into <span class="pw" data-pin data-at=".06,.62">one line.</span></h3><p data-why-turn></p></div>
+</div></section>
+
+<section id="how" aria-labelledby="how-h"><div class="wrap"><i class="via" data-pin="via" aria-hidden="true" style="left:-28px;top:-40px"></i>
+ <p class="kick">How a link gets in</p>
+ <h2 id="how-h">However the link reaches you.</h2>
+ <div class="ways">
+  <div class="way"><div class="spec" data-pin data-at=".5,.12"><div class="sheet"><div><i></i>Messages</div><div class="me"><i data-mark-w></i>stash</div><div><i></i>Mail</div><div><i></i>Copy</div></div></div><p><b>On Android:</b> tap Share in any app and pick stash.</p></div>
+  <div class="way"><div class="spec" data-pin data-at=".5,.12"><div class="field">https://youtu.be/…<span>Paste</span></div></div><p><b>In the app:</b> paste a link and it starts. Android, desktop and web.</p></div>
+  <div class="way"><div class="spec term" data-pin data-at=".5,.12"><div><span class="g">$</span> download "<span class="r">link</span>" as music</div><div class="g">saved → Vault/Music</div></div><p><b>In a terminal:</b> on Linux and Windows.</p></div>
+  <div class="way"><div class="spec" data-pin data-at=".5,.12"><div class="menu"><span>Open link in new tab</span><span>Copy link address</span><span class="on">Send to stash</span></div></div><p><b>In the browser:</b> right-click in Chrome or Firefox.</p></div>
+ </div>
+<i class="via" data-pin="via" aria-hidden="true" style="right:-28px;bottom:-30px"></i>
+ <p class="iph">On an iPhone, a Shortcut hands the link to your computer, which saves it.</p>
+</div></section>
+
+<section id="vault" aria-labelledby="vault-h"><div class="wrap vault"><i class="via" data-pin="via" aria-hidden="true" style="left:-28px;top:-60px"></i>
+ <div class="book" aria-label="Your Vault">
+  <div class="row"><i class="hole" data-pin data-at=".5,.5"></i><div><b>YouTube</b><span>green screen clip.mp4</span></div></div>
+  <div class="row"><i class="hole" data-pin data-at=".5,.5"></i><div><b>Music</b><span>free to use.mp3</span></div></div>
+  <div class="row"><i class="hole" data-pin data-at=".5,.5"></i><div><b>X</b><span>the meme.mp4</span></div></div>
+  <div class="row"><i class="hole" data-pin data-at=".5,.5"></i><div><b>Pinterest</b><span>reference.jpg</span></div></div>
+  <div class="row"><i class="hole" data-pin data-at=".5,.5"></i><div><b>Instagram</b><span>recipe.mp4</span></div></div>
+  <div class="row"><i class="hole" data-pin data-at=".5,.5"></i><div><b>Podcasts</b><span>episode 41.m4a</span></div></div>
+ </div>
+ <div>
+  <p class="kick">Where it lands</p>
+  <h2 id="vault-h">It files itself, <em>bound</em> in one Vault.</h2>
+  <p class="lead">Plain folders under Downloads/Stash. Name a folder after a site or a kind of file and it fills itself.</p>
+  <div class="rules" id="rules"></div>
+ </div>
+</div></section>
+
+<section id="gone" aria-labelledby="gone-h"><div class="wrap gone">
+ <div><p class="kick">Why keep a copy</p><div class="big" id="gone-h" aria-label="1 in 5">1<small> in </small><span class="p5" data-pin data-at=".2,.55">5</span></div></div>
+ <div>
+  <p>posts on X were no longer publicly visible just a few months after they went up. If something matters to you, keep your own copy.</p>
+  <svg class="strands" viewBox="0 0 360 120" role="img" aria-label="Five threads, one of them cut"><g stroke="#D42A1E" stroke-width="2" stroke-linecap="round" fill="none"><path d="M0 12C120 8 240 16 360 12"/><path d="M0 36C120 32 240 40 360 36"/><path d="M0 60C120 56 240 64 360 60"/><path d="M0 84C120 80 240 88 360 84"/><path d="M0 108C80 104 140 110 168 108"/><path d="M168 108l6 -5M168 108l7 2M168 108l5 6" stroke-width="1"/><path d="M200 109l-6 -5M200 109l-7 3M200 109l-4 6" stroke-width="1"/><path d="M200 109C260 106 320 112 360 108"/></g></svg>
+  <p class="src">Pew Research Center, <a href="https://www.pewresearch.org/data-labs/2024/05/17/when-online-content-disappears/" target="_blank" rel="noopener">When Online Content Disappears</a>, May 2024</p>
+ </div>
+</div></section>
+
+<section id="faq" aria-labelledby="faq-h"><div class="wrap"><i class="via" data-pin="via" aria-hidden="true" style="left:-28px;top:-40px"></i>
+ <p class="kick">Questions</p>
+ <h2 id="faq-h"><span class="pw" data-pin data-at=".04,.6">Before</span> you ask.</h2>
+ <div class="qs" id="qs"></div><i class="via" data-pin="via" aria-hidden="true" style="left:-28px;bottom:-60px"></i>
+</div></section>
+
+<section id="get" class="get" aria-labelledby="get-h"><div class="wrap">
+ <p class="kick" style="justify-content:center" data-dev-tick>For this device</p>
+ <h2 id="get-h">Keep everything on <em>one</em> thread.</h2>
+ <p class="lead" data-dev-note>Free, no account, and your files stay on your device.</p>
+ <div class="ctarow"><i class="via" data-pin="via" aria-hidden="true" style="left:calc(-1 * min(34vw,460px));top:50%"></i><a class="btn ink" href="#" data-get data-pin="end" data-at="0,.5"><span data-cta-label>Get stash</span><span class="sz" data-cta-size></span></a></div>
+ <div class="facts"><span>100+ sites</span><span>no account</span><span>no stash server</span><span>written in Rust</span><span>about 12 MB of memory to read a link, in our tests</span></div>
+ <div class="builds" id="builds" aria-label="Every build"></div>
+ <p class="mono" style="margin-top:18px;color:var(--t3)">Private test builds, 0.2.0. The download links open with the first public release.</p>
+</div></section>
+</main>
+<footer><span>stash · everything you keep, on one thread</span><span>Runs on your own device</span></footer>
+</div>
+<canvas id="tfront" aria-hidden="true"></canvas>
+
+<script src="base.js"></script>
+<script>
+(()=>{const S=STASH;const d=S.device();
+document.querySelectorAll('[data-mark]').forEach(m=>m.innerHTML=S.markSVG('#141414',1.9));
+document.querySelectorAll('[data-mark-w]').forEach(m=>m.innerHTML=S.markSVG('#ffffff',1.9));
+document.querySelectorAll('[data-cta-label]').forEach(e=>e.textContent=S.ctaLabel());
+document.querySelectorAll('[data-cta-size]').forEach(e=>{const s=S.ctaSize();e.textContent=s;e.hidden=!s});
+if(d.note)document.querySelector('[data-dev-note]').textContent=d.note;
+document.querySelector('[data-dev-tick]').textContent='For your '+d.label;
+document.querySelector('[data-why-pain]').textContent=S.WHY.pain;
+document.querySelector('[data-why-turn]').textContent=S.WHY.turn;
+document.querySelectorAll('.wave').forEach(w=>w.innerHTML=Array.from({length:22},(_,i)=>`<i style="height:${Math.round(25+75*Math.abs(Math.sin(i*1.7)*Math.cos(i*.37)))}%"></i>`).join(''));
+const RW=['A folder named YouTube takes youtube.com links.','When two folders fit, the deeper one that takes audio wins.','Short links count as the full site.','A folder named Music takes audio from any site.'];
+document.getElementById('rules').innerHTML=S.RULES.map((r,i)=>`<div><span>${r.src} · ${r.type}</span><b>→ <em>${r.folder}</em></b><p>${RW[i]}</p></div>`).join('');
+document.getElementById('qs').innerHTML=S.FAQ.map(([q,a],i)=>`<details ${i<2?'open':''}><summary>${q}</summary><p>${a}</p></details>`).join('');
+document.getElementById('builds').innerHTML=S.BUILDS.map(b=>`<a href="#" data-get class="${b.id===d.build?'me':''}">${b.name}<em>${b.size||b.file}</em></a>`).join('');
+S.wireGets();
+const nav=document.querySelector('nav.top');const sn=()=>nav.classList.toggle('solid',scrollY>40);addEventListener('scroll',sn,{passive:true});sn();
+})();
+</script>
+<script src="app.js"></script>
+</body>
+</html>

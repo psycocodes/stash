@@ -13,3 +13,5 @@ Fonts are OFL (licences in each `fonts/`). Pictures are made by code. Launch blo
 - `pile/` "The pile": every site's download button falls into a heap (matter-js, MIT, drag to throw on a computer), then stash sorts the heap into files on shelves by site. Optional sound, off until asked. A "try a link" box guesses the folder from an address.
 
     npx esbuild src/pile.js --bundle --minify --format=esm --target=es2020 --outfile=pile/app.js
+
+- `thread/` "One thread": a needle sews one red thread through everything you keep, down the whole page: over each thing and back under it, tangled through the old downloaders, stitched through the Vault, knotted at the download button. Pull the thread and let go; optional plucked-string sound. Plain JS, no build step.
