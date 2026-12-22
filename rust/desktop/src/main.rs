@@ -17,6 +17,7 @@ mod jobpage;
 mod onboarding;
 mod queue;
 mod queue_ui;
+mod rail;
 mod settings_ui;
 mod theme;
 mod ui;

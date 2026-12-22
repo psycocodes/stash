@@ -11,13 +11,14 @@ use crate::home::Home;
 use crate::icons;
 use crate::onboarding::Onboarding;
 use crate::queue::Jobs;
+use crate::rail::Rail;
 use crate::settings_ui::SettingsUi;
 use crate::theme::*;
 use crate::vault_ui::VaultUi;
 use download_engine::Engine;
 use gpui::{
     App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, Image, KeyBinding, RenderImage, SharedString, Stateful,
-    Subscription, SystemNotification, Window, actions, div, prelude::*, px, svg,
+    MouseButton, MouseMoveEvent, MouseUpEvent, Subscription, SystemNotification, Window, actions, div, prelude::*, px, svg,
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -127,6 +128,11 @@ pub struct StashApp {
     pub vault: VaultUi,
     pub settings_ui: SettingsUi,
     pub toast: Option<(SharedString, bool, Instant)>,
+    pub rail: Rail,
+    /// When the page on screen came up, for its 200 ms fade.
+    page_at: Instant,
+    /// `STASH_FRAMES=1`: print the time between frames.
+    frames: Option<Instant>,
     /// The arrow's height on the onboarding frame, kept for handlers.
     pub onboarding_cy: f32,
     _subs: Vec<Subscription>,
@@ -179,6 +185,9 @@ impl StashApp {
             vault: VaultUi::default(),
             settings_ui: SettingsUi::default(),
             toast,
+            rail: Rail::default(),
+            page_at: Instant::now(),
+            frames: std::env::var_os("STASH_FRAMES").map(|_| Instant::now()),
             onboarding_cy: 0.,
             _subs: subs,
         };
@@ -228,6 +237,7 @@ impl StashApp {
             return;
         }
         if tab != self.tab {
+            self.page_at = Instant::now();
             self.toast = None;
             self.vault.close_overlays();
             if tab == Tab::Vault {
@@ -326,81 +336,6 @@ impl StashApp {
         })
         .detach();
     }
-
-    // ---- the rail: the onboarding desktop frame's upright tab bar ----
-
-    fn rail(&self, h: f32, cx: &mut Context<Self>) -> Div {
-        let badge = self.jobs.badge();
-        let item = |tab: Tab, icon: &str, id: &'static str, n: usize, cx: &mut Context<Self>| {
-            let on = self.tab == tab;
-            let name = match tab {
-                Tab::Home => "Home".to_string(),
-                Tab::Queue if n > 0 => format!("Queue, {n} in the queue"),
-                Tab::Queue => "Queue".to_string(),
-                Tab::Vault => "Vault".to_string(),
-                Tab::Settings => "Settings".to_string(),
-            };
-            let key = match tab {
-                Tab::Home => KEYS[0],
-                Tab::Queue => KEYS[1],
-                Tab::Vault => KEYS[2],
-                Tab::Settings => KEYS[3],
-            };
-            div()
-                .id(id)
-                .role(gpui::Role::Tab)
-                .aria_label(name)
-                .aria_keyshortcuts(key)
-                .relative()
-                .size(px(48.))
-                .rounded(px(24.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .when(on, |d| d.bg(rgb(S3)))
-                .child(svg().path(icons::path(icon)).size(px(20.)).text_color(rgb(if on { TEXT } else { T3 })))
-                .when(n > 0, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .top(px(4.))
-                            .right(px(3.))
-                            .min_w(px(16.))
-                            .h(px(16.))
-                            .px(px(4.))
-                            .rounded(px(8.))
-                            .bg(rgb(RED))
-                            .shadow(vec![drop_shadow(rgb(S1), 0., 0., 2.)])
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(rgb(0xffffff))
-                            .text_size(px(9.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(n.to_string()),
-                    )
-                })
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show(tab, window, cx)))
-        };
-        div()
-            .absolute()
-            .left(px(8.))
-            .top(px((h / 2. - 106.).max(8.)))
-            .w(px(56.))
-            .h(px(212.))
-            .p(px(4.))
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .rounded(px(28.))
-            .bg(rgb(S2))
-            .shadow(vec![hairline(rgba_a(0xffffff, 0.05))])
-            .child(item(Tab::Home, "home", "tab-home", 0, cx))
-            .child(item(Tab::Queue, "queue", "tab-queue", badge, cx))
-            .child(item(Tab::Vault, "vault", "tab-vault", 0, cx))
-            .child(item(Tab::Settings, "settings", "tab-settings", 0, cx))
-    }
 }
 
 // ---- small building blocks shared by the pages ----
@@ -476,6 +411,12 @@ pub fn short(s: &str, n: usize) -> String {
 
 impl Render for StashApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(last) = &mut self.frames {
+            let now = Instant::now();
+            let ms = now.duration_since(*last).as_secs_f32() * 1000.;
+            eprintln!("frame {ms:.1} ms");
+            *last = now;
+        }
         let size = window.viewport_size();
         let (w, h) = (f32::from(size.width), f32::from(size.height));
         let base = div()
@@ -509,6 +450,7 @@ impl Render for StashApp {
         if self.onboarding.is_some() {
             return base.child(self.render_onboarding(w, h, window, cx));
         }
+        self.tick_rail(window);
         let page = match self.tab {
             Tab::Home => self.page_home(w, h, window, cx),
             Tab::Queue => self.page_queue(w, h, window, cx),
@@ -530,9 +472,19 @@ impl Render for StashApp {
         }
         let toast = self.toast.clone();
         let overlay = self.vault_overlay(w, h, window, cx);
+        // A page comes in over 200 ms and fades under a rail drag.
+        let fade = ease_out_css(prog(self.page_at.elapsed().as_secs_f32(), 0., 0.2));
+        if fade < 1. {
+            window.request_animation_frame();
+        }
+        let alpha = fade * self.rail.page_alpha();
         base.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.import(paths.paths().to_vec(), cx)))
-            .child(page)
-            .child(self.rail(h, cx))
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| this.rail_move(e, h, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| this.rail_up(e, h, window, cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| this.rail_up(e, h, window, cx)))
+            .child(page.opacity(alpha))
+            .children(self.rail_peek(w, h))
+            .child(self.rail_view(h, cx))
             .children(overlay)
             .when_some(toast, |d, (msg, bad, _)| {
                 d.child(
