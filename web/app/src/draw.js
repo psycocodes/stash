@@ -52,13 +52,15 @@ const wave = (d, l) => { let g = 0; for (const [at, amp] of l) { const e = d > a
 /** g: cx, cy (the arrow's centre), R (dots' reach), k (arrow size), start ('bloom' or 'idle'), from (the coin it grows out of). */
 export function homeDots(x, W, H, t, g) {
   const P = 16, cell = P * .95 * (g.k || 1), { cx, cy, R, from } = g, D = .78, B = g.start === 'bloom' && !reduced() ? 1.8 : 0, ti = t - B;
-  const now = waves(from ? ti + .6 : ti), rest = reduced() ? .4 : .1, n = Math.ceil(R / P) + 1, soft = 52, near = cell * .42 + 2;
+  const now = waves(from ? ti + .6 : ti), rest = reduced() ? .4 : .1, D1 = R * 1.35, n = Math.ceil(D1 / P), soft = 52, near = cell * .42 + 2;
   for (let gx = -n; gx <= n; gx++) for (let gy = -n; gy <= n; gy++) {
     if (Math.hypot(gx, gy) * P < cell * 4.5 && ARW.some(([c, r]) => Math.abs((c - 2) * cell - gx * P) < near && Math.abs((r - 2.5) * cell - (gy + .5) * P) < near)) continue;
     const px = cx + gx * P, py = cy + (gy + .5) * P; if (px < 0 || py < 0 || px > W || py > H) continue;
-    const d = Math.hypot(gx, gy + .5) * P; let mask = 1 - sm(R * .35, R, d), glow = 0;
+    const d = Math.hypot(gx, gy + .5) * P; if (d > D1) continue; // a soft disc: the wave dissolves at its edge, never the page's
+    let mask = 1 - sm(R * .35, R, d), glow = 0;
     if (ti < 0) { const w = Math.max(0, t - (from ? D * .5 : 0)) * 230 - soft; mask *= 1 - sm(w - 30 - soft * 2, w + soft * .5, d); glow = w > -soft ? Math.exp(-((d - w) ** 2) / (2 * soft * soft)) * (1 - sm(.7, 1.8, t)) * sm(0, .4, t) * .47 : 0 }
     else glow = wave(d, now);
+    glow *= 1 - sm(R * .45, D1, d);
     const a = Math.min(1, mask * rest + glow); if (a <= .02) continue;
     x.globalAlpha = a; x.fillStyle = `rgb(${mix(TEAL.f, TEAL.on, clamp(glow * 1.3))})`; dot(x, px, py, 1.5 * (1 + glow * .5));
   }

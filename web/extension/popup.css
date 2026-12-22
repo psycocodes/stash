@@ -32,7 +32,7 @@ code{font:500 .9em 'Geist Mono',monospace;color:var(--tx)}
 .text{flex:none;min-height:32px;padding:0 4px;font-size:14px;font-weight:500}
 main>.text{align-self:flex-start}
 
-.go{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:48px;border-radius:24px;background:#96f2e4;color:#0b1413;font-weight:600;font-size:15.5px}
+.go{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:48px;border-radius:24px;background:#F2F2F0;color:#0e0e0e;font-weight:600;font-size:15.5px}
 .go:disabled{opacity:.35;cursor:default}
 .go.busy{opacity:.5}
 .go.done{opacity:1;background:var(--seg);color:var(--tx)}

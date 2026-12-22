@@ -33,6 +33,7 @@ Update this table in the same commit as the work. "Tested" names what was run, a
 | E1, E2, E3, E4, E6 | Done in the engine and hosts | Engine tests; E1 stages and E6 also through `serve` or the emulator |
 | Screens (`web/app`): decided look and motion, the page's part of A1 to A14, N2 to N4, E5 | Built. A first pass: the native parts listed in [web/app/HOST.md](../web/app/HOST.md) are open | Headless Chrome at five sizes against `web/dev/fake-host.js`, and the main flows against `download serve`; `node --test` in `web/`. Not on a phone or in an Android WebView, Firefox or Safari; no screen reader; sounds not heard |
 | N8 Browser extension | Built: popup, menus, several links, whole playlist, options. `node web/extension/build.mjs <dir>` makes the packages. Not signed or in a store | Headless Chromium 160 and Firefox 162 against `download serve`; `node --test web/extension`. Not in a normal window, branded Chrome or Firefox 115; no screen reader |
+| N9 Timing | Not started. The Android sheet's "Stop after" row has one choice and does nothing | |
 | Everything else | Not started, or not recorded here | |
 
 ## Added by the owner on 22 December 2026
@@ -81,6 +82,26 @@ Pages, the rail, rows and dialogs move as in the desktop artifact, at 60 fps, an
 
 Send the page, a link or several selected links to stash from the toolbar button and the right-click menu. Works in Chromium
 and Firefox from the same source.
+
+### N9. Timing: part of a video, and when a recording stops (P1)
+
+Agreed on 17 December in "Stash: screens, round 3" (F4 and F10), and left out of this file until 22 December. It lives in
+**Customize** only, not on the sheet's strip, because few people use it.
+
+- **Video and audio:** a "Part" row, "Whole" until changed. It opens "Part of the video": Start and End to type into, a bar with two
+  handles, "5:35 of 42:10 will be saved", "Find the time on YouTube", and "Use the whole video". The main button becomes
+  "Stash this part" with the new size. The length is read ahead, so the bar is ready when the page opens.
+- **Live:** a "Stop after" row: when I stop it, after 30 minutes, 1 hour, 2 hours, or at 23:00. It can still be stopped by hand,
+  and what was recorded is kept.
+- **Playlists:** no Part for the whole list.
+- **Engine options:** `start` and `end` in seconds, `stop_after` in seconds of recording, `stop_at` as a Unix time in seconds.
+  All optional and checked by `Options::validate`. Without `ffmpeg` a cut may begin at the keyframe before the start, and the
+  page says so.
+- **Desktop:** the same choices in the card's customize strip.
+- **Height (owner, 22 December):** every page of the popup is only as tall as its content: the sheet, Customize, Part and Stop after.
+  The mock-ups leave a large gap above the button; do not copy it. The sheet's height moves smoothly between pages, and only a
+  page too tall for the screen scrolls, with the button pinned.
+- **On the closed sheet:** a chosen part shows next to the length, as "12:30–18:05".
 
 ## Shared data contract
 
@@ -155,7 +176,9 @@ The logo with the name, nothing else. Speed `spSpeed=1.35`.
   brightness 47%, wave width 52, fade behind it 150%, travels 460, takes 3.8 s, one every 2 runs of the arrow, dots grow by 50%
   (`rD=10 rI=47 rW=52 rB=150 rR=460 rT=3.8 rE=2 rG=50`). The travel distance was picked in a 1280 by 800 window, so check it on
   a phone.
-- Bar at the bottom, height 61, teal button 44, the copied link inside the bar, preview as a sheet.
+- **The dots are a soft disc, never a grid (owner, 22 December).** They thin out towards the disc's edge, and the wave dissolves
+  there too, 35% past the resting reach. No dot is drawn outside it, so neither a square nor the page's edge ever shows.
+- Bar at the bottom, height 61, **white** button 44 (`#F2F2F0`, text `#0e0e0e`), the copied link inside the bar, preview as a sheet.
 - Landscape: one bar at the bottom, arrow at 80%, dots reach 165, moved 15 down.
 - The bar's own opening motion plays only between Home and the Vault. From other pages Home just fades in. The bar must not
   shift sideways in landscape.
@@ -258,6 +281,7 @@ the phone's decisions in a window. The owner has signed it off, with the changes
 - **Onboarding:** the landscape phone sizes scaled up together. It asks only for notifications.
 - **Sheets** become small dialogs in the middle. "Hold" becomes right click, and "tap" becomes click.
 - **Short windows:** the ring, the picture and the gaps on the Download page shrink first, so its buttons stay in view.
+- **Customize before stashing:** Format, Quality and Subtitles sit on the link's card (owner, 22 December).
 - **Home:** bar at the bottom, arrow 150%, resting dots reach 260 (`hb=bottom hK=150 hR=260 hY=0`).
 - **First run size:** 145% (`oz=145`).
 - **Queue:** list and page side by side, list 400 wide (`qd=page qL=400`).
