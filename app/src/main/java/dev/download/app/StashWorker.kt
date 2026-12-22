@@ -7,9 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
-import android.os.SystemClock
 import androidx.work.ForegroundInfo
-import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,14 +15,12 @@ import java.util.Locale
 import java.util.UUID
 
 /** Continues a share probe after its sheet closes and, when requested, drains its download batch. */
-class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+class StashWorker(ctx: Context, params: WorkerParameters) : QueueWorker(ctx, params) {
     private val ctx = applicationContext
     private val requestId = UUID.fromString(inputData.getString(ShareProbe.REQUEST_ID))
     private val workName = "stash:$requestId"
     private val foregroundId = (requestId.hashCode() and 0x1fffffff) + 2
     private val resultId = foregroundId + 0x40000000
-    private val liveStartMs = mutableMapOf<Long, Long>()
-    @Volatile private var foregroundActive = false
 
     override fun getForegroundInfo(): ForegroundInfo {
         val host = runCatching { ShareProbe.read(ctx, requestId)?.str("text")?.let(::firstHost) }.getOrNull()
@@ -70,19 +66,8 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
                     val automatic = preset == LoadingFormatPreset.DEFAULT
                     val ids = submit(state, snapshot, settings, automatic)
                     jobId = ids.firstOrNull()
-                    val done = runBatch(ids, snapshotSite) ?: return Result.retry()
-                    runCatching { ctx.getSystemService(NotificationManager::class.java).cancel(foregroundId) }
-                    val liveElapsed = done.singleOrNull()?.let { j ->
-                        liveStartMs[j.getLong("id")]?.let { ((SystemClock.elapsedRealtime() - it) / 1000L).coerceAtLeast(1L) }
-                    }
-                    StashNotifications.postCompletion(
-                        ctx = ctx,
-                        done = done,
-                        fallbackTitle = snapshot.title,
-                        site = snapshotSite,
-                        notifyId = resultId,
-                        liveElapsedSec = liveElapsed,
-                    )
+                    // The share's own downloads and whatever else waits, at the same "At once" as ever.
+                    if (!drainQueue(foregroundId, foreground = true, workName, snapshotSite, also = ids)) return Result.retry()
                 } finally {
                     DownloadWorker.drain.unlock()
                 }
@@ -129,105 +114,10 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
         return ids.toSet()
     }
 
-    private fun runBatch(ids: Set<Long>, defaultSite: String?): List<JSONObject>? {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        val feed = CoreJobFeed()
-        var lastStatus: OngoingNotificationModel? = null
-        var lastNotifyAt = 0L
-        val notifyLock = Any()
-        fun status(force: Boolean = false) {
-            synchronized(notifyLock) {
-                val all = feed.refresh()
-                Feedback.observe(ctx, all)
-                val jobs = batchJobSnapshots(ids, all)
-                if (jobs.none { it.isActive() }) return
-                val current = jobs.firstOrNull { it.state == "running" } ?: jobs.firstOrNull { it.isActive() } ?: return
-                val currentId = current.id
-                val isLive = current.liveRadio && current.bytes > 0
-                val liveElapsedSec = if (isLive) {
-                    val start = liveStartMs.getOrPut(currentId) { SystemClock.elapsedRealtime() }
-                    ((SystemClock.elapsedRealtime() - start) / 1000L).coerceAtLeast(1L)
-                } else null
-                val model = mapJobsToOngoingNotification(
-                    trackedJobs = jobs,
-                    defaultSite = defaultSite,
-                    paused = false,
-                    liveElapsedSec = liveElapsedSec,
-                ) ?: return
-                val shown = if (AppSettings.read(ctx).nprog) model else QUIET_ONGOING
-                if (shown == lastStatus) return
-                val nowMs = SystemClock.elapsedRealtime()
-                if (!force && lastNotifyAt > 0L && nowMs - lastNotifyAt < 950L) return
-                val notif = StashNotifications.buildOngoing(
-                    ctx = ctx,
-                    model = model,
-                    jobIds = jobs.map { it.id }.toLongArray(),
-                    liveJobId = currentId.takeIf { isLive },
-                    notifyId = foregroundId,
-                    workName = workName,
-                )
-                if (!foregroundActive) {
-                    showForeground(ForegroundInfo(foregroundId, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC))
-                } else {
-                    runCatching { nm.notify(foregroundId, notif) }
-                }
-                lastStatus = shown
-                lastNotifyAt = nowMs
-            }
-        }
-        status(force = true)
-        val ticker = Thread {
-            try {
-                while (!isStopped) {
-                    Thread.sleep(1000)
-                    if (!Thread.currentThread().isInterrupted) runCatching { status(force = false) }
-                }
-            } catch (_: InterruptedException) {
-            }
-        }.apply { isDaemon = true; start() }
-        Core.ok(Core.slots(1))
-        try {
-            while (!isStopped) {
-                Finalizer.runAll(ctx)
-                status(force = false)
-                val jobs = batchJobs(ids)
-                if (jobs.none { it.active() }) return jobs
-                if (Core.ok(Core.runNext()).isNull("ran")) Thread.sleep(500)
-            }
-            return null
-        } finally {
-            ticker.interrupt()
-        }
-    }
-
-    private fun batchJobSnapshots(ids: Set<Long>, jobs: List<CoreJobSnapshot>): List<CoreJobSnapshot> {
-        val children = jobs.groupBy { it.parent }
-        fun expand(job: CoreJobSnapshot): List<CoreJobSnapshot> = if (job.kind == "playlist") {
-            children[job.id]?.flatMap(::expand).orEmpty()
-        } else listOf(job)
-        return jobs.filter { it.id in ids }.flatMap(::expand)
-    }
-
-    private fun batchJobs(ids: Set<Long>): List<JSONObject> {
-        val jobs = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
-        val children = jobs.groupBy { it.longOrNull("parent") }
-        fun expand(job: JSONObject): List<JSONObject> = if (job.optString("kind") == "playlist") {
-            children[job.getLong("id")]?.flatMap(::expand).orEmpty()
-        } else listOf(job)
-        return jobs.filter { it.getLong("id") in ids }.flatMap(::expand)
-    }
-
-    private fun CoreJobSnapshot.isActive() = state in setOf("queued", "running", "downloaded")
-    private fun JSONObject.active() = optString("state") in setOf("queued", "running", "downloaded")
-
     private fun showForeground(info: ForegroundInfo) {
         // A late foreground start can be declined after the sharing app leaves the screen; fall back to notify().
-        val started = runCatching { setForegroundAsync(info).get() }.isSuccess
-        if (started) {
-            foregroundActive = true
-        } else {
-            runCatching { ctx.getSystemService(NotificationManager::class.java).notify(info.notificationId, info.notification) }
-        }
+        if (runCatching { setForegroundAsync(info).get() }.isSuccess) return
+        runCatching { ctx.getSystemService(NotificationManager::class.java).notify(info.notificationId, info.notification) }
     }
 
     private fun postErrorNotification(message: String, site: String?, intent: Intent) {
@@ -237,7 +127,8 @@ class StashWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
             ctx, resultId, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notif = Notification.Builder(ctx, StashNotifications.ALERT_CHANNEL)
+        val notif = Notification.Builder(ctx, StashNotifications.NEEDS_CHANNEL)
+            .run { with(StashNotifications) { quietIf(quiet(ctx), "needs") } }
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("Couldn't stash")
             .setContentText(message)

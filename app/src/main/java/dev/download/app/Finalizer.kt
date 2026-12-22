@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
+import android.provider.DocumentsContract.Document
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,17 +29,37 @@ object Finalizer {
         for (i in 0 until jobs.length()) {
             val job = jobs.getJSONObject(i)
             val id = job.getLong("id")
+            var destination: ShareOutput? = null
             val result = try {
                 // Without a chosen folder, files go to the default base folder, Downloads/Stash.
-                val destination = Store.shareOutputForJob(ctx, job) ?: Store.shareOutput(ctx)
-                JSONObject().put("files", JSONArray(finalize(ctx, id, job.getJSONObject("output"), destination)))
+                val to = Store.shareOutputForJob(ctx, job) ?: Store.shareOutput(ctx)
+                destination = to
+                JSONObject().put("files", JSONArray(finalize(ctx, id, job.getJSONObject("output"), to)))
             } catch (e: Exception) {
                 Log.w("Finalizer", "job $id failed", e)
-                JSONObject().put("error", e.message ?: e.javaClass.simpleName)
+                JSONObject().put("error", finalizeError(e, folderGone(ctx, destination?.tree), ctx.filesDir.usableSpace))
             }
             Core.ok(Core.finalized(id, result.toString()))
             if (result.has("files")) Store.forgetShareOutput(ctx, id)
         }
+    }
+
+    /** The chosen folder can no longer be opened: the grant is gone, or the folder is. */
+    private fun folderGone(ctx: Context, tree: Uri?): Boolean {
+        if (tree == null) return Store.needsShareFolder(ctx)
+        return !Store.hasWriteGrant(ctx, tree) || runCatching {
+            ctx.contentResolver.query(Saf.root(tree), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } != true
+        }.getOrDefault(true)
+    }
+
+    /** The text the engine reads the job's `error_code` from (rust/engine/src/errors.rs). */
+    internal fun finalizeError(e: Throwable, folderGone: Boolean, freeBytes: Long): String {
+        if (folderGone) return "Choose your output folder again and retry"
+        val message = e.message ?: e.javaClass.simpleName
+        // MediaMuxer says nothing of the disk when it fills it, so a nearly full one counts too.
+        val full = freeBytes < 16L shl 20 || generateSequence(e) { it.cause }
+            .any { c -> c.message.orEmpty().let { "ENOSPC" in it || "No space left" in it } }
+        return if (full) "Not enough free storage: $message" else message
     }
 
     private class Part(val role: String, val file: File, val ext: String, val lang: String?)

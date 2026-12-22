@@ -7,6 +7,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.os.Bundle
 import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
@@ -29,18 +31,6 @@ internal data class OngoingNotificationModel(
     val pendingSegments: Int,
     val paused: Boolean,
     val liveRecording: Boolean,
-)
-
-internal data class CompletionNotificationModel(
-    val title: String,
-    val text: String,
-    val subText: String?,
-    val failedCount: Int,
-    val savedCount: Int,
-    val totalCount: Int,
-    val isFailure: Boolean,
-    val primaryAction: String,
-    val secondaryAction: String?,
 )
 
 internal data class ReadyNotificationModel(
@@ -146,6 +136,9 @@ internal fun buildOngoingNotificationModel(
     )
 }
 
+/** A playlist's counts. */
+internal data class Items(val total: Int, val saved: Int, val failed: Int)
+
 internal data class CoreJobSnapshot(
     val id: Long,
     val kind: String,
@@ -157,6 +150,7 @@ internal data class CoreJobSnapshot(
     val progress: Double?,
     val bytes: Long,
     val liveRadio: Boolean,
+    val items: Items? = null,
 )
 
 internal fun JSONObject.toCoreJobSnapshot(): CoreJobSnapshot = CoreJobSnapshot(
@@ -170,6 +164,7 @@ internal fun JSONObject.toCoreJobSnapshot(): CoreJobSnapshot = CoreJobSnapshot(
     progress = if (isNull("progress")) null else optDouble("progress", Double.NaN).takeIf { !it.isNaN() },
     bytes = optLong("bytes", 0L),
     liveRadio = optBoolean("live_radio"),
+    items = optJSONObject("items")?.let { Items(it.optInt("total"), it.optInt("saved"), it.optInt("failed")) },
 )
 
 internal fun extractJobPercent(progress: Double?): Int? {
@@ -199,8 +194,9 @@ internal fun mapJobsToOngoingNotification(
     val active = trackedJobs.filter { it.state in setOf("queued", "running", "downloaded") }
     val current = running ?: active.firstOrNull() ?: trackedJobs.firstOrNull() ?: return null
     val isLive = current.liveRadio && current.bytes > 0L
-    val doneCount = trackedJobs.count { it.state == "done" }
-    val failedCount = trackedJobs.count { it.state == "failed" }
+    val playlist = trackedJobs.singleOrNull()?.items?.takeIf { it.total > 0 }
+    val doneCount = playlist?.saved ?: trackedJobs.count { it.state == "done" }
+    val failedCount = playlist?.failed ?: trackedJobs.count { it.state == "failed" }
     val pct = extractJobPercent(current.progress)
     return buildOngoingNotificationModel(
         itemTitle = current.title ?: current.url ?: fallbackTitle,
@@ -208,7 +204,7 @@ internal fun mapJobsToOngoingNotification(
         percent = pct,
         doneCount = doneCount,
         failedCount = failedCount,
-        totalCount = trackedJobs.size,
+        totalCount = playlist?.total ?: trackedJobs.size,
         paused = paused,
         liveRecording = isLive,
         liveElapsedSec = liveElapsedSec,
@@ -250,58 +246,55 @@ internal class CoreJobFeed {
     }
 }
 
-internal fun buildCompletionNotificationModel(
-    savedCount: Int,
-    failedCount: Int,
-    totalCount: Int,
-    displayTitle: String,
-    errorReason: String?,
-    site: String?,
-    liveElapsedSec: Long? = null,
-): CompletionNotificationModel {
-    val cleanSite = site?.takeIf { it.isNotBlank() }
-    if (savedCount == 0) {
-        return CompletionNotificationModel(
-            title = "Couldn't stash",
-            text = errorReason?.takeIf { it.isNotBlank() } ?: "Download failed",
-            subText = cleanSite,
-            failedCount = failedCount.coerceAtLeast(1),
-            savedCount = 0,
-            totalCount = totalCount.coerceAtLeast(1),
-            isFailure = true,
-            primaryAction = "Retry",
-            secondaryAction = null,
-        )
-    }
-    if (failedCount > 0 && totalCount > 1) {
-        return CompletionNotificationModel(
-            title = "Stashed $savedCount of $totalCount",
-            text = "$failedCount couldn't be saved",
-            subText = cleanSite,
-            failedCount = failedCount,
-            savedCount = savedCount,
-            totalCount = totalCount,
-            isFailure = false,
-            primaryAction = "Retry $failedCount",
-            secondaryAction = "Open",
-        )
-    }
-    val title = if (liveElapsedSec != null) {
-        "Saved · ${liveElapsedSec.coerceAtLeast(1L)} s"
-    } else {
-        "Stashed"
-    }
-    return CompletionNotificationModel(
-        title = title,
-        text = displayTitle,
-        subText = cleanSite,
-        failedCount = 0,
-        savedCount = savedCount,
-        totalCount = totalCount.coerceAtLeast(1),
-        isFailure = false,
-        primaryAction = "Open",
-        secondaryAction = "Show in folder",
-    )
+/** A top-level download that has ended, as the result notifications see it. */
+internal data class Finished(
+    val id: Long,
+    val title: String,
+    /** The folder the file went to, by name. */
+    val folder: String,
+    val items: Items?,
+    val failed: Boolean,
+    val errorCode: String?,
+) {
+    /** Needs the person: it failed, or some of a playlist's items did. */
+    val stuck get() = failed || (items?.failed ?: 0) > 0
+
+    val retryable get() = (items?.failed ?: 0) > 0 || errorCode in setOf(null, "refused", "network", "disk_full", "internal")
+}
+
+internal data class ResultMessage(val title: String, val text: String)
+
+/** docs/UX-GUIDE.md 2, "Messages". */
+internal fun finishedMessage(saved: List<Finished>): ResultMessage {
+    val first = saved.first()
+    if (saved.size > 1) return ResultMessage("${saved.size} saved", "${first.title} and ${saved.size - 1} more")
+    val items = first.items
+    return ResultMessage(first.title, if (items != null) "${items.saved} saved to ${first.folder}" else "Saved to ${first.folder}")
+}
+
+internal fun needsMessage(stuck: List<Finished>): ResultMessage {
+    val first = stuck.first()
+    if (stuck.size > 1) return ResultMessage("${stuck.size} need you", "")
+    val items = first.items
+    return ResultMessage(first.title, when {
+        items == null || items.total == 0 -> errorLine(first.errorCode)
+        items.saved == 0 -> "None of the ${items.total} could be saved"
+        else -> "${items.saved} of ${items.total} saved, ${items.failed} failed"
+    })
+}
+
+/** The Queue's row line for an `error_code` (docs/UX-GUIDE.md 7). */
+internal fun errorLine(code: String?): String = when (code) {
+    "refused" -> "The site refused it"
+    "removed" -> "No longer on the site"
+    "sign_in" -> "Needs an account"
+    "region" -> "Not available in your country"
+    "network" -> "No connection"
+    "disk_full" -> "Not enough space"
+    "folder_lost" -> "Can't open the folder"
+    "unsupported" -> "Not supported"
+    "empty" -> "Nothing to save in this playlist"
+    else -> "Something went wrong"
 }
 
 internal fun buildReadyNotificationModel(snapshot: ShareSnapshot): ReadyNotificationModel {
@@ -348,9 +341,13 @@ internal fun buildPlaylistSegmentSpecs(done: Int, failed: Int, pending: Int): Li
 
 internal object StashNotifications {
     const val ONGOING_CHANNEL = "downloads"
-    const val ALERT_CHANNEL = "download_alerts"
+    const val FINISHED_CHANNEL = "finished"
+    const val NEEDS_CHANNEL = "needs_you"
     const val DOWNLOAD_NOTIFY_ID = 1
-    const val DOWNLOAD_RESULT_ID = 101
+    const val FINISHED_ID = 101
+    const val NEEDS_ID = 102
+    /** The job ids a result notification stands for, so the next one can add to it. */
+    private const val EXTRA_SHOWN = "stash.ids"
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -359,9 +356,27 @@ internal object StashNotifications {
                 setShowBadge(false)
             },
         )
-        nm.createNotificationChannel(
-            NotificationChannel(ALERT_CHANNEL, "Finished & ready", NotificationManager.IMPORTANCE_HIGH),
-        )
+        // A channel's sound cannot change once made, hence new ids when the sounds arrived.
+        nm.deleteNotificationChannel("download_alerts")
+        for ((id, name, sound) in listOf(Triple(FINISHED_CHANNEL, "Finished", "done"), Triple(NEEDS_CHANNEL, "Needs you", "fail"))) {
+            nm.createNotificationChannel(
+                NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(
+                        Uri.parse("android.resource://${ctx.packageName}/raw/$sound"),
+                        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                    )
+                },
+            )
+        }
+    }
+
+    /** No sound while a stash screen is in front, which plays its own, or with Sounds off. */
+    fun quiet(ctx: Context): Boolean = Feedback.onScreen || !AppSettings.read(ctx).sounds
+
+    /** Silences one notification: a group that only its (never posted) summary may sound for. */
+    fun Notification.Builder.quietIf(quiet: Boolean, group: String): Notification.Builder = apply {
+        if (quiet) setGroup("quiet-$group").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
     }
 
     fun buildGettingReady(ctx: Context, host: String?, workName: String, notifyId: Int): Notification {
@@ -421,7 +436,8 @@ internal object StashNotifications {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
-        return Notification.Builder(ctx, ALERT_CHANNEL)
+        return Notification.Builder(ctx, FINISHED_CHANNEL)
+            .quietIf(true, "ready") // only finished and stuck downloads make a sound
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(model.title)
             .setContentText(model.text)
@@ -530,91 +546,99 @@ internal object StashNotifications {
         }
     }
 
-    fun postCompletion(
-        ctx: Context,
-        done: List<JSONObject>,
-        fallbackTitle: String,
-        site: String?,
-        notifyId: Int = DOWNLOAD_RESULT_ID,
-        liveElapsedSec: Long? = null,
-    ) {
-        if (done.isEmpty()) return
+    /**
+     * Tell about the top-level downloads in [ids] that have just ended: one notification for what was
+     * saved and one for what needs the person, each adding to what it already shows.
+     */
+    fun postResults(ctx: Context, ids: Collection<Long>) {
+        if (ids.isEmpty()) return
         ensureChannels(ctx)
-        val saved = done.filter { it.optString("state") == "done" }
-        val failed = done.filter { it.optString("state") == "failed" }
-        val canceled = done.filter { it.optString("state") == "canceled" }
-        if (saved.isEmpty() && failed.isEmpty() && canceled.isNotEmpty()) return
         val settings = AppSettings.read(ctx)
-        if (if (failed.isEmpty()) !settings.ndone else !settings.nfail) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val jobs = Core.ok(Core.jobs()).getJSONArray("jobs").objects()
+        val byId = jobs.associateBy { it.getLong("id") }
+        val fresh = ids.mapNotNull { byId[it]?.let { job -> ended(ctx, job, jobs) } }
+        val silent = quiet(ctx)
+        for (needs in listOf(false, true)) {
+            val notifyId = if (needs) NEEDS_ID else FINISHED_ID
+            if (!(if (needs) settings.nfail else settings.ndone)) continue
+            val shown = nm.activeNotifications.firstOrNull { it.id == notifyId }?.notification?.extras?.getLongArray(EXTRA_SHOWN)
+            val added = fresh.filter { it.first.stuck == needs }
+            val kept = shown?.toList().orEmpty()
+                .filter { id -> added.none { it.first.id == id } }
+                .mapNotNull { byId[it]?.let { job -> ended(ctx, job, jobs) } }
+                .filter { it.first.stuck == needs }
+            // Nothing new of this kind: only drop what no longer belongs (a retry that then saved).
+            if (added.isEmpty() && (shown == null || kept.size == shown.size)) continue
+            val all = kept + added
+            if (all.isEmpty()) {
+                nm.cancel(notifyId)
+                continue
+            }
+            // One event, one sound: what needs the person wins over what was saved.
+            val alert = !silent && added.isNotEmpty() && (needs || !settings.nfail || fresh.none { it.first.stuck })
+            runCatching { nm.notify(notifyId, buildResult(ctx, needs, all, notifyId, alert)) }
+        }
+    }
 
-        val firstSavedUri = saved.singleOrNull()?.optJSONArray("results")?.optString(0)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
-        val displayTitle = firstSavedUri?.let { runCatching { Saf.name(ctx.contentResolver, it) }.getOrNull() }
-            ?: saved.firstOrNull()?.str("title")
-            ?: done.firstOrNull()?.str("title")
-            ?: fallbackTitle
-        val error = failed.firstNotNullOfOrNull { it.str("error") }
-        val model = buildCompletionNotificationModel(
-            savedCount = saved.size,
-            failedCount = failed.size,
-            totalCount = done.size,
-            displayTitle = displayTitle,
-            errorReason = error,
-            site = site,
-            liveElapsedSec = liveElapsedSec.takeIf { saved.size == 1 && done.singleOrNull()?.optBoolean("live_radio") == true },
+    private fun ended(ctx: Context, job: JSONObject, jobs: List<JSONObject>): Pair<Finished, Uri?>? {
+        val state = job.optString("state")
+        if (state != "done" && state != "failed") return null
+        val id = job.getLong("id")
+        val items = job.optJSONObject("items")?.let { Items(it.optInt("total"), it.optInt("saved"), it.optInt("failed")) }
+        val saved = if (items == null) job else jobs.firstOrNull { it.longOrNull("parent") == id && it.optString("state") == "done" }
+        val uri = saved?.optJSONArray("results")?.optString(0)?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+        val rel = uri?.let { runCatching { Vault.relOf(ctx, it.toString()) }.getOrNull() }
+        val folder = (rel?.substringBeforeLast('/', "") ?: job.str("folder").orEmpty()).substringAfterLast('/')
+            .ifEmpty { Store.folderName(ctx) ?: Vault.DEFAULT_FOLDER }
+        val title = job.str("title")
+            ?: uri?.let { runCatching { Saf.name(ctx.contentResolver, it) }.getOrNull() }
+            ?: job.str("url") ?: "Download"
+        return Finished(id, title, folder, items, state == "failed", job.str("error_code")) to uri
+    }
+
+    private fun buildResult(ctx: Context, needs: Boolean, all: List<Pair<Finished, Uri?>>, notifyId: Int, alert: Boolean): Notification {
+        val list = all.map { it.first }
+        val (first, uri) = all.first()
+        val message = if (needs) needsMessage(list) else finishedMessage(list)
+        fun activity(code: Int, intent: Intent) = PendingIntent.getActivity(
+            ctx, notifyId * 10 + code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-
-        val focusId = (saved.firstOrNull() ?: failed.firstOrNull() ?: done.first()).optLong("id", -1L).takeIf { it > 0 }
-        val openIntent = openResultIntent(ctx, firstSavedUri, focusId)
-        val openPi = PendingIntent.getActivity(
-            ctx, notifyId * 10 + 1, openIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-
-        val builder = Notification.Builder(ctx, ALERT_CHANNEL)
+        // A file opens itself; a playlist its page; several failures the Queue at Needs you.
+        val body = when {
+            needs && list.size > 1 -> ShareProbe.queueIntent(ctx).putExtra(HostActivity.EXTRA_SECTION, "needs")
+            needs || first.items != null -> ShareProbe.queueIntent(ctx, first.id)
+            else -> openResultIntent(ctx, uri, first.id)
+        }
+        val builder = Notification.Builder(ctx, if (needs) NEEDS_CHANNEL else FINISHED_CHANNEL)
+            .quietIf(!alert, if (needs) "needs" else "done")
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(model.title)
-            .setContentText(model.text)
-            .apply { model.subText?.let(::setSubText) }
-            .setContentIntent(openPi)
+            .setContentTitle(message.title)
+            .setContentText(message.text.ifEmpty { null })
+            .setContentIntent(activity(1, body))
             .setAutoCancel(true)
             .setColorized(false)
+            .addExtras(Bundle().apply { putLongArray(EXTRA_SHOWN, list.map { it.id }.toLongArray()) })
 
-        if (model.isFailure) {
-            val failedIds = failed.map { it.getLong("id") }.toLongArray()
-            val retryIntent = Intent(ctx, StashNotificationReceiver::class.java)
-                .setAction(StashNotificationReceiver.ACTION_RETRY)
-                .putExtra(StashNotificationReceiver.EXTRA_JOB_IDS, failedIds)
-                .putExtra(StashNotificationReceiver.EXTRA_NOTIFY_ID, notifyId)
-            val retryPi = PendingIntent.getBroadcast(
-                ctx, notifyId * 10 + 2, retryIntent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            builder.addAction(Notification.Action.Builder(null, model.primaryAction, retryPi).build())
-        } else if (model.failedCount > 0) {
-            val failedIds = failed.map { it.getLong("id") }.toLongArray()
-            val retryIntent = Intent(ctx, StashNotificationReceiver::class.java)
-                .setAction(StashNotificationReceiver.ACTION_RETRY)
-                .putExtra(StashNotificationReceiver.EXTRA_JOB_IDS, failedIds)
-                .putExtra(StashNotificationReceiver.EXTRA_NOTIFY_ID, notifyId)
-            val retryPi = PendingIntent.getBroadcast(
-                ctx, notifyId * 10 + 2, retryIntent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            builder.addAction(Notification.Action.Builder(null, model.primaryAction, retryPi).build())
-            builder.addAction(Notification.Action.Builder(null, model.secondaryAction ?: "Open", openPi).build())
-        } else {
-            val folderIntent = showInFolderIntent(ctx, Store.folder(ctx))
-            val folderPi = PendingIntent.getActivity(
-                ctx, notifyId * 10 + 3, folderIntent,
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            builder.addAction(Notification.Action.Builder(null, model.primaryAction, openPi).build())
-            builder.addAction(Notification.Action.Builder(null, model.secondaryAction ?: "Show in folder", folderPi).build())
+        fun action(label: String, intent: PendingIntent) = builder.addAction(Notification.Action.Builder(null, label, intent).build())
+        if (needs) {
+            val retry = list.filter { it.retryable }.map { it.id }.toLongArray()
+            if (retry.isNotEmpty()) {
+                val intent = Intent(ctx, StashNotificationReceiver::class.java)
+                    .setAction(StashNotificationReceiver.ACTION_RETRY)
+                    .putExtra(StashNotificationReceiver.EXTRA_JOB_IDS, retry)
+                    .putExtra(StashNotificationReceiver.EXTRA_NOTIFY_ID, notifyId)
+                action("Retry", PendingIntent.getBroadcast(
+                    ctx, notifyId * 10 + 2, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ))
+            } else if (list.size == 1 && first.errorCode == "folder_lost") {
+                action("Choose folder", activity(1, body))
+            }
+        } else if (list.size == 1 && first.items == null && uri != null) {
+            action("Open", activity(1, body))
+            action("Show in folder", activity(3, showInFolderIntent(ctx, Store.folder(ctx))))
         }
-
-        runCatching {
-            ctx.getSystemService(NotificationManager::class.java).notify(notifyId, builder.build())
-        }
+        return builder.build()
     }
 
     fun siteHost(job: JSONObject): String? = siteHostForJob(job)

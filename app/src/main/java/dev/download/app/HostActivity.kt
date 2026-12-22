@@ -268,6 +268,7 @@ class HostActivity : Activity() {
         when (i?.action) {
             ACTION_QUEUE -> launch = JSONObject().put("screen", "queue").apply {
                 i.getLongExtra(EXTRA_JOB_ID, -1L).takeIf { it >= 0 }?.let { put("job", it) }
+                i.getStringExtra(EXTRA_SECTION)?.let { put("section", it) }
             }
             ACTION_SETUP -> {
                 pendingShare = i.getStringExtra(Intent.EXTRA_TEXT)
@@ -280,7 +281,7 @@ class HostActivity : Activity() {
 
     /** The web app's hash route for a destination (`#/queue`, `#/job/<id>`, `#/home`); onboarding has none. */
     private fun hashFor(l: JSONObject): String? = when (l.optString("screen")) {
-        "queue" -> if (l.has("job")) "#/job/${l.getLong("job")}" else "#/queue"
+        "queue" -> if (l.has("job")) "#/job/${l.getLong("job")}" else if (l.optString("section") == "needs") "#/queue/needs" else "#/queue"
         "home" -> "#/home"
         else -> null
     }
@@ -486,6 +487,7 @@ class HostActivity : Activity() {
         const val ACTION_QUEUE = ShareProbe.QUEUE
         const val ACTION_SETUP = "dev.download.app.SETUP"
         const val EXTRA_JOB_ID = "jobId"
+        const val EXTRA_SECTION = "section"
         private const val STATE_SHARE = "pendingShare"
         private const val STATE_LAUNCH = "launch"
         private const val REQ_NOTIFICATIONS = 11

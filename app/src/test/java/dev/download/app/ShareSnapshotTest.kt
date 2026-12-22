@@ -88,87 +88,87 @@ class ShareSnapshotTest {
     @Test fun labelsPlaylistsFromSelectedKinds() {
         val twoPhotos = listOf(ShareMediaKind.PHOTO, ShareMediaKind.PHOTO)
         assertEquals(
-            PlaylistLabels("Photos", "Stash 2 photos", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
+            PlaylistLabels("Photos", "stash 2 photos", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(twoPhotos, twoPhotos),
         )
         assertEquals(
-            PlaylistLabels("Photos", "Stash 1 photo", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
+            PlaylistLabels("Photos", "stash 1 photo", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(twoPhotos, listOf(ShareMediaKind.PHOTO)),
         )
         assertEquals(
-            PlaylistLabels("Photos", "Stash", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
+            PlaylistLabels("Photos", "stash", "Choose photos", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(twoPhotos, emptyList()),
         )
 
         val twoVideos = listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO)
         assertEquals(
-            PlaylistLabels("Videos", "Stash 2 videos", "Choose videos", hasMediaChoices = true, metaLabel = "playlist"),
+            PlaylistLabels("Videos", "stash 2 videos", "Choose videos", hasMediaChoices = true, metaLabel = "playlist"),
             playlistLabels(twoVideos, twoVideos),
         )
         assertEquals(
-            PlaylistLabels("Videos", "Stash 1 video", "Choose videos", hasMediaChoices = true, metaLabel = "playlist"),
+            PlaylistLabels("Videos", "stash 1 video", "Choose videos", hasMediaChoices = true, metaLabel = "playlist"),
             playlistLabels(twoVideos, listOf(ShareMediaKind.VIDEO)),
         )
 
         val mixed = listOf(ShareMediaKind.PHOTO, ShareMediaKind.VIDEO)
         assertEquals(
-            PlaylistLabels("Items", "Stash post", "Choose items", hasMediaChoices = true, metaLabel = "post"),
+            PlaylistLabels("Items", "stash post", "Choose items", hasMediaChoices = true, metaLabel = "post"),
             playlistLabels(mixed, mixed),
         )
         assertEquals(
-            PlaylistLabels("Photos", "Stash 1 photo", "Choose items", hasMediaChoices = false, metaLabel = "post"),
+            PlaylistLabels("Photos", "stash 1 photo", "Choose items", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(mixed, listOf(ShareMediaKind.PHOTO)),
         )
         assertEquals(
-            PlaylistLabels("Videos", "Stash 1 video", "Choose items", hasMediaChoices = true, metaLabel = "post"),
+            PlaylistLabels("Videos", "stash 1 video", "Choose items", hasMediaChoices = true, metaLabel = "post"),
             playlistLabels(mixed, listOf(ShareMediaKind.VIDEO)),
         )
 
         val audioAndVideo = listOf(ShareMediaKind.AUDIO, ShareMediaKind.VIDEO)
         assertEquals(
-            PlaylistLabels("Items", "Stash post", "Choose items", hasMediaChoices = true, metaLabel = "post"),
+            PlaylistLabels("Items", "stash post", "Choose items", hasMediaChoices = true, metaLabel = "post"),
             playlistLabels(audioAndVideo, audioAndVideo),
         )
 
         val twoAudio = listOf(ShareMediaKind.AUDIO, ShareMediaKind.AUDIO)
         assertEquals(
-            PlaylistLabels("Items", "Stash 2 items", "Choose items", hasMediaChoices = true, metaLabel = "playlist"),
+            PlaylistLabels("Items", "stash 2 items", "Choose items", hasMediaChoices = true, metaLabel = "playlist"),
             playlistLabels(twoAudio, twoAudio),
         )
     }
 
     @Test fun buttonWordingW2AcrossAllKinds() {
-        assertEquals("Stash video", stashActionLabel(ShareKind.VIDEO, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, false))
-        assertEquals("Stash GIF", stashActionLabel(ShareKind.VIDEO, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, false, isGif = true))
+        assertEquals("stash video", stashActionLabel(ShareKind.VIDEO, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, false))
+        assertEquals("stash GIF", stashActionLabel(ShareKind.VIDEO, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, false, isGif = true))
         assertEquals("Record live", stashActionLabel(ShareKind.LIVE, listOf(ShareMediaKind.AUDIO), listOf(ShareMediaKind.AUDIO), 1, false))
-        assertEquals("Stash file", stashActionLabel(ShareKind.FILE, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, true))
-        assertEquals("Stash 3 links", stashActionLabel(ShareKind.LINKS, listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), 3, false))
-        assertEquals("Stash 3 files", stashActionLabel(ShareKind.LINKS, listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), 3, true))
-        assertEquals("Stash", stashActionLabel(ShareKind.PLAYLIST, listOf(ShareMediaKind.VIDEO), emptyList(), 0, false))
+        assertEquals("stash file", stashActionLabel(ShareKind.FILE, listOf(ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO), 1, true))
+        assertEquals("stash 3 links", stashActionLabel(ShareKind.LINKS, listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), 3, false))
+        assertEquals("stash 3 files", stashActionLabel(ShareKind.LINKS, listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), listOf(ShareMediaKind.VIDEO, ShareMediaKind.VIDEO, ShareMediaKind.VIDEO), 3, true))
+        assertEquals("stash", stashActionLabel(ShareKind.PLAYLIST, listOf(ShareMediaKind.VIDEO), emptyList(), 0, false))
     }
 
     @Test fun loadingSplitStateFollowsSpecD1() {
-        // Single link: disabled "Stash" until 2s, then split Notify me | Stash anyway
+        // Single link: disabled "stash" until 2s, then split Notify me | Stash anyway
         assertEquals(
-            LoadingButtonState("Stash", singleEnabled = false, split = false, leftLabel = "Notify me", rightLabel = "Stash anyway"),
+            LoadingButtonState("stash", singleEnabled = false, split = false, leftLabel = "Notify me", rightLabel = "stash anyway"),
             loadingButtonState(hasAttachments = false, linkCount = 1, looksLikePlaylist = false, slowElapsed = false),
         )
         assertEquals(
-            LoadingButtonState("Stash", singleEnabled = false, split = true, leftLabel = "Notify me", rightLabel = "Stash anyway"),
+            LoadingButtonState("stash", singleEnabled = false, split = true, leftLabel = "Notify me", rightLabel = "stash anyway"),
             loadingButtonState(hasAttachments = false, linkCount = 1, looksLikePlaylist = false, slowElapsed = true),
         )
-        // Playlist still listing: "Stash all" works at once, splits at 2s
+        // Playlist still listing: "stash all" works at once, splits at 2s
         assertEquals(
-            LoadingButtonState("Stash all", singleEnabled = true, split = false, leftLabel = "Notify me", rightLabel = "Stash all"),
+            LoadingButtonState("stash all", singleEnabled = true, split = false, leftLabel = "Notify me", rightLabel = "stash all"),
             loadingButtonState(hasAttachments = false, linkCount = 1, looksLikePlaylist = true, slowElapsed = false),
         )
         assertEquals(
-            LoadingButtonState("Stash all", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "Stash all"),
+            LoadingButtonState("stash all", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "stash all"),
             loadingButtonState(hasAttachments = false, linkCount = 1, looksLikePlaylist = true, slowElapsed = true),
         )
         // Several links: split immediately while any link is being read
         assertEquals(
-            LoadingButtonState("Stash 3 links", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "Stash 3 links"),
+            LoadingButtonState("stash 3 links", singleEnabled = true, split = true, leftLabel = "Notify me", rightLabel = "stash 3 links"),
             loadingButtonState(hasAttachments = false, linkCount = 3, looksLikePlaylist = false, slowElapsed = false),
         )
         assertFalse(shouldShowLoadingFormatRow(hasAttachments = false, slowElapsed = false))
@@ -202,24 +202,41 @@ class ShareSnapshotTest {
         assertEquals("Recording · 0:45", live.title)
         assertEquals("0:45", live.chipText)
 
-        val partial = buildCompletionNotificationModel(38, 2, 40, "Rust course", "Private", "youtube.com")
-        assertEquals("Stashed 38 of 40", partial.title)
-        assertEquals("2 couldn't be saved", partial.text)
-        assertEquals("Retry 2", partial.primaryAction)
-
-        val failed = buildCompletionNotificationModel(0, 1, 1, "Video", "Removed", "x.com")
-        assertEquals("Couldn't stash", failed.title)
-        assertEquals("Removed", failed.text)
-        assertEquals("Retry", failed.primaryAction)
-
-        val liveDone = buildCompletionNotificationModel(1, 0, 1, "Lo-fi radio", null, "youtube.com", liveElapsedSec = 50)
-        assertEquals("Saved · 50 s", liveDone.title)
-
         val segs = buildPlaylistSegmentSpecs(12, 2, 26)
         assertEquals(40, segs.size)
         assertEquals(12, segs.count { it.color == 0xFFF2F2F0.toInt() })
         assertEquals(2, segs.count { it.color == 0xFFF2766B.toInt() })
         assertEquals(26, segs.count { it.color == 0xFF3A3A3C.toInt() })
+    }
+
+    @Test fun resultMessagesUseTheGuidesWords() {
+        fun job(title: String, items: Items? = null, failed: Boolean = false, code: String? = null, folder: String = "YouTube") =
+            Finished(1, title, folder, items, failed, code)
+        assertEquals(ResultMessage("Clip", "Saved to YouTube"), finishedMessage(listOf(job("Clip"))))
+        assertEquals(ResultMessage("3 saved", "Clip and 2 more"), finishedMessage(listOf(job("Clip"), job("B"), job("C"))))
+        assertEquals(ResultMessage("Road trip", "40 saved to Road trip"),
+            finishedMessage(listOf(job("Road trip", Items(40, 40, 0), folder = "Road trip"))))
+        val partly = job("Road trip", Items(40, 38, 2))
+        assertTrue(partly.stuck && partly.retryable)
+        assertEquals(ResultMessage("Road trip", "38 of 40 saved, 2 failed"), needsMessage(listOf(partly)))
+        assertEquals(ResultMessage("Road trip", "None of the 40 could be saved"),
+            needsMessage(listOf(job("Road trip", Items(40, 0, 40), failed = true))))
+        assertEquals(ResultMessage("Clip", "No longer on the site"), needsMessage(listOf(job("Clip", failed = true, code = "removed"))))
+        assertFalse(job("Clip", failed = true, code = "folder_lost").retryable)
+        assertEquals(ResultMessage("3 need you", ""), needsMessage(listOf(partly, partly, partly)))
+
+        val playlist = CoreJobSnapshot(7, "playlist", null, "running", "Road trip", null, null, .3, 0, false, Items(40, 12, 1))
+        val ongoing = mapJobsToOngoingNotification(listOf(playlist))!!
+        assertEquals("Stashing · 12 of 40", ongoing.title)
+    }
+
+    @Test fun savingFailuresSayWhatTheEngineCanRead() {
+        val plain = java.io.IOException("muxer stopped")
+        assertEquals("Choose your output folder again and retry", Finalizer.finalizeError(plain, folderGone = true, freeBytes = 0))
+        assertEquals("muxer stopped", Finalizer.finalizeError(plain, folderGone = false, freeBytes = 1L shl 30))
+        assertEquals("Not enough free storage: muxer stopped", Finalizer.finalizeError(plain, folderGone = false, freeBytes = 1000))
+        val wrapped = CoreError("Could not merge").apply { initCause(java.io.IOException("write failed: ENOSPC (No space left on device)")) }
+        assertEquals("Not enough free storage: Could not merge", Finalizer.finalizeError(wrapped, folderGone = false, freeBytes = 1L shl 30))
     }
 
     @Test fun customAggregateLabelsAndOverrides() {
@@ -262,15 +279,15 @@ class ShareSnapshotTest {
         assertFalse(isGifProbe(flag = false, mediaKind = "video", choiceExts = listOf("mp4", "webm")))
 
         assertEquals(
-            "Stash GIF",
+            "stash GIF",
             stashActionLabel(ShareKind.VIDEO, listOf(ShareMediaKind.GIF), listOf(ShareMediaKind.GIF), 1, hasAttachments = false, isGif = true),
         )
         assertEquals(
-            PlaylistLabels("GIF", "Stash GIF", "Choose GIFs", hasMediaChoices = false, metaLabel = "post"),
+            PlaylistLabels("GIF", "stash GIF", "Choose GIFs", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(listOf(ShareMediaKind.GIF), listOf(ShareMediaKind.GIF)),
         )
         assertEquals(
-            PlaylistLabels("GIFs", "Stash 2 GIFs", "Choose GIFs", hasMediaChoices = false, metaLabel = "post"),
+            PlaylistLabels("GIFs", "stash 2 GIFs", "Choose GIFs", hasMediaChoices = false, metaLabel = "post"),
             playlistLabels(listOf(ShareMediaKind.GIF, ShareMediaKind.GIF), listOf(ShareMediaKind.GIF, ShareMediaKind.GIF)),
         )
     }

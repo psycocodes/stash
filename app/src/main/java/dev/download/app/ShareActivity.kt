@@ -969,7 +969,7 @@ class ShareActivity : Activity() {
         stripFrame.visibility = View.GONE
         updateCardMaxHeight()
         actionBar.setState(
-            singleLabel = "Stash",
+            singleLabel = "stash",
             singleSize = null,
             singleEnabled = false,
             singleLive = false,
@@ -1021,7 +1021,7 @@ class ShareActivity : Activity() {
         formatRow.visibility = View.GONE
         stripFrame.visibility = View.GONE
         updateCardMaxHeight()
-        actionBar.setState("Stash", null, false, false, false, "", "", false, animate = false)
+        actionBar.setState("stash", null, false, false, false, "", "", false, animate = false)
         customizeButton.animate().cancel()
         customizeButton.text = "Customize ›"
         customizeButton.visibility = View.GONE
@@ -1940,7 +1940,7 @@ class ShareActivity : Activity() {
         render()
         val action = if (channelBlocked) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
         val settings = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        if (channelBlocked) settings.putExtra(Settings.EXTRA_CHANNEL_ID, StashNotifications.ALERT_CHANNEL)
+        if (channelBlocked) settings.putExtra(Settings.EXTRA_CHANNEL_ID, StashNotifications.FINISHED_CHANNEL)
         startActivity(settings)
     }
 
@@ -1948,7 +1948,7 @@ class ShareActivity : Activity() {
         if (request == Action.NOTIFY) {
             StashNotifications.ensureChannels(this)
             val notifications = getSystemService(NotificationManager::class.java)
-            val blocked = notifications.getNotificationChannel(StashNotifications.ALERT_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+            val blocked = notifications.getNotificationChannel(StashNotifications.FINISHED_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
             if (!notifications.areNotificationsEnabled() || blocked) {
                 openNotificationSettings(channelBlocked = notifications.areNotificationsEnabled() && blocked)
                 return
@@ -2076,7 +2076,7 @@ class ShareActivity : Activity() {
         val importFailed = attachments && receipt.failed > 0
         if (importFailed) {
             closeDetail(animate = false)
-            actionBar.setState("Stash", null, false, false, false, "", "", false, animate = false)
+            actionBar.setState("stash", null, false, false, false, "", "", false, animate = false)
         } else {
             actionBar.setAdded(addedLabel)
         }
