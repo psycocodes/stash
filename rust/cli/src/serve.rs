@@ -206,6 +206,7 @@ fn submit(engine: &Engine, body: &[u8], out: &Path) -> Result<Value, (u16, Strin
         return Err((429, format!("the queue is full ({MAX_ACTIVE} waiting); try again later")));
     }
     let done = engine.stash(text, &opts, req.folder.as_deref()).map_err(bad)?;
+    engine.save_to(&done.jobs, out);
     let jobs: Vec<Value> = done.jobs.iter().map(|j| api_view(j, out)).collect();
     Ok(json!({ "job": jobs.first(), "jobs": jobs, "skipped": done.skipped }))
 }
@@ -268,6 +269,10 @@ fn caller(head: &Head, web: bool) -> Caller {
         {
             return Caller::Extension;
         }
+    }
+    // Chromium leaves Origin out of an extension's GET. `none` means no page asked for it, and a page cannot send that itself.
+    if head.origin_value.is_none() && head.fetch_site.as_deref() == Some("none") {
+        return Caller::Extension;
     }
     if web && let Some(host) = head.host.as_deref().filter(|h| literal_host(h)) {
         let same = match &head.origin_value {

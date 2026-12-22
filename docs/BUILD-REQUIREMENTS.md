@@ -26,11 +26,13 @@ Update this table in the same commit as the work. "Tested" names what was run, a
 
 | Item | State | Tested |
 | --- | --- | --- |
-| [Shared data contract](#shared-data-contract) | Done in the engine, `/v1`, the Android bridge and the web hosts. Screens do not use the new fields yet, except the CLI's | Unit tests; `download serve` on Linux; the bridge called from the page on an Android 15 emulator |
+| [Shared data contract](#shared-data-contract) | Done in the engine, `/v1`, the Android bridge and the web hosts. The CLI and the web bundle's screens use the new fields | Unit tests; `download serve` on Linux; the bridge called from the page on an Android 15 emulator |
 | N1 GIFs, X5 | Done. X marks its MP4s in a way that hid the video track from Android (repaired since 17 December); desktop and CLI never made the GIF. Without `ffmpeg` they keep the MP4 and say so | Three posts, one with four items, through `serve` and on the emulator; `ffprobe` read every GIF. Not on a real phone; not in the desktop window |
 | N2 playlists | Done in the engine and hosts | YouTube playlist, `watch?v=&list=` and Bandcamp through `serve`; `watch?v=&list=` on the emulator, with pause and resume. Remove and a failed item by engine tests only. Not on a real phone; not in the desktop window |
 | N3 several links | Done in the engine, `/v1`, the bridge and the CLI. The web, Android and desktop input bars are open | Unit tests, `serve`, emulator |
 | E1, E2, E3, E4, E6 | Done in the engine and hosts | Engine tests; E1 stages and E6 also through `serve` or the emulator |
+| Screens (`web/app`): decided look and motion, the page's part of A1 to A14, N2 to N4, E5 | Built. A first pass: the native parts listed in [web/app/HOST.md](../web/app/HOST.md) are open | Headless Chrome at five sizes against `web/dev/fake-host.js`, and the main flows against `download serve`; `node --test` in `web/`. Not on a phone or in an Android WebView, Firefox or Safari; no screen reader; sounds not heard |
+| N8 Browser extension | Built: popup, menus, several links, whole playlist, options. `node web/extension/build.mjs <dir>` makes the packages. Not signed or in a store | Headless Chromium 160 and Firefox 162 against `download serve`; `node --test web/extension`. Not in a normal window, branded Chrome or Firefox 115; no screen reader |
 | Everything else | Not started, or not recorded here | |
 
 ## Added by the owner on 22 December 2026

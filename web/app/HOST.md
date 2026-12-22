@@ -1,7 +1,7 @@
 # stash UI host contract
 
 The stash screens in `web/app/` (onboarding, Home, Download page, Queue, Vault, Settings) are one
-static bundle used by two hosts:
+static bundle used by two hosts (Rules included):
 
 - **Web app**: served by `download serve --web web/app` and talking to the `/v1` HTTP API of the
   same process (`src/host-http.js`).
@@ -33,7 +33,7 @@ The UI only ever calls `window.stashHost`. Every method returns a Promise. Error
 | `clipboard()` | text on the clipboard, or `""` when the platform does not allow reading it |
 | `permission(kind)` / `requestPermission(kind)` | `"granted"`, `"denied"` or `"ask"`; kind is `notifications` or `storage` |
 | `chooseFolder()` | `{label}` of the newly chosen base folder, or `null` (web: always `null`) |
-| `settings()` / `setSettings(obj)` | client settings: `{atOnce, wifiOnly, background, tabBar:"island"|"flush", onboarded}` |
+| `settings()` / `setSettings(obj)` | client settings, listed under [Settings keys](#settings-keys). The answer is the whole stored object |
 | `thumb({path} or {job})` | a small picture of a Vault file or of a job as a URL for an `<img>` (web: `blob:`, Android: `data:`), or `null` |
 
 The web host has three more, used only by its pairing screen: `paired()`, `pair(token)` and
@@ -82,6 +82,56 @@ files below the base folder.
   with `items.failed` above 0 means partly saved; failed means nothing was saved. Pause, resume and
   cancel act on every unfinished item, retry on the failed ones only, and remove takes the items off
   the list but leaves saved files alone.
+
+## Settings keys
+
+`setSettings` must keep every key, or the switch resets when the app reopens.
+Today `AppSettings.kt` keeps only `atOnce`, `wifiOnly`, `background`, `tabBar` and `onboarded`: the
+other keys below are dropped until it learns them.
+
+| Key | Type, default | Who acts on it |
+| --- | --- | --- |
+| `atOnce` | 1 to 8, 3 | Android queue |
+| `wifiOnly`, `background` | bool, false and true | Android queue |
+| `tabBar` | `"island"` or `"flush"`, `"island"` | page |
+| `onboarded` | bool, false | both |
+| `less` | bool, false | page (no motion) |
+| `sounds` | bool, true | web: page. Android: the host, see below |
+| `haptics` | bool, true | Android host |
+| `nprog`, `ndone`, `nfail` | bool, true | Android: post the progress, finished and failed notifications |
+| `saves` | number, 0 | page (counts finished downloads for the coffee card) |
+| `coffeeNo` | bool, false | page ("Not now") |
+
+## What only the Android app can do
+
+The page hides or falls back when a method is missing, so each one is added to `StashBridge` **and** to
+`METHODS` in `src/host-android.js` together.
+
+| Method | Behaviour | Without it |
+| --- | --- | --- |
+| `shareFile(path)` | Android share sheet with the saved file at `path` (below the base folder), as a content URI with read access. Reject when the file is gone | "Share" shares or copies the link |
+| `openSystem(kind)` | `"battery"`: the battery settings for stash. `"notifications"`: the app's notification settings | the Battery and "Android notification settings" rows are hidden |
+
+`compose(kind, body)` for "Send a report" is not called yet: the destination is undecided (`REPORT_TO` in
+`src/logic.js` is empty, so nothing about reports is shown). The coffee card is likewise hidden while
+`TIP_URL` there is empty.
+
+The host also owes, with no method:
+
+- **Sounds.** The page is silent when `kind` is `"android"`. The app plays `assets/sounds/*.wav` itself and
+  sets its two notification channels, as in [docs/UX-GUIDE.md](../../docs/UX-GUIDE.md) section 6, and stays
+  quiet when `sounds` is false.
+- **Haptics.** One small tick when a download finishes, when `haptics` is true. The page calls
+  `navigator.vibrate(12)` when a Vault hold menu opens, which needs the `VIBRATE` permission.
+- **Insets.** The page has `<meta name="stash-insets" content="css">`: draw it edge to edge and set
+  `--safe-top`, `--safe-right`, `--safe-bottom`, `--safe-left` and `--safe-keyboard` on `<html>`, in CSS
+  px, again after every change. Use `#0e0e0e` behind the WebView.
+- **Keyboard.** Set `IME_FLAG_NO_EXTRACT_UI` on the WebView's input connection, so the landscape keyboard
+  does not cover Home with a full-screen editor.
+- **Back.** `window.__stashBack()` as above; it also closes the page's own dialogs.
+
+`web/dev/fake-host.js`, outside the shipped bundle, implements the whole contract for developing the page
+in a browser.
 
 Media processing never leaves a device the user owns: the web app only talks to the user's own
 `download serve`, never to a third-party server.

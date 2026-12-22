@@ -1,56 +1,127 @@
-// The toolbar popup: the current tab's link as one folder-tab card. Checking (pulsing skeleton), valid (ball),
-// invalid ("Can't stash this link", the reason, the link, Close). Stash sends it to stash on this computer.
-import { info, stash, refuse, config } from './api.js';
+// The toolbar popup: item, format, where it goes, button (UX-GUIDE section 5). Page titles and link
+// texts are untrusted, so nothing here is built from HTML.
+import { connect, route, send, selection, linksFrom, isVideoInPlaylist, rowLine } from './api.js';
 const api = globalThis.browser || globalThis.chrome;
-const m = document.getElementById('m');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const LINK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
-const MARBLES = ['linear-gradient(150deg,#ff7a59,#a23c8f)', 'linear-gradient(150deg,#2fd6a0,#1a6fb0)', 'linear-gradient(150deg,#ff8a5e,#7c3aed)', 'linear-gradient(150deg,#7fa8ff,#2a3a8a)', 'linear-gradient(150deg,#ffc466,#b0502a)', 'linear-gradient(150deg,#b08cff,#3a2a7a)'];
-const marble = k => MARBLES[[...String(k)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7 * 977 + 1) % MARBLES.length];
-const FORMATS = [['default', 'Default'], ['best', 'Best'], ['smallest', 'Smallest'], ['audio', 'Audio']];
-const LABEL = { default: 'Stash', best: 'Stash best', smallest: 'Stash smallest', audio: 'Stash audio' };
-let format = 'default', url = '', title = '', folder = '';
+const root = document.getElementById('m');
 
-function flap(W, tw) { const x1 = tw - 46, x2 = tw; return `<svg class="flap" width="${W}" height="50" viewBox="0 0 ${W} 50" aria-hidden="true"><path d="M0 50V18Q0 0 18 0H${x1}C${x1 + 28} 0 ${x2 - 28} 26 ${x2} 26H${W - 20}Q${W} 26 ${W} 46V50Z"/></svg>` }
-function fitFlaps() {
-  document.querySelectorAll('.card .body').forEach(b => { const W = b.clientWidth, tx = b.querySelector('.tabt'); const f = b.querySelector('.flap'); if (!W || !f) return; const tw = tx ? Math.min(W - 40, Math.ceil(tx.offsetLeft + tx.offsetWidth) + 14 + 46) : 180; f.outerHTML = flap(W, tw) });
+const MARBLES = [['#ff7a59', '#a23c8f'], ['#2fd6a0', '#1a6fb0'], ['#ff8a5e', '#7c3aed'], ['#7fa8ff', '#2a3a8a'], ['#ffc466', '#b0502a'], ['#b08cff', '#3a2a7a']];
+const marble = key => `linear-gradient(150deg,${MARBLES[[...key].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7 * 977 + 1) % MARBLES.length]})`;
+const site = url => { try { return new URL(url).hostname.replace(/^(www|m|mobile)\./, '') } catch { return '' } };
+
+/** An element; strings become text, never markup. */
+function el(tag, props, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children.flat().filter(c => c != null && c !== false));
+  return e;
 }
-const host = u => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return '' } };
-function card({ sk, bad, t, why, head }) {
-  if (sk) return `<div class="card sk" aria-label="Checking the link"><div class="th"><span class="ball"></span></div><div class="body"><svg class="flap"></svg><i style="width:120px;height:14px"></i><i style="width:84px;height:10px;margin-top:8px"></i><i style="width:270px;height:16px;margin-top:16px"></i><i style="width:190px;height:16px;margin-top:8px"></i></div></div>`;
-  const bg = marble(url);
-  return `<div class="card"><div class="th"><div class="bg" style="background:${bad ? '#2a2a2e' : bg}"></div><div class="glass"></div><span class="ball" style="background:${bad ? 'radial-gradient(50% 50% at 35% 30%,#fff,#cfcfcf 40%,#5a5a5a 85%)' : bg}"></span></div>
-  <div class="body"><svg class="flap"></svg><div class="tabt"><b>${LINK}<span>${esc(bad ? (head || 'Can\u2019t stash this link') : host(url))}</span></b><small>${esc(bad ? (host(url) || 'this tab') : 'to stash on this computer')}</small></div>
-  ${bad ? `<div class="why">${esc(why)}</div><div class="lnk">${esc(url || '(no link)')}</div>` : `<div class="title">${esc(t || url)}</div>`}</div></div>`;
+const button = (label, onclick, props) => el('button', { type: 'button', className: 'go', onclick, ...props }, label);
+const show = (...parts) => root.replaceChildren(...parts.filter(Boolean));
+const row = (...children) => el('div', { className: 'item' }, ...children);
+const lines = (title, sub) => el('div', { className: 'what' }, el('p', { className: 'title' }, title), sub && el('div', { className: 'sub' }, sub));
+const addresses = (list, max = list.length) => el('ul', { className: 'links' },
+  list.slice(0, max).map(u => el('li', { title: u }, u.replace(/^https?:\/\/(www\.)?/, ''))),
+  list.length > max && el('li', {}, `and ${list.length - max} more`));
+
+function choice(name, label, options, value, onchange) {
+  return el('div', { className: 'seg', role: 'radiogroup', ariaLabel: label }, options.map(([key, text]) =>
+    el('label', {}, el('input', { type: 'radio', name, value: key, checked: key === value, onchange: () => onchange(key) }), el('span', {}, text))));
 }
-function show(html) { m.innerHTML = html; fitFlaps() }
-function invalid(why, extra = '', head) {
-  show(card({ bad: true, why, head }) + `<div class="two">${extra}<button class="${extra ? 'ghost' : 'dl'}" id="close">Close</button></div>`);
-  document.getElementById('close').onclick = () => window.close();
-  const s = document.getElementById('setup'); if (s) s.onclick = () => { api.runtime.openOptionsPage(); window.close() };
+
+let format = 'default', playlist = false, folder = '';
+const FORMATS = [['default', 'Default'], ['best', 'Best'], ['smallest', 'Smallest'], ['audio', 'Audio']];
+const formats = onchange => choice('format', 'Format', FORMATS, format, key => { format = key; onchange?.() });
+const options = () => { api.runtime.openOptionsPage(); window.close() };
+
+/** A message in the item's place, with the one thing to do about it. */
+const message = (title, sub, ...after) => show(row(lines(title, sub)), ...after);
+const close = () => button('Close', () => window.close());
+
+function outcome(o, request, fromMenu) {
+  const links = request?.target.links || [];
+  const again = () => submit(request);
+  if (o.state === 'sent') return message(`${o.count} stashed`, o.skipped.length && `${o.skipped.length} skipped`, addresses(o.skipped.map(s => s.url)), close());
+  if (o.state === 'refused') {
+    const many = o.skipped.length > 1;
+    return message(`stash can't use ${many ? 'these links' : 'this link'}.`, o.skipped.length ? rowLine(o.skipped[0].reason) : o.message,
+      addresses(o.skipped.length ? o.skipped.map(s => s.url) : links, 4), fromMenu ? button('Try again', again) : close());
+  }
+  if (o.state === 'nolink') return message('There is no link in what you selected.', null, fromMenu ? button('Try again', start) : close());
+  if (o.state === 'unpaired') return message('Connect stash first.', null, button('Connect', options));
+  if (o.state === 'token') return message('stash needs a new token.', null, button('Connect', options));
+  const retry = button('Try again', request ? again : start);
+  if (o.state === 'down') return message('stash is not running.', ['Start ', el('code', {}, 'download serve'), ' on this computer.'],
+    links.length === 1 && addresses(links), formats(), retry);
+  return message('Something went wrong.', o.message, retry);
 }
-function ready() {
-  show(card({ t: title }) + `<div class="opts" role="radiogroup" aria-label="Format">${FORMATS.map(([k, l]) => `<button class="seg${k === format ? ' on' : ''}" data-f="${k}" role="radio" aria-checked="${k === format}">${l}</button>`).join('')}</div>
-  <div class="foot"><span>Saves to <b>${esc(folder || 'stash')}</b></span><button id="opt">Options ›</button></div><button class="dl" id="go">${LABEL[format]}</button>`);
-  m.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { format = b.dataset.f; ready() });
-  document.getElementById('opt').onclick = () => api.runtime.openOptionsPage();
-  const go = document.getElementById('go');
-  go.onclick = async () => {
-    go.disabled = true; go.textContent = 'Stashing…';
-    try { await stash(url, format); go.disabled = false; go.innerHTML = 'Stashed <small>in the Queue</small>'; setTimeout(() => window.close(), 1100) }
-    catch (e) { if (e.code === 'invalid') invalid(e.message); else { go.disabled = false; go.textContent = LABEL[format]; showErr(e) } }
+
+async function submit(request) {
+  request.format = format;
+  const go = root.querySelector('button.go');
+  if (go) { go.disabled = true; go.classList.add('busy') }
+  const o = await send(request);
+  if (o.state !== 'sent') return outcome(o, request);
+  api.runtime.sendMessage({ sent: o.count }).catch(() => { });
+  if (o.skipped.length) return outcome(o, request);
+  // Sent from a failure view: its words are no longer true.
+  if (go.textContent === 'Try again') root.querySelector('.what').replaceWith(lines(`${o.count} stashed`));
+  go.classList.replace('busy', 'done');
+  go.textContent = 'Stashed';
+  setTimeout(() => window.close(), 1100);
+}
+
+function ready(page, links) {
+  const where = el('p', { className: 'where' });
+  const aim = async () => {
+    const r = await route(page.url, format === 'audio' ? 'audio' : format === 'default' ? '' : 'video').catch(() => null);
+    const name = r && (r.folder || folder);
+    where.replaceChildren(...(name ? ['Goes to ', el('b', {}, name)] : []));
   };
+  const request = () => ({ target: { links: links || [page.url] }, playlist });
+  const foot = el('div', { className: 'foot' }, links ? el('p', { className: 'where' }) : where, el('button', { type: 'button', className: 'text', onclick: options }, 'Options'));
+  if (links) {
+    const count = `${links.length} link${links.length > 1 ? 's' : ''}`;
+    return show(row(lines(count, addresses(links, 4))), el('button', { type: 'button', className: 'text', onclick: () => ready(page) }, 'This page instead'),
+      formats(), foot, button(links.length > 1 ? `stash ${count}` : 'stash', () => submit(request())));
+  }
+  aim();
+  show(row(el('span', { className: 'ball', ariaHidden: 'true', style: `background:${marble(page.url)}` }), lines(page.title || page.url, site(page.url))),
+    formats(aim),
+    isVideoInPlaylist(page.url) && choice('playlist', 'Playlist', [[false, 'Just this video'], [true, 'Whole playlist']], playlist, v => { playlist = v }),
+    foot, button('stash', () => submit(request())));
 }
-function showErr(e) {
-  const head = e.code === 'down' ? 'stash isn\u2019t answering' : 'Set up stash first';
-  if (e.code === 'unpaired' || e.code === 'down' || e.code === 'host') invalid(e.message, '<button class="dl" id="setup">Set up stash</button>', head);
-  else invalid(e.message);
+
+function checking() {
+  show(el('div', { className: 'item', role: 'status', ariaLabel: 'Checking' }, el('span', { className: 'ball blank' }), el('div', { className: 'what' }, el('i'), el('i'))),
+    el('div', { className: 'blank seg' }), button('stash', null, { disabled: true }));
 }
+
+async function start() {
+  const slow = setTimeout(checking, 150);
+  try {
+    const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    const page = { url: tab?.url || '', title: tab?.title || '' };
+    if (!/^https?:\/\//i.test(page.url)) return message("stash can't use this page.", 'Open a page with a video, then try again.', close());
+    folder = await connect();
+    const found = await selection(tab.id);
+    const links = found ? linksFrom(found, page.url) : [];
+    ready(page, links.length ? links : null);
+  } catch (e) {
+    if (!e.state) throw e;
+    outcome({ state: e.state, message: e.message, skipped: [] });
+  } finally { clearTimeout(slow) }
+}
+
+// Enter stashes without tabbing to the button.
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.target === document.body || e.target.type === 'radio')) root.querySelector('button.go:enabled')?.click();
+});
+
+// What went wrong from the menu comes first, once.
 (async () => {
-  show(card({ sk: true }) + `<div class="foot"><span>Checking the link</span><span></span></div><button class="dl" disabled>Stash</button>`);
-  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
-  url = tab?.url || ''; title = tab?.title || '';
-  const no = refuse(url);
-  if (no) return invalid(no);
-  try { const i = await info(); folder = i.folder; ready() } catch (e) { showErr(e) }
+  const { last } = await api.storage.session.get('last');
+  if (!last) return start();
+  await api.storage.session.remove('last');
+  api.action.setTitle({ title: 'stash' });
+  format = last.request?.format || format;
+  outcome(last.outcome, last.request, true);
 })();

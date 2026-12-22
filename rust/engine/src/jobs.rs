@@ -144,6 +144,10 @@ pub struct Job {
     /// "Do it now": this job starts before every other waiting one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub priority: bool,
+    /// Where the CLI saves it (`--out` when it was queued), so a later run from another folder does not
+    /// save it there. A playlist's items follow their parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_to: Option<PathBuf>,
 }
 
 impl Job {
@@ -548,6 +552,7 @@ impl Store {
             results: vec![],
             rev: 0,
             priority: false,
+            save_to: None,
         });
         self.jobs.last_mut().unwrap()
     }
