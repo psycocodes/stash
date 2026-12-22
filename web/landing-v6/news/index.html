@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash: things disappear from the internet</title>
+<meta name="description" content="Posts get deleted, videos go private, links break. stash keeps the ones you love as real files on your own device, from more than a hundred sites. No server, no account.">
+<meta property="og:title" content="stash: things disappear from the internet"><meta property="og:description" content="Keep the ones you love, as real files on your own device.">
+<meta property="og:image" content="og.jpg"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1ece2">
+<meta name="claude:search" content="stash landing page, newspaper version. A broadsheet front page of the internet whose stories go missing when the edition runs out, except the ones you stash, which stay with a Kept stamp. Below: an opinion column on why stash exists, classifieds for the ways in, a listings table for the Vault, where to get it and letters with questions.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Crect width='22' height='26' fill='%23f1ece2'/%3E%3Cg fill='%23161412'%3E%3Ccircle cx='11' cy='3' r='2'/%3E%3Ccircle cx='11' cy='7' r='2'/%3E%3Ccircle cx='11' cy='11' r='2'/%3E%3Ccircle cx='3' cy='15' r='2'/%3E%3Ccircle cx='11' cy='15' r='2'/%3E%3Ccircle cx='19' cy='15' r='2'/%3E%3Ccircle cx='7' cy='19' r='2'/%3E%3Ccircle cx='11' cy='19' r='2'/%3E%3Ccircle cx='15' cy='19' r='2'/%3E%3Ccircle cx='11' cy='23' r='2'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="fonts/playfair.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="common/base.css">
+<style>
+@font-face{font-family:Playfair;src:url(fonts/playfair.woff2) format('woff2');font-weight:400 900;font-display:swap}
+@font-face{font-family:Playfair;src:url(fonts/playfair-italic.woff2) format('woff2');font-weight:400 900;font-style:italic;font-display:swap}
+@font-face{font-family:News;src:url(fonts/newsreader.woff2) format('woff2');font-weight:200 800;font-display:swap}
+@font-face{font-family:News;src:url(fonts/newsreader-italic.woff2) format('woff2');font-weight:200 800;font-style:italic;font-display:swap}
+:root{--paper:#f1ece2;--ink:#161412;--i2:#4b4741;--i3:#857f75;--rule:#16141233;--keep:#0b7a6c;--in:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;margin:0}
+html{background:var(--paper);color:var(--ink);font-family:News,Georgia,serif;-webkit-font-smoothing:antialiased;text-size-adjust:100%}
+body{overflow-x:hidden;background:var(--paper) radial-gradient(#16141208 1px,transparent 1.2px) 0 0/4px 4px}
+a{color:inherit}button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--keep);outline-offset:3px}
+#stash-toast{font-family:News,serif;background:var(--ink);color:var(--paper)}
+.skip{background:var(--ink);color:var(--paper)}
+.wrap{max-width:1280px;margin:0 auto;padding:0 clamp(16px,3vw,40px)}
+.sc{font-variant:small-caps;letter-spacing:.06em;text-transform:lowercase}
+.label{font:600 12px/1.2 News,serif;letter-spacing:.14em;text-transform:uppercase}
+/* masthead */
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--rule);font-size:14px;color:var(--i2)}
+.top .get{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 16px;background:var(--ink);color:var(--paper);text-decoration:none;font:600 15px News,serif;border-radius:2px}
+.top .edition{display:flex;align-items:center;gap:10px}
+.clock{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink)}
+.bar{height:3px;width:90px;background:var(--rule);position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0;background:var(--ink);transform-origin:0 50%;transform:scaleX(var(--k,1))}
+.mast{text-align:center;padding:clamp(14px,2vw,22px) 0 10px;border-bottom:4px double var(--ink)}
+.mast .name{font:900 clamp(44px,9vw,128px)/.9 Playfair,serif;letter-spacing:-.02em}
+.mast .name span{display:inline-flex;vertical-align:.08em}
+.mast .name svg{width:.42em;height:.5em}
+.mast .sub{display:flex;justify-content:space-between;gap:12px;margin-top:10px;padding-top:8px;border-top:1px solid var(--ink);font-size:13px;color:var(--i2)}
+@media (max-width:640px){.mast .sub span:nth-child(2){display:none}.top .edition .lbl{font-size:13px}}
+/* front page */
+.front{display:grid;grid-template-columns:repeat(12,1fr);gap:0 clamp(16px,2vw,28px);padding:18px 0 28px}
+.lead{grid-column:1/9;padding-right:clamp(16px,2vw,28px);border-right:1px solid var(--rule)}
+.side{grid-column:9/13}
+.kicker{font:700 12px News,serif;letter-spacing:.14em;text-transform:uppercase;color:var(--keep)}
+.lead h1{font:900 clamp(40px,5.2vw,78px)/.94 Playfair,serif;letter-spacing:-.025em;margin-top:8px}
+.lead h1 i{font-weight:700}
+.deck{font:italic 400 clamp(19px,1.8vw,24px)/1.3 News,serif;color:var(--i2);margin-top:12px;max-width:40ch}
+.byline{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-top:14px;padding:10px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:14px;color:var(--i2)}
+.byline .act{margin-left:auto;display:flex;gap:8px}
+.pbtn{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);font:600 15px News,serif;cursor:pointer;text-decoration:none;border-radius:2px}
+.pbtn.o{background:transparent;color:var(--ink)}
+.stories{display:grid;grid-template-columns:repeat(2,1fr);gap:18px clamp(16px,2vw,28px);margin-top:18px}
+.story{position:relative;display:flex;flex-direction:column;gap:8px}
+.story.big{grid-column:1/-1;display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
+.story .pic{position:relative;aspect-ratio:4/3;background:#ddd5c6 center/cover;filter:saturate(.9) contrast(1.02);transition:filter 1s,opacity 1s}
+.story.big .pic{aspect-ratio:4/3.2}
+.story h3{font:800 clamp(20px,1.8vw,26px)/1.08 Playfair,serif;letter-spacing:-.01em}
+.story.big h3{font-size:clamp(28px,3vw,42px)}
+.story p{font-size:16px;line-height:1.45;color:var(--i2)}
+.story .meta{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--i3);border-top:1px solid var(--rule);padding-top:8px}
+.clip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border:1px solid var(--ink);background:var(--paper);font:600 14px News,serif;cursor:pointer;border-radius:2px;min-width:44px}
+.clip svg{width:9px;height:11px}
+.clip[aria-pressed=true]{background:var(--keep);border-color:var(--keep);color:#fff}
+.stamp{position:absolute;right:10px;top:10px;font:700 12px News,serif;letter-spacing:.12em;text-transform:uppercase;color:var(--keep);border:2px solid var(--keep);padding:4px 8px;transform:rotate(-6deg) scale(1.4);opacity:0;transition:opacity .25s,transform .45s var(--in);background:#f1ece2e6}
+.story.kept .stamp{opacity:1;transform:rotate(-6deg) scale(1)}
+.gone .pic{filter:grayscale(1) contrast(.5) brightness(1.2);opacity:.35}
+.gone h3,.gone p{opacity:.25;text-decoration:line-through;text-decoration-thickness:1px}
+.gone .void{opacity:1}
+.void{position:absolute;inset:0;aspect-ratio:auto;display:grid;place-items:center;text-align:center;font:italic 500 16px News,serif;color:var(--i2);opacity:0;transition:opacity .6s;pointer-events:none}
+.story.big .void{right:auto;width:55.5%}
+.void span{background:var(--paper);padding:6px 10px;border:1px dashed var(--i3)}
+.side .box{border-top:3px solid var(--ink);padding-top:10px}
+.side .box+.box{margin-top:22px}
+.side h2{font:800 22px/1.1 Playfair,serif}
+.side ol{padding-left:22px;margin-top:8px}
+.side li{padding:8px 0;border-bottom:1px solid var(--rule);font-size:16px;line-height:1.35}
+.side .facts{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--rule);margin-top:10px}
+.side .facts div{padding:10px 0;border-bottom:1px solid var(--rule)}
+.side .facts b{display:block;font:900 32px/1 Playfair,serif}
+.side .facts span{font-size:13px;color:var(--i3)}
+.after{display:none;margin-top:14px;padding:14px;border:2px solid var(--keep);color:var(--keep);font:italic 600 19px/1.3 News,serif}
+.over .after{display:block}
+@media (max-width:900px){.lead{grid-column:1/-1;border-right:0;padding-right:0}.side{grid-column:1/-1;margin-top:26px}.story.big{grid-template-columns:1fr}.story.big .void{width:auto;right:0;bottom:auto;aspect-ratio:4/3.2}}
+@media (max-width:560px){.stories{grid-template-columns:1fr 1fr;gap:16px 12px}.story p{display:none}.story h3{font-size:18px}.byline .act{margin-left:0}}
+/* sections below */
+.sec{border-top:4px double var(--ink);padding:clamp(28px,4vw,48px) 0}
+.sec>header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;border-bottom:1px solid var(--ink);padding-bottom:8px;margin-bottom:22px}
+.sec>header h2{font:900 clamp(30px,4vw,56px)/1 Playfair,serif;letter-spacing:-.02em}
+.sec>header span{font:600 12px News,serif;letter-spacing:.14em;text-transform:uppercase;color:var(--i3)}
+.op{display:grid;grid-template-columns:1fr 2fr;gap:clamp(20px,3vw,48px)}
+.op .pull{font:italic 700 clamp(26px,3vw,40px)/1.15 Playfair,serif;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:16px 0}
+.op .pull small{display:block;margin-top:12px;font:400 14px News,serif;color:var(--i3);font-style:normal}
+.cols{column-count:2;column-gap:clamp(20px,3vw,40px);column-rule:1px solid var(--rule);font-size:18px;line-height:1.55}
+.cols p{margin-bottom:12px;break-inside:avoid-column}
+.cols p:first-child::first-letter{float:left;font:900 64px/.82 Playfair,serif;padding:6px 8px 0 0}
+.cols ul{list-style:none;padding:0;margin-bottom:12px}
+.cols li{font:italic 600 19px/1.35 News,serif;padding:4px 0}
+@media (max-width:760px){.op{grid-template-columns:1fr}.cols{column-count:1}}
+.ads{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--ink);border-left:1px solid var(--ink)}
+.ad{border-right:1px solid var(--ink);border-bottom:1px solid var(--ink);padding:18px;display:flex;flex-direction:column;gap:8px;min-height:170px}
+.ad b{font:900 clamp(24px,2.4vw,32px)/1 Playfair,serif;text-transform:uppercase;letter-spacing:.01em}
+.ad p{font-size:16px;line-height:1.45;color:var(--i2)}
+.ad code{font:600 15px ui-monospace,monospace;background:#16141210;padding:4px 8px;display:inline-block}
+.ad small{margin-top:auto;font:600 12px News,serif;letter-spacing:.12em;text-transform:uppercase;color:var(--i3)}
+.ad.inv{background:var(--ink);color:var(--paper)}.ad.inv p{color:#cfc8bb}.ad.inv small{color:#a59e92}
+@media (max-width:760px){.ads{grid-template-columns:1fr 1fr}}@media (max-width:460px){.ads{grid-template-columns:1fr}}
+table.list{width:100%;border-collapse:collapse;font-size:16px}
+.list th{font:600 12px News,serif;letter-spacing:.12em;text-transform:uppercase;color:var(--i3);text-align:left;padding:8px 10px;border-bottom:2px solid var(--ink)}
+.list td{padding:12px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+.list td:first-child{font-family:ui-monospace,monospace;font-size:14px}
+.list td.f{font:800 18px Playfair,serif}
+.list td.w{color:var(--i2);font-style:italic}
+.vgrid{display:grid;grid-template-columns:2fr 1fr;gap:clamp(20px,3vw,40px)}
+.vgrid aside{border-left:1px solid var(--rule);padding-left:clamp(16px,2vw,28px);font-size:17px;line-height:1.5;color:var(--i2)}
+.vgrid aside b{color:var(--ink)}
+@media (max-width:760px){.vgrid{grid-template-columns:1fr}.vgrid aside{border-left:0;padding-left:0}.list .w{display:none}}
+.buy{display:grid;grid-template-columns:1fr 1.3fr;gap:clamp(20px,3vw,40px);align-items:start}
+.buy .mine{border:3px solid var(--ink);padding:22px;text-align:center}
+.buy .mine h3{font:900 clamp(30px,3.6vw,48px)/1 Playfair,serif}
+.buy .mine .pbtn{margin-top:18px;height:54px;font-size:18px}
+.buy .mine p{margin-top:12px;font-size:14px;color:var(--i3)}
+.buy ul{list-style:none;padding:0;border-top:1px solid var(--ink)}
+.buy li{display:grid;grid-template-columns:1fr auto;gap:2px 14px;padding:12px 0;border-bottom:1px dotted var(--i3)}
+.buy li b{font-weight:700;font-size:17px}.buy li small{color:var(--i3);font-size:14px}.buy li span{font-variant-numeric:tabular-nums;color:var(--i2);text-align:right}
+@media (max-width:760px){.buy{grid-template-columns:1fr}}
+.letters{column-count:3;column-gap:clamp(20px,3vw,40px);column-rule:1px solid var(--rule)}
+.letters div{break-inside:avoid;margin-bottom:20px}
+.letters dt{font:800 19px/1.2 Playfair,serif}
+.letters dd{margin:6px 0 0;font-size:16px;line-height:1.5;color:var(--i2)}
+@media (max-width:900px){.letters{column-count:2}}@media (max-width:560px){.letters{column-count:1}}
+footer{border-top:4px double var(--ink);padding:18px 0 calc(28px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between;font-size:14px;color:var(--i3)}
+footer a{text-decoration:none}footer nav{display:flex;gap:16px}
+</style>
+<script src="common/base.js"></script>
+</head>
+<body>
+<a class="skip" href="#opinion">Skip to content</a>
+<div class="wrap">
+<header>
+  <div class="top"><div class="edition" aria-live="off"><span class="lbl">Runs out in</span><span class="clock" id="clock">0:10</span><span class="bar" aria-hidden="true"><i id="cbar"></i></span></div><a class="get" href="#buy" id="get">Get stash</a></div>
+  <div class="mast"><div class="name">The Internet<span id="m1" aria-hidden="true"></span></div>
+    <div class="sub"><span id="date"></span><span>Everything you saw today, for now</span><span>Printed on your own device</span></div></div>
+</header>
+<main id="main">
+<section class="front" id="front" aria-label="Front page">
+  <div class="lead">
+    <p class="kicker">Front page</p>
+    <h1>Things disappear from the internet. <i>Keep the ones you love.</i></h1>
+    <p class="deck">Posts get deleted, videos go private, links break. Stash a story below before this edition runs out, and see which ones are still here.</p>
+    <div class="byline"><span>By <b>stash</b></span><span>A real file on your device, from more than a hundred sites</span><span class="act"><a class="pbtn" href="#buy" id="get2">Get stash</a><button class="pbtn o" id="ff" type="button">Skip to tomorrow</button></span></div>
+    <div class="after" id="after" role="status"></div>
+    <div class="stories" id="stories"></div>
+  </div>
+  <aside class="side" aria-label="In brief">
+    <div class="box"><h2>In brief</h2><ol><li>Share a link to stash on Android, or paste it in.</li><li>stash reads the page and saves the file to your device.</li><li>It lands in the right folder of your Vault, by its own rules.</li></ol></div>
+    <div class="box"><h2>By the numbers</h2><div class="facts"><div><b>100+</b><span>sites today</span></div><div><b>0</b><span>accounts</span></div><div><b>6</b><span>kinds of file</span></div><div><b>1</b><span>engine, in Rust</span></div></div></div>
+    <div class="box"><h2>Weather</h2><p style="margin-top:8px;font-size:16px;line-height:1.45;color:var(--i2)">Links: unsettled, with deletions likely by evening. Your Vault: clear.</p></div>
+  </aside>
+</section>
+
+<section class="sec" id="opinion" aria-labelledby="op-h">
+  <header><h2 id="op-h">Opinion</h2><span>Why stash exists</span></header>
+  <div class="op">
+    <p class="pull" id="pull"></p>
+    <div class="cols"><ul id="wants"></ul><p id="pain"></p><p id="turn"></p><p id="light"></p></div>
+  </div>
+</section>
+
+<section class="sec" id="ways" aria-labelledby="ways-h">
+  <header><h2 id="ways-h">Classifieds</h2><span>Ways to send it a link</span></header>
+  <div class="ads" id="ads"></div>
+</section>
+
+<section class="sec" id="vault" aria-labelledby="vault-h">
+  <header><h2 id="vault-h">Listings</h2><span>Where the Vault files things</span></header>
+  <div class="vgrid">
+    <table class="list"><thead><tr><th scope="col">Link</th><th scope="col">Kind</th><th scope="col">Lands in</th><th scope="col" class="w">Because</th></tr></thead><tbody id="rules"></tbody></table>
+    <aside><p><b>Folders that fill themselves.</b> Name a folder after a site and it takes that site's links. Name it Music and it takes audio from anywhere.</p><p style="margin-top:12px">Everything lives under Downloads/Stash, in folders you can open with any app.</p></aside>
+  </div>
+</section>
+
+<section class="sec" id="buy" aria-labelledby="buy-h">
+  <header><h2 id="buy-h">Where to get it</h2><span>Private test builds · 0.2.0</span></header>
+  <div class="buy">
+    <div class="mine"><p class="label" id="devl"></p><h3 id="devn"></h3><a class="pbtn" href="#" data-get id="mg"></a><p id="dnote"></p></div>
+    <ul id="all" aria-label="All builds"></ul>
+  </div>
+</section>
+
+<section class="sec" id="faq" aria-labelledby="faq-h">
+  <header><h2 id="faq-h">Letters</h2><span>Your questions, answered</span></header>
+  <dl class="letters" id="qs"></dl>
+</section>
+</main>
+<footer><span><b>The Internet</b>, as kept by stash. Printed on your own device.</span><nav aria-label="Footer"><a href="#front">Front page</a><a href="#opinion">Opinion</a><a href="#buy">Get stash</a></nav></footer>
+</div>
+<script>
+const S=STASH,$=s=>document.querySelector(s);
+$('#m1').innerHTML=S.markSVG('#161412',2);
+$('#date').textContent=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+const ST=[
+ {k:'aurora',kind:'Photo',f:'Photos',h:'Lights over the lake, 2 a.m.',p:'A night of green skies, posted by a stranger and shared four thousand times.',by:'northlight.frames'},
+ {k:'ink',kind:'Video',f:'Videos',h:'How to film ink in water',p:'Forty seconds that every editor in the group chat asked for.',by:'slowmacro'},
+ {k:'lagoon',kind:'Photo',f:'Photos',h:'The lagoon, from above',p:'A drone shot you meant to set as your wallpaper.',by:'tide.lines'},
+ {k:'bokeh',kind:'GIF',f:'GIFs',h:'City lights, out of focus',p:'The reaction GIF for every late night.',by:'blurcity'},
+ {k:'ocean',kind:'Song',f:'Music',h:'Sunset drive',p:'A track the artist says you are free to use.',by:'loweratlas'}];
+const stories=$('#stories');
+stories.innerHTML=ST.map((s,i)=>`<article class="story${i===0?' big':''}" data-i="${i}"><div class="pic" role="img" aria-label="${s.h}" style="background-image:url(img/${s.k}.webp)"><span class="stamp">Kept · ${s.f}</span></div><div class="void" aria-hidden="true"><span>This post is no longer available.</span></div>
+ <div><h3>${s.h}</h3><p>${s.p}</p></div><div class="meta"><span>${s.kind} · @${s.by}</span><button class="clip" type="button" aria-pressed="false" aria-label="Stash ${s.h}">${S.markSVG('currentColor',2)}<span>Stash</span></button></div></article>`).join('');
+const arts=[...stories.children];
+arts.forEach(a=>{const b=a.querySelector('.clip');b.onclick=()=>{if(a.classList.contains('gone'))return;const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);b.lastChild.textContent=on?'Kept':'Stash';a.classList.toggle('kept',on)}});
+// the edition runs out
+const LEN=10;let left=LEN,timer=0,over=false;
+function tick(){left=Math.max(0,left-.1);$('#clock').textContent=`0:${String(Math.ceil(left)).padStart(2,'0')}`;$('#cbar').style.setProperty('--k',left/LEN);if(left<=0)runOut()}
+function runOut(){clearInterval(timer);timer=0;over=true;let kept=0;arts.forEach((a,i)=>{if(a.classList.contains('kept'))kept++;else setTimeout(()=>a.classList.add('gone'),S.RM?0:i*140)});
+  $('#front').classList.add('over');$('#after').textContent=kept?`Gone by tomorrow, except the ${kept===1?'one':kept} you kept. ${kept===1?'It is':'They are'} still on your device.`:'All gone by tomorrow. With stash, the ones you love would still be on your device.';
+  $('#ff').textContent='Print it again';$('#clock').textContent='0:00'}
+function reset(){over=false;left=LEN;arts.forEach(a=>{a.classList.remove('gone')});$('#front').classList.remove('over');$('#ff').textContent='Skip to tomorrow';if(!S.RM)start()}
+function start(){if(timer||over||S.RM)return;timer=setInterval(tick,100)}
+function pause(){clearInterval(timer);timer=0}
+$('#ff').onclick=()=>over?reset():runOut();
+if(S.RM){$('#clock').textContent='—';$('.edition .lbl').textContent='This edition runs out tomorrow'}
+else S.whenVisible($('#front'),start,pause);
+// sections
+$('#pull').innerHTML=`“${S.WHY.short}”<small>From the maker of stash</small>`;
+$('#wants').innerHTML=S.WHY.wants.map(w=>`<li>${w}</li>`).join('');$('#pain').textContent=S.WHY.pain;$('#turn').textContent=S.WHY.turn;$('#light').textContent=S.WHY.light;
+$('#ads').innerHTML=S.WAYS.map((w,i)=>`<div class="ad${i===2?' inv':''}"><b>${w.name}</b><p>${w.code?'<code>'+w.line+'</code>':w.line}</p><small>${w.where}</small></div>`).join('')+`<div class="ad"><b>Wanted</b><p>Links of every kind. Video, audio, photos, GIFs, playlists and captions.</p><small>Apply within</small></div>`;
+$('#rules').innerHTML=S.RULES.map(r=>`<tr><td>${r.src}</td><td>${r.type}</td><td class="f">${r.folder}</td><td class="w">${r.why[0].toUpperCase()+r.why.slice(1)}.</td></tr>`).join('');
+const d=S.device(),mine=S.BUILDS.find(b=>b.id===d.build);
+$('#devl').textContent='For your '+d.label;$('#devn').textContent=mine?mine.name:'All builds';
+$('#mg').innerHTML=mine?S.ctaLabel():'See every build';if(!mine){$('#mg').removeAttribute('data-get');$('#mg').href='#all'}
+$('#dnote').textContent=(mine?mine.file+(mine.size?' · '+mine.size:'')+'. ':'')+(d.note?d.note+' ':'')+S.notLive;
+$('#all').innerHTML=S.BUILDS.map(b=>`<li><b>${b.name}</b><span>${b.size||'—'}</span><small>${b.what}</small><a href="#" data-get style="font-size:14px;color:var(--i2)">Get</a></li>`).join('');
+$('#qs').innerHTML=S.FAQ.map(([q,a])=>`<div><dt>${q}</dt><dd>${a}</dd></div>`).join('');
+S.wireGets();['#get','#get2'].forEach(s=>$(s).textContent='Get stash');
+window.__news={runOut,reset,keep:i=>arts[i].querySelector('.clip').click()};
+</script>
+</body></html>
