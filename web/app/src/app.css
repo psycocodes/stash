@@ -22,7 +22,7 @@ button:disabled{cursor:default}
 #app.flush{--under:calc(var(--sab) + 78px)}
 #app.rail{--under:calc(var(--sab) + 24px)}
 #app.deep{--under:var(--sab)}
-#app.rail .scr{left:calc(72px + var(--sal));--sal:0px}
+#app.rail .scr{left:calc(72px + var(--safe-left,env(safe-area-inset-left,0px)));--sal:0px}
 #app.rail.bare .scr,#app.bare .scr,#app.rail.deep .scr{left:0;--sal:var(--safe-left,env(safe-area-inset-left,0px))}
 
 /* ---- the one header (A11) ---- */
@@ -49,9 +49,9 @@ button:disabled{cursor:default}
 .nav .tag{position:absolute;z-index:2;left:0;top:-44px;height:34px;min-width:52px;border-radius:17px;background:#f2f2f0;color:#0e0e0e;font-weight:500;font-size:13px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;pointer-events:none;opacity:0;transition:width .2s var(--in)}
 .nav.flush{left:0;transform:none;bottom:0;width:100%;max-width:none;height:calc(62px + var(--sab));padding-bottom:var(--sab);border-radius:0;background:#141414;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 -1px 0 #242424}
 .nav.flush .pill,.nav.flush .was{top:10px}
-#app.rail .nav{left:calc(8px + var(--sal));bottom:auto;top:calc(50% - 106px);transform:none;width:56px;max-width:none;height:212px;padding:4px;flex-direction:column;justify-content:flex-start;gap:4px;border-radius:28px;background:#181818;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:inset 0 0 0 1px #ffffff0d}
-#app.rail .nav a{width:48px;height:48px;border-radius:24px;flex:none}
-#app.rail .nav .pill,#app.rail .nav .was{left:4px;top:0;width:48px;height:48px;border-radius:24px}
+#app.rail .nav{left:calc(8px + var(--sal));bottom:auto;top:calc(var(--sat) + (100% - var(--sat)) / 2);transform:translateY(-50%);width:56px;max-width:none;height:min(212px,calc(100% - var(--sat) - 8px));padding:4px;flex-direction:column;justify-content:flex-start;gap:4px;border-radius:28px;background:#181818;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:inset 0 0 0 1px #ffffff0d}
+#app.rail .nav a{width:48px;height:48px;border-radius:24px;flex:1 1 0;min-height:0}
+#app.rail .nav .pill,#app.rail .nav .was{left:4px;top:0;width:48px;height:min(48px,calc((100% - 20px) / 4));border-radius:24px}
 #app.rail .nav .tag{left:64px;top:0}
 #app.rail .nav .bd{top:4px;right:3px}
 .navfade{position:absolute;left:0;right:0;bottom:0;height:calc(169px + var(--sab));z-index:40;pointer-events:none;background:linear-gradient(#0e0e0e00,#0e0e0e66 34%,#0e0e0ed9 62%,#0e0e0e);
