@@ -74,7 +74,7 @@ internal class StashDetail(ctx: Context, title: String, back: () -> Unit) : Line
             background = Ui.ripple(ctx, null, 22)
             setOnClickListener { back() }
             addView(StashGlyph(ctx, StashGlyph.Kind.BACK, R.color.text), FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.CENTER))
-        }, LayoutParams(ctx.dp(44), ctx.dp(44)))
+        }, LayoutParams(ctx.dp(48), ctx.dp(48)))
         addView(titleView, LayoutParams(0, -2, 1f).apply { marginStart = ctx.dp(4); marginEnd = ctx.dp(8) })
         addView(count, LayoutParams(-2, -2))
     }
@@ -245,7 +245,7 @@ internal class StashOneItem(
         addView(content)
         content.addView(imageFrame, LayoutParams(-1, ctx.dp(150)).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(14)) })
         content.addView(rows, LayoutParams(-1, -2).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(12)) })
-        content.addView(resetButton, LayoutParams(-1, ctx.dp(46)).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(12)) })
+        content.addView(resetButton, LayoutParams(-1, ctx.dp(48)).apply { setMargins(ctx.dp(16), 0, ctx.dp(16), ctx.dp(12)) })
     }
 
     fun bind(
@@ -414,8 +414,9 @@ internal class StashChooser(
                 val chip = stashText(ctx, label, 12.5f.toInt(), R.color.text_2).maxOneLine().apply {
                     textSize = 12.5f
                     gravity = Gravity.CENTER
-                    minHeight = ctx.dp(32)
-                    setPadding(ctx.dp(12), 0, ctx.dp(12), 0)
+                    minWidth = ctx.dp(48)
+                    minHeight = ctx.dp(48)
+                    setPadding(context.dp(12), 0, context.dp(12), 0)
                     isFocusable = true
                     setOnClickListener { choose(selection.toSet()) }
                 }
@@ -499,7 +500,7 @@ internal class StashChooser(
             minimumHeight = ctx.dp(60)
             setPadding(ctx.dp(4), ctx.dp(5), ctx.dp(10), ctx.dp(5))
             background = Ui.ripple(ctx, null, 14)
-            addView(markTarget, LayoutParams(ctx.dp(40), ctx.dp(44)))
+            addView(markTarget, LayoutParams(ctx.dp(48), ctx.dp(48)))
             addView(cover, LayoutParams(ctx.dp(64), ctx.dp(36)).apply { marginStart = ctx.dp(4) })
             addView(LinearLayout(ctx).apply {
                 orientation = VERTICAL

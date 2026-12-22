@@ -339,6 +339,13 @@ class ShareSnapshotTest {
         assertEquals(264, computePortraitExpandedHeight(840, 510, 60, 100, 80, 24))
     }
 
+    @Test fun landscapePopupFitsContentAndCapsOnShortScreen() {
+        // Short landscape page stays at its content height (below the old fixed 262dp)
+        assertEquals(210, computeLandscapeExpandedHeight(390, 180, 198, 12))
+        // Tall landscape list caps at 94% of usable height and scrolls
+        assertEquals(367, computeLandscapeExpandedHeight(390, 180, 600, 12))
+    }
+
     @Test fun notificationProgressMappingAndCoreDeltaFeed() {
         val feed = CoreJobFeed()
         val jobs1 = feed.applyDelta(
