@@ -16,11 +16,13 @@ api.runtime.onStartup.addListener(menus);
 
 const TIPS = { unpaired: 'not connected', down: 'not running', token: 'needs a new token', refused: "can't use this link", nolink: 'no link in the selection', error: 'something went wrong' };
 
+let clearing;
 function badge(text, background, colour) {
   api.action.setBadgeBackgroundColor({ color: background });
   api.action.setBadgeTextColor({ color: colour });
   api.action.setBadgeText({ text });
-  setTimeout(() => api.action.setBadgeText({ text: '' }), 4000);
+  clearTimeout(clearing);
+  clearing = setTimeout(() => api.action.setBadgeText({ text: '' }), 4000);
 }
 const sent = count => { badge(String(count), '#2b2b2b', '#F2F2F0'); api.action.setTitle({ title: 'stash' }) };
 

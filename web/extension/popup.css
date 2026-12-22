@@ -38,7 +38,7 @@ main>.text{align-self:flex-start}
 .go.done{opacity:1;background:var(--seg);color:var(--tx)}
 .go.done::before{content:"";width:6px;height:11px;margin-top:-3px;border:solid var(--t2);border-width:0 2px 2px 0;transform:rotate(45deg)}
 
-.blank,.what i{background:var(--row)}
+.blank{background:var(--row)}
 .item .blank,.what i{background:var(--on)}
 .what i{display:block;height:12px;width:70%;border-radius:6px}
 .what i+i{width:40%;margin-top:10px}
