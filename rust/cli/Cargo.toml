@@ -13,6 +13,8 @@ download-engine = { path = "../engine" }
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true
+# Already in Cargo.lock; terminal cells of wide, combining and emoji characters.
+unicode-width = "0.2"
 # Both already in the dependency tree (through ureq and rustls); used by `download serve` to parse
 # requests and for its token: randomness, SHA-256 and a constant-time comparison.
 httparse = "1"

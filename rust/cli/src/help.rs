@@ -7,10 +7,16 @@
 //!   anything else      printed as is
 //! Colour only when stdout is a terminal and NO_COLOR is unset; piped help is plain text.
 
+use crate::style::{Color, Style, cells, size_of, wrap};
 use std::io::IsTerminal;
 
 const OVERVIEW: &str = "\
-download | save media from links, from the command line (Stash)
+download | save media from links, from the command line (stash)
+
+  download <link> | save it here, best quality
+  download | paste links one after the other
+  download queue | what is waiting and running
+  download help <command> | one command in full
 
 # Usage
   download <link…> [words] | save the links into this folder, best quality
@@ -27,6 +33,7 @@ download | save media from links, from the command line (Stash)
   download <link…> [words] | queue the links and download them (also: download get …)
   download paste [words] | links from the clipboard, or from text piped in
   download -a FILE | links from a file, one per line (- reads stdin)
+  download - [words] | links from standard input, one per line
   download run | finish what is queued, after Ctrl-C or a crash
 
 # Watch
@@ -74,7 +81,7 @@ const GET: &str = "\
 download <link…> [words] | save media from links (also: download get …)
 
 # What it does
-> Finds every link in what you type, queues one download per link, and runs the queue until it is done. Three run at once (--jobs N). Files are saved in the current folder unless you pass --out DIR, named after the title. The saved path of each file is printed on stdout, so scripts can use it.
+> Finds every link in what you type, queues one download per link, and runs the queue until it is done. A link given twice is taken once; one that cannot be taken is named and skipped, and the exit code is then 1. Three run at once (--jobs N). Files are saved in the current folder unless you pass --out DIR, named after the title. The saved path of each file is printed on stdout, so scripts can use it.
 
 # Examples
   download https://youtu.be/dQw4w9WgXcQ | best quality, video
@@ -82,10 +89,10 @@ download <link…> [words] | save media from links (also: download get …)
   download \"https://… https://… as music\" | two links, both audio only
   download --out ~/Music <playlist link> as music | the whole playlist into ~/Music
   download -a links.txt 720p | every link in a file
-  cat links.txt | download -a - | the same, piped
+  download - < links.txt | the same, from standard input
 
 # While it runs
-> Each download gets a row: a halftone bar, the percentage, the name, the site, the size and the speed. A live stream shows a red dot and the time recorded. Failures are red, everything else stays quiet.
+> One download shows its name, where it goes, a wide bar and what it is doing. Several get a row each: bar, percentage, name, size and speed. A live stream shows a red dot and the time recorded. A failure says what happened and what to type.
   Ctrl-C | stop: live recordings are finished and kept, the rest continue next time (download run)
   Ctrl-C twice | quit at once
   another terminal | download pause 2, download queue … still work
@@ -127,12 +134,12 @@ download queue [--watch] | what is waiting and running
   --json | {\"jobs\":[…]} on stdout
 
 # States
-  queued | waiting for a free slot
+  waiting | waiting for a free slot
   ⣿⣿⣶⠂⠂ 42% | downloading
   ● live 03:12 | recording a live stream (red)
-  merging | joining video and audio with ffmpeg
+  joining | joining video and audio with ffmpeg
   paused 42% | stopped by you, partial download kept
-  failed | see the reason in download history; download retry <#>
+  ✕ failed | see the reason in download history; download retry <#>
 
 > Safe to run while another download or download serve is running: it only reads.";
 
@@ -262,7 +269,7 @@ const EXIT: &str = "\
 exit codes | what the number after a command means
 
   0 | everything asked for was done
-  1 | a download failed, or a control was refused
+  1 | a download failed, a link was skipped, or a control was refused
   2 | the command was not understood (a bad number, a missing link, an unknown option value)
   75 | the queue folder is in use by another download that did not answer; stop it or use --data DIR
   130 | stopped with Ctrl-C
@@ -289,15 +296,20 @@ pub fn page(topic: Option<&str>) -> Option<&'static str> {
     })
 }
 
-/// Print a page on stdout, fitted to the terminal.
-pub fn print(text: &str) {
+/// Print a page on stdout, fitted to the terminal. The overview carries the logo.
+pub fn print(topic: Option<&str>) {
     let tty = std::io::stdout().is_terminal();
-    let color = tty && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()) && std::env::var("TERM").map_or(true, |t| t != "dumb");
-    let width = if tty { columns().clamp(40, 100) } else { 100 };
+    let st = Style::stdout();
+    let columns = size_of(1).0;
+    let width = if tty { columns.clamp(20, 100) } else { 100 };
+    let mut lines = render(page(topic).unwrap_or(OVERVIEW), width, st.color != Color::None);
+    if tty && matches!(topic, None | Some("help")) && columns >= 36 {
+        lines.splice(0..0, st.logo(columns >= 64));
+    }
     use std::io::Write;
     let mut o = std::io::stdout().lock();
-    for line in render(text, width, color) {
-        if let Err(e) = writeln!(o, "{line}") {
+    for line in lines {
+        if let Err(e) = writeln!(o, "{}", st.plain(&line)) {
             // `download help | head`: end quietly, as a process killed by SIGPIPE would.
             std::process::exit(if e.kind() == std::io::ErrorKind::BrokenPipe { 141 } else { 1 });
         }
@@ -307,23 +319,6 @@ pub fn print(text: &str) {
 
 fn paint(color: bool, code: &str, s: &str) -> String {
     if color && !s.is_empty() { format!("\x1b[{code}m{s}\x1b[0m") } else { s.to_string() }
-}
-
-/// Words of `s` in lines of at most `w` cells (a single longer word gets a line of its own).
-fn wrap(s: &str, w: usize) -> Vec<String> {
-    let mut lines = vec![String::new()];
-    for word in s.split_whitespace() {
-        let last = lines.last_mut().unwrap();
-        if !last.is_empty() && crate::ui::cells(last) + 1 + crate::ui::cells(word) > w {
-            lines.push(word.to_string());
-        } else {
-            if !last.is_empty() {
-                last.push(' ');
-            }
-            last.push_str(word);
-        }
-    }
-    lines
 }
 
 pub fn render(text: &str, width: usize, color: bool) -> Vec<String> {
@@ -337,12 +332,12 @@ pub fn render(text: &str, width: usize, color: bool) -> Vec<String> {
             let (title, note) = h.split_once("  ").unwrap_or((h, ""));
             let note = note.trim();
             if note.is_empty() {
-                out.push(paint(color, "1", title));
-            } else if crate::ui::cells(title) + 2 + crate::ui::cells(note) <= width {
+                out.extend(wrap(title, width).into_iter().map(|t| paint(color, "1", &t)));
+            } else if cells(title) + 2 + cells(note) <= width {
                 out.push(format!("{}  {}", paint(color, "1", title), paint(color, "2", note)));
             } else {
                 // Too wide: the note goes under the heading.
-                out.push(paint(color, "1", title));
+                out.extend(wrap(title, width).into_iter().map(|t| paint(color, "1", &t)));
                 out.extend(wrap(note, width.saturating_sub(2)).into_iter().map(|l| format!("  {}", paint(color, "2", &l))));
             }
         } else if let Some(p) = line.strip_prefix("> ") {
@@ -354,48 +349,38 @@ pub fn render(text: &str, width: usize, color: bool) -> Vec<String> {
                 i += 1;
             }
             let rows: Vec<(&str, &str)> = lines[start..i].iter().map(|l| l.split_once(" | ").unwrap()).collect();
-            let left = rows.iter().map(|(l, _)| crate::ui::cells(l)).max().unwrap_or(0);
+            let left = rows.iter().map(|(l, _)| cells(l)).max().unwrap_or(0);
             // The title row of a page stands alone; a very wide left column wraps the right one below it.
             let below = left + 2 + 24 > width;
             let col = if below { 6 } else { left + 2 };
             for (l, r) in rows {
-                let room = width.saturating_sub(col).max(20);
+                let room = width.saturating_sub(col).max(14);
                 let parts = wrap(r, room);
                 // The first line of a page names it: bold, like a heading.
                 let bold = |t: &str| if start == 0 { paint(color, "1", t) } else { t.to_string() };
                 if below {
                     // Wrap what is typed too, keeping its indent.
                     let indent = l.len() - l.trim_start().len();
-                    out.extend(wrap(l, width.saturating_sub(indent)).into_iter().map(|t| format!("{}{}", &l[..indent], bold(&t))));
-                    out.extend(parts.iter().map(|p| format!("{}{}", " ".repeat(6), paint(color, "2", p))));
+                    out.extend(wrap(l, width.saturating_sub(indent + 1)).into_iter().map(|t| format!("{}{}", &l[..indent], bold(&t))));
+                    out.extend(wrap(r, width.saturating_sub(7)).iter().map(|p| format!("{}{}", " ".repeat(6), paint(color, "2", p))));
                 } else {
-                    let pad = " ".repeat(col - crate::ui::cells(l));
+                    let pad = " ".repeat(col - cells(l));
                     out.push(format!("{}{pad}{}", bold(l), paint(color, "2", &parts[0])));
                     out.extend(parts[1..].iter().map(|p| format!("{}{}", " ".repeat(col), paint(color, "2", p))));
                 }
             }
             continue;
         } else {
-            out.push(line.to_string());
+            if cells(line) <= width {
+                out.push(line.to_string());
+            } else {
+                out.extend(wrap(line, width));
+            }
         }
         i += 1;
     }
     out.push(String::new());
     out
-}
-
-#[cfg(unix)]
-fn columns() -> usize {
-    let mut w: libc::winsize = unsafe { std::mem::zeroed() };
-    if unsafe { libc::ioctl(1, libc::TIOCGWINSZ, &mut w) } == 0 && w.ws_col > 0 {
-        return w.ws_col as usize;
-    }
-    std::env::var("COLUMNS").ok().and_then(|c| c.parse().ok()).unwrap_or(80)
-}
-
-#[cfg(not(unix))]
-fn columns() -> usize {
-    std::env::var("COLUMNS").ok().and_then(|c| c.parse().ok()).unwrap_or(80)
 }
 
 #[cfg(test)]
@@ -412,12 +397,10 @@ mod tests {
 
     #[test]
     fn pages_fit_narrow_terminals() {
-        for topic in [None, Some("get"), Some("serve"), Some("words"), Some("pause"), Some("exit")] {
-            for width in [40, 60, 80, 100] {
+        for topic in std::iter::once(None).chain(crate::SUBCOMMANDS.iter().map(|c| Some(*c))).chain([Some("words"), Some("json"), Some("exit")]) {
+            for width in [30, 47, 63, 80, 100] {
                 for line in render(page(topic).unwrap(), width, false) {
-                    // Only a single word longer than the room (a long link) may run over.
-                    let fits = crate::ui::cells(&line) <= width || !line.trim().contains(' ');
-                    assert!(fits, "{topic:?} at {width}: {line:?}");
+                    assert!(cells(&line) <= width, "{topic:?} at {width}: {line:?}");
                 }
             }
         }

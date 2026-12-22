@@ -44,14 +44,16 @@ pub fn without_links(text: &str) -> String {
     link_re().replace_all(&any_scheme_re().replace_all(text, " "), " ").into_owned()
 }
 
-/// Links in `text` that no web request can fetch (`ftp://`, `file://` and the like).
+/// Words in `text` written as links that [`extract_links`] does not take, each once: `ftp://`, `file://`,
+/// `magnet:`, or a bare address of a site it does not know.
 pub fn other_links(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for m in any_scheme_re().find_iter(text) {
-        let s = trimmed(m.as_str());
-        let scheme = s.split("://").next().unwrap_or("").to_ascii_lowercase();
-        if !matches!(scheme.as_str(), "http" | "https" | "at") && !out.contains(&s) {
-            out.push(s);
+    for word in text.split_whitespace() {
+        let word = trimmed(word.trim_start_matches(['(', '[', '<', '"', '\'']).trim_end_matches(['>', ']', '"']));
+        let bare = |(host, _): (&str, &str)| host.rsplit_once('.').is_some_and(|(name, tld)| !name.is_empty() && tld.len() > 1 && tld.bytes().all(|b| b.is_ascii_alphabetic()));
+        let link = word.contains("://") || word.starts_with("magnet:") || word.split_once('/').is_some_and(bare);
+        if link && extract_links(&word).is_empty() && !out.contains(&word) {
+            out.push(word);
         }
     }
     out
@@ -107,6 +109,8 @@ mod tests {
     fn finds_links_that_are_not_web_links() {
         assert_eq!(other_links("see ftp://x/y, file:///etc/z and https://a.com/b at://did:x/app.bsky.feed.post/1 ftp://x/y"), vec!["ftp://x/y", "file:///etc/z"]);
         assert!(extract_links("ftp://x/y").is_empty());
+        let t = "https://youtu.be/a (example.com/page), youtube.com/watch?v=1 720p h.264 ./a 9.5/10 and/or magnet:?xt=1 as music";
+        assert_eq!(other_links(t), ["example.com/page", "magnet:?xt=1"]);
     }
 
     #[test]

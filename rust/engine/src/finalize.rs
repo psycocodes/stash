@@ -50,6 +50,8 @@ fn extract_audio(bin: &Path, source: &str, dir: &Path) -> Result<(PathBuf, Strin
     Ok((tmp, ext.to_string()))
 }
 
+const NO_GIF: &str = "saved as MP4 without sound, GIF needs ffmpeg";
+
 /// A looping GIF of the silent video `source`, with a palette of its own.
 fn to_gif(bin: &Path, source: &str, to: &Path) -> Result<(), String> {
     let filter = "[0:v:0]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle";
@@ -168,14 +170,14 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
         }
         (_, _, Some(m)) if out.convert.as_deref() == Some("gif") => {
             let tmp = partial_path(&dir, "gif");
-            // An ffmpeg that cannot make GIFs still leaves the picture itself: a silent MP4.
+            // Without an ffmpeg that can make GIFs the picture itself is kept: a silent MP4.
             match ffmpeg_bin.map(|bin| to_gif(bin, &m.path, &tmp).and_then(|_| check(&tmp))) {
                 Some(Ok(())) => Some(publish(&tmp, &dir, &out.stem, "gif")?),
-                _ => {
+                failed => {
                     let _ = std::fs::remove_file(&tmp);
                     let source = Path::new(&m.path);
                     check(source)?;
-                    gif_note = Some("Saved as a silent MP4: this computer's ffmpeg could not make the GIF");
+                    gif_note = Some(if failed.is_none() { NO_GIF } else { "saved as MP4 without sound, ffmpeg could not make the GIF" });
                     Some(move_file(source, &dir, &out.stem, &m.ext)?)
                 }
             }
@@ -402,7 +404,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dl-gif-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for (ok, name) in [(true, "post.gif"), (false, "post.mp4")] {
+        for (ok, name) in [(Some(true), "post.gif"), (Some(false), "post.mp4"), (None, "post (1).mp4")] {
             let source = dir.join("media.mp4");
             std::fs::write(&source, b"silent").unwrap();
             let out = Output {
@@ -413,11 +415,12 @@ mod tests {
                 expected_media: None,
                 convert: Some("gif".into()),
             };
-            let r = local(&out, &dir.join("out"), Some(&fake_ffmpeg(&dir, ok))).unwrap();
+            let bin = ok.map(|ok| fake_ffmpeg(&dir, ok));
+            let r = local(&out, &dir.join("out"), bin.as_deref()).unwrap();
             assert_eq!(r.files, [dir.join("out").join(name).to_string_lossy()]);
-            assert_eq!(r.note.is_some(), !ok);
+            assert_eq!((r.note.is_some(), r.note == Some(NO_GIF)), (ok != Some(true), ok.is_none()));
         }
-        assert_eq!(std::fs::read_dir(dir.join("out")).unwrap().count(), 2, "no temp file stays");
+        assert_eq!(std::fs::read_dir(dir.join("out")).unwrap().count(), 3, "no temp file stays");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

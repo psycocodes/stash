@@ -181,7 +181,7 @@ pub fn choose(media: &Media, o: &Options, caps: &Caps) -> Result<Plan, String> {
             if let Some(v) = video_only.iter().filter(|f| video_ok(f, o)).max_by_key(|f| vkey(f)) {
                 if audio_only.is_empty() {
                     // Silent video (an X GIF, for example). The platform finaliser converts an animated GIF.
-                    let ext = if v.animated_gif && (caps.media_muxer || caps.ffmpeg) { "gif" } else { v.ext.as_str() };
+                    let ext = if v.animated_gif { "gif" } else { v.ext.as_str() };
                     return Ok(Plan { single: Some((*v).clone()), video: None, audio: None, subtitles, ext: ext.into() });
                 }
                 return Err("No video and audio pair this device can merge without re-encoding".into());
@@ -266,16 +266,14 @@ mod tests {
     }
 
     #[test]
-    fn animated_gif_is_converted_only_where_the_finaliser_can() {
+    fn an_animated_gif_is_asked_of_every_finaliser() {
         let mut gif = f("gif", "mp4", Some("avc1"), None, Some(320), 0);
         gif.animated_gif = true;
         let mut m = yt();
         m.formats = vec![gif];
         let android = choose(&m, &Options::default(), &Caps { media_muxer: true, ..Caps::default() }).unwrap();
         assert_eq!((android.ext.as_str(), android.single.unwrap().ext.as_str()), ("gif", "mp4"));
-        let desktop = choose(&m, &Options::default(), &Caps { ffmpeg: true, ..Caps::default() }).unwrap();
-        assert_eq!(desktop.ext, "gif");
-        assert_eq!(choose(&m, &Options::default(), &Caps::default()).unwrap().ext, "mp4", "nothing here can make one");
+        assert_eq!(choose(&m, &Options::default(), &Caps::default()).unwrap().ext, "gif", "without ffmpeg the finaliser says it kept the MP4");
     }
 
     #[test]

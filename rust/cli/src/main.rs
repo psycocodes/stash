@@ -1,6 +1,8 @@
 //! Command-line front end over the shared engine, for desktop use, scripting and host testing.
 //!
 //!   download [get] <text with links and words like "720p" or "as music">   queue the links and run the queue
+//!   download - [words]           the same, links from standard input, one per line
+//!   download                     in a terminal: paste links one after the other
 //!   download paste [words]       the links on the clipboard (or piped in)
 //!   download run                 run what is queued
 //!   download queue [--watch]     what is waiting and running
@@ -15,7 +17,7 @@
 //! (links one per line, "-" = stdin), --no-ffmpeg, --json (stdout becomes JSON lines or one JSON document).
 //! A subcommand is only recognised as the first word; any other first word is text, as before.
 //! stdout carries saved file paths (or JSON); everything else goes to stderr. Exit codes: 0 done, 1 a job
-//! failed, 2 bad input, 75 the data folder is in use by another download process that did not answer,
+//! failed or a link was skipped, 2 bad input, 75 the data folder is in use by another download process that did not answer,
 //! 130 interrupted, 141 stdout was closed early (a listing piped into `head`).
 //!
 //! pause|resume|retry|cancel|remove work while another process owns the data folder (`download serve`
@@ -26,6 +28,7 @@
 mod help;
 mod inbox;
 mod serve;
+mod style;
 mod ui;
 
 use download_engine::jobs::Store;
@@ -36,6 +39,7 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use style::{Style, size_of};
 use ui::{Level, Ui};
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
@@ -80,7 +84,7 @@ pub struct Ctx {
 }
 
 fn die(code: i32, msg: impl std::fmt::Display) -> ! {
-    eprintln!("error: {msg}");
+    eprintln!("error: {}", Style::stderr().plain(&msg.to_string()));
     std::process::exit(code)
 }
 
@@ -100,7 +104,7 @@ fn main() {
     let limit: usize = take("--limit").map_or(20, |n| n.parse().unwrap_or_else(|_| die(2, "--limit needs a number")));
     let listen = take("--listen");
     let web = take("--web").map(PathBuf::from);
-    let batch = take("--batch-file").or_else(|| take("-a")).map(|f| {
+    let mut batch = take("--batch-file").or_else(|| take("-a")).map(|f| {
         let r = if f == "-" { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(&f) };
         r.unwrap_or_else(|e| die(2, format!("cannot read {f}: {e}")))
     });
@@ -113,7 +117,7 @@ fn main() {
     if flag("--help") || flag("-h") {
         // `download serve --help` is the serve page; `download --help` the overview.
         let topic = args.first().filter(|a| SUBCOMMANDS.contains(&a.as_str())).map(String::as_str);
-        return help::print(help::page(topic).unwrap_or_else(|| help::page(None).unwrap()));
+        return help::print(topic.filter(|t| help::page(Some(t)).is_some()));
     }
     if args.first().map(String::as_str) == Some("--sites") {
         return sites(json);
@@ -125,8 +129,15 @@ fn main() {
     if sub.is_some() {
         args.remove(0);
     }
+    // `download -`: links from standard input.
+    if matches!(sub.as_deref(), None | Some("get")) && args.iter().any(|a| a == "-") {
+        args.retain(|a| a != "-");
+        let text = std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| die(2, format!("cannot read standard input: {e}")));
+        batch = Some(batch.map_or(String::new(), |b| b + "\n") + &text);
+    }
     let ffmpeg = if no_ffmpeg { None } else { finalize::find_ffmpeg() };
-    let ctx = Ctx { out, data, jobs, ffmpeg, ui: Ui::new(json) };
+    let ui = Ui::new(json, &out);
+    let ctx = Ctx { out, data, jobs, ffmpeg, ui };
     let one_arg = |args: &[String], what: &str| -> String {
         match args {
             [a] => a.clone(),
@@ -135,8 +146,9 @@ fn main() {
     };
     match sub.as_deref() {
         Some("help") => match args.as_slice() {
-            [] => help::print(help::page(None).unwrap()),
-            [t] => help::print(help::page(Some(t)).unwrap_or_else(|| die(2, format!("no help page for \"{t}\"; try `download help`")))),
+            [] => help::print(None),
+            [t] if help::page(Some(t)).is_some() => help::print(Some(t)),
+            [t] => die(2, format!("no help page for \"{t}\"; try `download help`")),
             _ => die(2, "help takes one topic, like `download help serve`"),
         },
         Some("sites") => sites(json),
@@ -161,6 +173,7 @@ fn main() {
             get(&ctx, links.into_iter().chain(args).collect::<Vec<_>>().join(" "))
         }
         Some("run") if !args.is_empty() => die(2, "run takes no links; to save links, use `download get …`"),
+        None if args.is_empty() && batch.is_none() => no_words(&ctx),
         _ => {
             // Batch-file lines are links; '#' starts a comment, as in yt-dlp's --batch-file.
             let lines = batch.iter().flat_map(|b| b.lines()).map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#'));
@@ -172,10 +185,21 @@ fn main() {
 fn sites(json: bool) {
     if json {
         let v: Vec<Value> = extract::SITES.iter().map(|(s, d)| json!({ "site": s, "notes": d })).collect();
-        say!("{}", Value::Array(v));
-    } else {
-        for (s, d) in extract::SITES {
-            say!("{s}: {d}");
+        return say!("{}", Value::Array(v));
+    }
+    let st = Style::stdout();
+    let tty = std::io::stdout().is_terminal();
+    let room = size_of(1).0.min(76);
+    for (s, d) in extract::SITES {
+        if !tty {
+            say!("{}: {}", st.plain(s), st.plain(d));
+            continue;
+        }
+        for l in style::wrap(&st.plain(s), room.saturating_sub(2)) {
+            say!("  {l}");
+        }
+        for l in style::wrap(&st.plain(d), room.saturating_sub(6)) {
+            say!("      {}", st.dim(&l));
         }
     }
 }
@@ -343,24 +367,38 @@ impl Runner<'_> {
         let ui = &self.ctx.ui;
         let Some(j) = self.engine.jobs().into_iter().find(|j| j.id == id) else { return };
         match j.state {
+            // A playlist is a group: its items report themselves, then it closes.
+            _ if j.kind == Kind::Playlist => {
+                if !ui.tty {
+                    ui.note(Level::Info, &format!("#{id} playlist: {}, {} items", j.title.as_deref().unwrap_or_default(), j.items.map_or(0, |i| i.total)));
+                }
+                if ui.json {
+                    self.event("state", id);
+                }
+                ui.playlist_over(id, &self.engine.jobs());
+                return;
+            }
             State::Downloaded => match self.engine.finalize_local(id, &self.ctx.out, self.ctx.ffmpeg.as_deref()) {
                 Ok(result) => {
                     if !j.missing_subtitles.is_empty() {
                         ui.note(Level::Warn, &format!("#{id} warning: could not save subtitles for {}", j.missing_subtitles.join(", ")));
                     }
-                    if let Some(note) = result.note {
+                    // A GIF left as an MP4 says so in its own row.
+                    let kept = result.note.filter(|n| ui.tty && n.starts_with("saved as"));
+                    if let Some(note) = result.note.filter(|_| kept.is_none()) {
                         ui.note(Level::Info, &format!("#{id}: {note}"));
                     }
-                    ui.saved();
+                    ui.finished(&j, &result.files, kept);
                     if ui.json {
                         self.event("done", id);
-                    } else {
+                    } else if !ui.serve_log.load(Ordering::Relaxed) {
                         result.files.iter().for_each(|f| ui.out(f));
                     }
                 }
                 Err(e) => {
                     self.failed.store(true, Ordering::Relaxed);
-                    ui.note(Level::Fail, &format!("#{id}: finalise failed: {e}"));
+                    let j = self.engine.jobs().into_iter().find(|j| j.id == id).unwrap_or_else(|| j.clone());
+                    ui.failed(&j, &format!("finalise failed: {e}"));
                     if ui.json {
                         self.event("failed", id);
                     }
@@ -368,14 +406,14 @@ impl Runner<'_> {
             },
             State::Failed => {
                 self.failed.store(true, Ordering::Relaxed);
-                ui.note(Level::Fail, &format!("#{id} failed: {}", j.error.unwrap_or_default()));
+                ui.failed(&j, j.error.as_deref().unwrap_or_default());
                 if ui.json {
                     self.event("failed", id);
                 }
             }
             // Running: another worker already picked up the retry.
             State::Queued | State::Running => {
-                let line = match j.error.filter(|e| !e.is_empty()) {
+                let line = match j.error.as_deref().filter(|e| !e.is_empty()) {
                     _ if INTERRUPTED.load(Ordering::Relaxed) => format!("#{id} stopped; it continues next time"),
                     Some(e) => format!("#{id} will retry: {e}"),
                     None => format!("#{id} will retry"),
@@ -386,43 +424,132 @@ impl Runner<'_> {
                 }
             }
             s => {
-                ui.note(Level::Info, &format!("#{id} {}: {}", format!("{s:?}").to_lowercase(), j.title.unwrap_or_default()));
+                ui.note(Level::Info, &format!("#{id} {}: {}", format!("{s:?}").to_lowercase(), j.title.as_deref().unwrap_or_default()));
                 if ui.json {
                     self.event("state", id);
                 }
             }
         }
+        if let Some(p) = j.parent {
+            ui.playlist_over(p, &self.engine.jobs());
+        }
     }
+}
+
+/// Queue every link in `text` and name the ones left out. `Ok(true)` when some were.
+fn submit(ctx: &Ctx, engine: &Engine, text: &str) -> Result<bool, String> {
+    let options = engine.preview(text, &engine.prefs())?.options;
+    let done = engine.stash(text, &options, None)?;
+    done.skipped.iter().for_each(|s| ctx.ui.skipped(&s.url, "not supported"));
+    for j in &done.jobs {
+        if ctx.ui.json {
+            ctx.ui.out(&json!({ "event": "queued", "job": view(j, true) }).to_string());
+        } else if !ctx.ui.tty {
+            eprintln!("queued #{} {} {} {}", j.id, j.url, ctx.ui.err.glyph("·", "-"), ui::describe(&j.options).join(ctx.ui.err.glyph(" · ", ", ")));
+        }
+    }
+    Ok(!done.skipped.is_empty())
 }
 
 /// Queue the links in `text`, then run the queue.
 fn get(ctx: &Ctx, text: String) {
     let (_guard, engine) = open(ctx);
+    let mut skipped = false;
     if !text.trim().is_empty() {
-        match engine.submit(&text, &engine.prefs()) {
-            Ok(jobs) => {
-                for j in &jobs {
-                    if ctx.ui.json {
-                        ctx.ui.out(&json!({ "event": "queued", "job": view(j, true) }).to_string());
-                    } else if ctx.ui.tty {
-                        ctx.ui.note(Level::Info, &format!("+ #{}  {}  · {}", j.id, j.url, ctx.ui.options(&j.options)));
-                    } else {
-                        eprintln!("queued #{} {} · {}", j.id, j.url, ctx.ui.options(&j.options));
+        skipped = submit(ctx, &engine, &text).unwrap_or_else(|e| die(2, e));
+    }
+    exit_after_run(ctx, &engine, skipped)
+}
+
+fn exit_after_run(ctx: &Ctx, engine: &Engine, skipped: bool) -> ! {
+    let code = run(ctx, engine);
+    std::process::exit(if code == 0 && skipped { 1 } else { code })
+}
+
+/// `download` on its own: the prompt in a terminal, else the queue if it has work, else the help.
+fn no_words(ctx: &Ctx) {
+    if !ctx.ui.json && ctx.ui.tty && std::io::stdin().is_terminal() {
+        return prompt(ctx);
+    }
+    let (_guard, engine) = open(ctx);
+    if !ctx.ui.json && !engine.has_work() && engine.ready().is_empty() {
+        return help::print(None);
+    }
+    exit_after_run(ctx, &engine, false)
+}
+
+/// "2 downloading, 1 needs you.", or nothing when there is nothing to say.
+fn queue_line(jobs: &[Job]) -> Option<String> {
+    let n = |s: State| jobs.iter().filter(|j| j.state == s && j.kind == Kind::Download).count();
+    let parts: Vec<String> = [(n(State::Running), "downloading"), (n(State::Queued), "waiting"), (n(State::Failed), "needs you")]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, what)| format!("{n} {}", if n > 1 && what == "needs you" { "need you" } else { what }))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(", ") + ".")
+}
+
+/// Ask for links, download them, ask again. Whole lines, no raw mode; Ctrl-C and Ctrl-D leave.
+fn prompt(ctx: &Ctx) {
+    let (ui, st) = (&ctx.ui, ctx.ui.err);
+    let width = size_of(2).0;
+    let cut = |s: &str| format!("  {}", st.fit(s, width.saturating_sub(3)));
+    let mut lines = if width >= 36 { st.logo(false) } else { Vec::new() };
+    if let Some(q) = queue_line(&load(ctx).jobs) {
+        lines.extend([cut(&q), String::new()]);
+    }
+    lines.extend(style::wrap("Paste a link. Enter on its own leaves.", width.saturating_sub(3)).iter().map(|l| format!("  {l}")));
+    ui.say(&lines);
+    let (send, typed) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut worst = 0;
+    loop {
+        eprint!("  {} ", st.accent(st.glyph("›", ">")));
+        let Ok(mut text) = typed.recv() else {
+            eprintln!();
+            break;
+        };
+        // Several pasted links arrive as several lines: take them as one paste.
+        while let Ok(more) = typed.recv_timeout(Duration::from_millis(50)) {
+            text = text + " " + &more;
+        }
+        match text.trim() {
+            "" => break,
+            "?" => help::print(None),
+            text => {
+                let (_guard, engine) = open(ctx);
+                match submit(ctx, &engine, text) {
+                    Err(e) => ui.say(&[cut(&st.plain(&e))]),
+                    Ok(skipped) => {
+                        let code = run(ctx, &engine);
+                        // The next Ctrl-C leaves again.
+                        #[cfg(unix)]
+                        unsafe {
+                            libc::signal(libc::SIGINT, libc::SIG_DFL);
+                        }
+                        if code == 130 {
+                            std::process::exit(130);
+                        }
+                        worst = worst.max(if skipped { 1 } else { code });
                     }
                 }
             }
-            Err(e) => die(2, e),
         }
-    } else if ctx.ui.tty && !engine.has_work() && engine.ready().is_empty() {
-        help::print(help::page(None).unwrap());
-        return;
     }
-    run(ctx, &engine)
+    std::process::exit(worst)
 }
 
 /// Finalise what a previous run left downloaded, then run the queue until it is empty.
-fn run(ctx: &Ctx, engine: &Engine) -> ! {
+/// Returns the exit code.
+fn run(ctx: &Ctx, engine: &Engine) -> i32 {
     let runner = Runner { engine, ctx, failed: AtomicBool::new(false) };
+    ctx.ui.begin();
     engine.ready().iter().for_each(|j| runner.finish(j.id));
     catch_interrupt();
     let done = AtomicBool::new(false);
@@ -431,15 +558,16 @@ fn run(ctx: &Ctx, engine: &Engine) -> ! {
             let mut n = 0u32;
             while !done.load(Ordering::Relaxed) {
                 if INTERRUPTED.load(Ordering::Relaxed) {
-                    ctx.ui.note(Level::Info, "stopping: live recordings are kept, other downloads resume next time (Ctrl-C again quits now)");
+                    ctx.ui.note(Level::Info, "stopping: live recordings are kept, the rest resume next time (Ctrl-C quits)");
                     engine.stop_all();
                     return;
                 }
                 if n.is_multiple_of(2) {
                     answer_requests(ctx, engine, "run");
+                    // Five frames a second.
+                    ctx.ui.tick(|| engine.jobs());
                 }
                 n = n.wrapping_add(1);
-                ctx.ui.tick(&engine.jobs());
                 std::thread::sleep(Duration::from_millis(100));
             }
         });
@@ -447,8 +575,7 @@ fn run(ctx: &Ctx, engine: &Engine) -> ! {
         done.store(true, Ordering::Relaxed);
     });
     ctx.ui.done();
-    let code = if INTERRUPTED.load(Ordering::Relaxed) { 130 } else if runner.failed.into_inner() { 1 } else { 0 };
-    std::process::exit(code);
+    if INTERRUPTED.load(Ordering::Relaxed) { 130 } else if runner.failed.into_inner() { 1 } else { 0 }
 }
 
 fn waiting(st: &Store) -> Vec<&Job> {
@@ -462,55 +589,30 @@ fn queue(ctx: &Ctx, watch: bool) {
         let v: Vec<Value> = waiting(&st).iter().map(|j| view(j, true)).collect();
         return say!("{}", json!({ "jobs": v }));
     }
-    let render = || {
-        let st = load(ctx);
-        let jobs = waiting(&st);
-        if jobs.is_empty() { vec![ui.dim("  Nothing in the queue.")] } else { ui.table(&jobs) }
-    };
     if !(watch && ui.tty) {
-        return render().iter().for_each(|l| say!("{l}"));
+        let st = Style::stdout();
+        let width = if std::io::stdout().is_terminal() { size_of(1).0 } else { 0 };
+        return ui.queue(&st, width, &load(ctx).jobs).iter().for_each(|l| say!("{l}"));
     }
     loop {
-        ui.redraw(&render());
+        let jobs = load(ctx).jobs;
+        ui.redraw(ui.queue(&ui.err, size_of(2).0, &jobs));
         std::thread::sleep(Duration::from_millis(500));
-    }
-}
-
-fn home(p: &str) -> String {
-    match std::env::var("HOME") {
-        Ok(h) if !h.is_empty() && p.starts_with(&h) => format!("~{}", &p[h.len()..]),
-        _ => p.to_string(),
     }
 }
 
 fn history(ctx: &Ctx, limit: usize) {
     let ui = &ctx.ui;
     let st = load(ctx);
-    let mut done: Vec<&Job> = st.jobs.iter().filter(|j| matches!(j.state, State::Done | State::Failed | State::Canceled) && j.kind != Kind::Playlist).collect();
-    done.sort_by_key(|j| std::cmp::Reverse((j.updated, j.id)));
-    done.truncate(limit);
     if ui.json {
+        let mut done: Vec<&Job> = st.jobs.iter().filter(|j| matches!(j.state, State::Done | State::Failed | State::Canceled) && j.kind != Kind::Playlist).collect();
+        done.sort_by_key(|j| std::cmp::Reverse((j.updated, j.id)));
+        done.truncate(limit);
         let v: Vec<Value> = done.iter().map(|j| view(j, true)).collect();
         return say!("{}", json!({ "jobs": v }));
     }
-    if done.is_empty() {
-        return say!("{}", ui.dim("  Nothing saved yet."));
-    }
-    let width = 56;
-    for j in done {
-        let title = j.title.clone().unwrap_or_else(|| j.url.clone());
-        let meta = [j.site.clone(), Some(ui::age(j.updated))].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        let (mark, detail) = match j.state {
-            State::Done => ("✓".to_string(), j.results.iter().map(|r| home(r)).collect::<Vec<_>>().join("\n     ")),
-            State::Failed => (ui.red("✕"), ui.red(&j.error.clone().unwrap_or_default())),
-            _ => (ui.dim("–"), "canceled".into()),
-        };
-        let t = ui::fit(&title, width);
-        say!("  {mark}  {t}{}  {}", " ".repeat(width.saturating_sub(ui::cells(&t))), ui.dim(&format!("#{} · {meta}", j.id)));
-        if !detail.is_empty() {
-            say!("     {}", if j.state == State::Failed { detail } else { ui.dim(&detail) });
-        }
-    }
+    let width = if std::io::stdout().is_terminal() { size_of(1).0 } else { 0 };
+    ui.history(&Style::stdout(), width, &st.jobs, limit).iter().for_each(|l| say!("{l}"));
 }
 
 fn clear_history(ctx: &Ctx) {
@@ -521,7 +623,7 @@ fn clear_history(ctx: &Ctx) {
     if ctx.ui.json {
         say!("{}", json!({ "cleared": n }));
     } else {
-        eprintln!("{}", ctx.ui.dim(&format!("  Forgot {n} finished entries. Saved files are not touched.")));
+        eprintln!("{}", ctx.ui.err.dim(&format!("  Forgot {n} finished entries. Saved files are not touched.")));
     }
 }
 
@@ -603,7 +705,7 @@ fn control(ctx: &Ctx, action: &str, args: &[String]) {
         && matches!(action, "resume" | "retry" | "now")
         && changed > 0
     {
-        run(ctx, &engine);
+        std::process::exit(run(ctx, &engine));
     }
 }
 
@@ -626,7 +728,8 @@ fn prefs(ctx: &Ctx, args: &[String]) {
             ("playlists", playlist.into()),
         ];
         for (k, v) in rows {
-            say!("  {}{v}", ui.dim(&format!("{k:<11}")));
+            let st = Style::stdout();
+            say!("  {}{v}", st.dim(&format!("{k:<11}")));
         }
     };
     if args.is_empty() {
@@ -645,7 +748,7 @@ fn prefs(ctx: &Ctx, args: &[String]) {
             die(2, format!("nothing understood in \"{words}\"; try words like: audio, video, 720p, best, compatible, no subtitles, whole playlist, single item, reset"));
         }
         if !ui.json && !cmd.understood.is_empty() {
-            eprintln!("{}", ui.dim(&format!("  understood: {}", cmd.understood.join(", "))));
+            eprintln!("{}", ui.err.dim(&format!("  understood: {}", cmd.understood.join(", "))));
         }
         cmd.options
     };
