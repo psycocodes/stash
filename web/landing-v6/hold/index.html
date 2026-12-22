@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash: hold to keep</title>
+<meta name="description" content="The feed won't wait. Hold on what you want and stash keeps it as a real file on your own device. One place for every link, from more than a hundred sites.">
+<meta property="og:title" content="stash: hold to keep"><meta property="og:description" content="The feed won't wait. stash keeps the one you want, as a real file on your device.">
+<meta property="og:image" content="og.jpg"><meta property="og:type" content="website"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#000000">
+<meta name="claude:search" content="stash landing page, hold to keep version. The opening is a feed rushing past as streaks of colour; press and hold anywhere and it brakes, frames one picture with corner brackets and keeps it, sending it into a small Vault counter in the bar. The rest of the page keeps using hold: hold to merge many downloaders into one, hold a way in to see it, hold a folder to open it, hold to get stash.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Crect width='22' height='26' fill='%23000'/%3E%3Cg fill='%239FF0E4'%3E%3Ccircle cx='11' cy='3' r='2'/%3E%3Ccircle cx='11' cy='7' r='2'/%3E%3Ccircle cx='11' cy='11' r='2'/%3E%3Ccircle cx='3' cy='15' r='2'/%3E%3Ccircle cx='11' cy='15' r='2'/%3E%3Ccircle cx='19' cy='15' r='2'/%3E%3Ccircle cx='7' cy='19' r='2'/%3E%3Ccircle cx='11' cy='19' r='2'/%3E%3Ccircle cx='15' cy='19' r='2'/%3E%3Ccircle cx='11' cy='23' r='2'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="common/base.css">
+<style>
+@font-face{font-family:Bricolage;src:url(fonts/bricolage.woff2) format('woff2');font-weight:200 800;font-stretch:75% 100%;font-display:swap}
+@font-face{font-family:JBM;src:url(fonts/jbm-400.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:JBM;src:url(fonts/jbm-500.woff2) format('woff2');font-weight:500;font-display:swap}
+:root{--bg:#000;--s1:#0e0e0e;--line:#ffffff1a;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;--ac:#9FF0E4;--mono:JBM,ui-monospace,monospace;--in:cubic-bezier(.2,.8,.2,1);--pad:clamp(20px,4vw,56px);
+ --video:#ff6b5e;--audio:#5fd39a;--photo:#7fa8ff;--gif:#ffc466;--list:#b08cff}
+*{box-sizing:border-box;margin:0}
+html{background:var(--bg);color:var(--tx);font-family:Bricolage,system-ui,sans-serif;font-variation-settings:'opsz' 14;-webkit-font-smoothing:antialiased;text-size-adjust:100%}
+body{overflow-x:hidden}
+a{color:inherit}button{font:inherit;color:inherit}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 20px;border-radius:23px;border:0;cursor:pointer;font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap}
+.btn.pri{background:var(--tx);color:#000}
+.btn.sec{background:#ffffff14;box-shadow:inset 0 0 0 1px var(--line)}
+/* bar with the little Vault */
+.bar{position:fixed;inset:0 0 auto;z-index:30;display:flex;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) var(--pad) 12px;transition:background .3s}
+.bar.solid{background:#000c;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 1px 0 var(--line)}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:18px;letter-spacing:-.02em;text-decoration:none;text-shadow:0 1px 10px #0008}
+.brand svg{width:15px;height:18px}
+.kept{margin-left:auto;display:flex;align-items:center;gap:8px;height:40px;padding:0 12px 0 6px;border-radius:20px;background:#000a;box-shadow:inset 0 0 0 1px var(--line);font:500 13px var(--mono);color:var(--t2);opacity:0;transform:translateY(-6px);transition:opacity .4s,transform .5s var(--in)}
+.kept.on{opacity:1;transform:none}
+.kept .thumbs{display:flex}
+.kept .thumbs i{width:28px;height:28px;border-radius:8px;background:#222 center/cover;box-shadow:0 0 0 2px #000;margin-left:-10px}
+.kept .thumbs i:first-child{margin-left:0}
+.kept b{color:var(--tx);font-weight:600}
+.kept.bump{animation:bump .5s var(--in)}
+@keyframes bump{40%{transform:scale(1.08)}}
+.bar .btn{height:40px;font-size:14px;padding:0 16px}
+@media (max-width:520px){.bar .btn{padding:0 13px}.kept span{display:none}}
+/* the feed */
+.feed{position:relative;height:100vh;height:100svh;overflow:hidden;background:#000;touch-action:pan-y}
+#feed{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:pointer;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.frame{position:absolute;inset:0;pointer-events:none;--k:0}
+.frame i{position:absolute;width:36px;height:36px;border:0 solid #fff;opacity:calc(var(--k)*1.6);transition:border-color .2s}
+.frame i::after{content:'';position:absolute;width:6px;height:6px;background:var(--ac);opacity:0;transition:opacity .2s}
+.frame.lock i{border-color:var(--ac)}.frame.lock i::after{opacity:1}
+.frame .a{left:calc(16% - 10% * var(--k));top:calc(24% - 10% * var(--k));border-left-width:2px;border-top-width:2px}
+.frame .a::after{left:-4px;top:-4px}
+.frame .b{right:calc(16% - 10% * var(--k));top:calc(24% - 10% * var(--k));border-right-width:2px;border-top-width:2px}
+.frame .b::after{right:-4px;top:-4px}
+.frame .c{left:calc(16% - 10% * var(--k));bottom:calc(24% - 10% * var(--k));border-left-width:2px;border-bottom-width:2px}
+.frame .c::after{left:-4px;bottom:-4px}
+.frame .d{right:calc(16% - 10% * var(--k));bottom:calc(24% - 10% * var(--k));border-right-width:2px;border-bottom-width:2px}
+.frame .d::after{right:-4px;bottom:-4px}
+.ring{position:absolute;width:96px;height:96px;margin:-48px 0 0 -48px;pointer-events:none;opacity:0;transition:opacity .2s}
+.ring circle{fill:none;stroke-width:2.5}
+.label{position:absolute;left:0;right:0;text-align:center;bottom:calc(7% + env(safe-area-inset-bottom));padding:0 20px;font:500 13px var(--mono);color:#fff;text-shadow:0 1px 10px #000;opacity:0;transition:opacity .2s;pointer-events:none}
+.label b{color:var(--ac);font-weight:500}
+.hero{position:absolute;left:var(--pad);right:var(--pad);bottom:calc(36px + env(safe-area-inset-bottom));pointer-events:none;transition:opacity .25s}
+.hero h1{font-size:clamp(76px,13vw,200px);line-height:.84;letter-spacing:-.008em;font-weight:800;font-stretch:75%;text-transform:uppercase;font-variation-settings:'opsz' 96;text-shadow:0 4px 50px #0007}
+.hero p{margin-top:16px;font-size:clamp(16px,1.5vw,19px);line-height:1.45;max-width:32ch;color:#f4f4f1;text-shadow:0 1px 14px #000c}
+.hero .row{display:flex;align-items:center;gap:14px;margin-top:22px;flex-wrap:wrap}
+.hint{display:inline-flex;align-items:center;gap:12px;height:52px;padding:0 20px 0 6px;border-radius:26px;background:#000b;box-shadow:inset 0 0 0 1px #ffffff24;font-weight:600;font-size:15px}
+.hint i{width:40px;height:40px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ac);display:grid;place-items:center}
+.hint i::after{content:'';width:12px;height:12px;border-radius:50%;background:var(--ac);animation:breathe 2.4s ease-in-out 3}
+@keyframes breathe{50%{transform:scale(1.5);opacity:.6}}
+.hero .btn{pointer-events:auto}
+.hero.gone{opacity:0}
+.fly{position:fixed;z-index:40;border-radius:14px;background:#222 center/cover;pointer-events:none;box-shadow:0 20px 60px -10px #000}
+.still .hint{display:none}
+.tick{font-family:var(--mono)!important;font-size:12px}
+/* the grid below the feed */
+:root{--gl:#ffffff1f;--sq:#7b7b76;--cellbg:#000}
+.head{padding:clamp(64px,9vw,128px) clamp(22px,3vw,44px) clamp(36px,4vw,56px)}
+h2.big{font-size:clamp(50px,7.6vw,118px);line-height:.88;letter-spacing:-.012em;font-weight:780;font-stretch:78%;font-variation-settings:'opsz' 96;margin-top:16px;max-width:14ch}
+.lede{margin-top:18px;color:var(--t2);font-size:clamp(16px,1.4vw,19px);line-height:1.5;max-width:46ch}
+.c1{grid-template-columns:1fr}.c2{grid-template-columns:repeat(2,minmax(0,1fr))}.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pad{padding:clamp(24px,3vw,44px)}
+@media (max-width:860px){.c2,.c3{grid-template-columns:1fr}}
+@media (min-width:600px) and (max-width:860px){.c3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.hold{position:relative;overflow:hidden;isolation:isolate;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.hold .fill{position:absolute;inset:0;z-index:-1;background:var(--ac);transform-origin:0 50%;transform:scaleX(var(--h,0));opacity:.2}
+.hold.done .fill{opacity:.12}
+/* story */
+.wants{list-style:none;padding:0}
+.wants li{font-size:clamp(24px,2.6vw,36px);letter-spacing:-.02em;font-weight:600;font-stretch:85%;padding:12px 0;border-bottom:1px solid var(--gl);color:var(--tx)}
+#story p{margin-top:20px;color:var(--t2);font-size:17px;line-height:1.55;max-width:44ch}
+#story p.turn{color:var(--tx);font-weight:500}#story p.light{font-size:14px;color:var(--t3)}
+.demo{display:flex;flex-direction:column;gap:22px;background:radial-gradient(70% 60% at 50% 45%,#0c1716,#000)}
+.tools{position:relative;height:330px}
+.tool{position:absolute;left:0;right:0;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:#0b0b0b;box-shadow:inset 0 0 0 1px var(--gl);font:500 13px var(--mono);color:var(--t2);transition:transform .7s var(--in),opacity .5s}
+.tool i{width:9px;height:9px;background:var(--c)}
+.tool span{margin-left:auto;color:var(--t3)}
+.tools .one{background:#0d1a18;box-shadow:inset 0 0 0 1px #9FF0E466;color:var(--tx);opacity:0}
+.tools .one svg{width:12px;height:15px}
+.tools.merged .tool:not(.one){transform:translateY(var(--to)) scale(.96);opacity:0}
+.tools.merged .one{opacity:1}
+.merge{align-self:flex-start;height:52px;border:0;background:#ffffff10;box-shadow:inset 0 0 0 1px var(--gl);padding:0 22px;font-weight:600}
+/* ways */
+.way{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:230px;padding:clamp(22px,2.6vw,36px);border:0;text-align:left;background:var(--cellbg)}
+.way b{font-size:clamp(34px,3.6vw,54px);font-weight:760;font-stretch:80%;letter-spacing:-.025em;font-variation-settings:'opsz' 72}
+.way small{font:500 12px var(--mono);color:var(--t3)}
+.way .h{margin-top:auto;display:flex;align-items:center;gap:10px;font:500 12px var(--mono);color:var(--t3)}
+.way .h::before{content:'';width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 1.5px currentColor}
+.way.done .h{color:var(--ac)}.way.done .h::before{background:radial-gradient(circle,var(--ac) 35%,#0000 38%)}
+.way .more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .45s var(--in);width:100%}
+.way .more>div{overflow:hidden;color:var(--t2);font-size:16px;line-height:1.5}
+.way.done .more{grid-template-rows:1fr}
+.way .more code{display:inline-block;font:500 14px var(--mono);color:var(--tx);background:#0f0f0f;padding:8px 12px;box-shadow:inset 0 0 0 1px var(--gl)}
+.stat{display:flex;flex-direction:column;justify-content:flex-end;min-height:230px;padding:clamp(22px,2.6vw,36px);background:#0a1413}
+.stat b{font-size:clamp(72px,8vw,120px);letter-spacing:-.03em;line-height:.85;color:var(--ac);font-weight:800;font-stretch:75%;font-variation-settings:'opsz' 96}
+.stat span{margin-top:10px;color:var(--t2);font-size:15px;line-height:1.45}
+/* vault */
+.fcell{display:grid;place-items:center;min-height:440px;background:radial-gradient(60% 60% at 50% 50%,#0f1f1d,#000)}
+.folder{position:relative;width:min(100%,340px);aspect-ratio:1/.9;perspective:700px;border:0;background:none;padding:0}
+.folder .back{position:absolute;inset:0;border-radius:26px;background:linear-gradient(150deg,#1d6f66,#9FF0E4 60%,#e8fff9);clip-path:polygon(0 8%,0 100%,100% 100%,100% 18%,40% 18%,34% 8%)}
+.folder .file{position:absolute;left:12%;right:12%;top:20%;height:46%;border-radius:12px;background:#333 center/cover;transition:transform .6s var(--in)}
+.folder .file+.file{left:18%;right:6%}
+.folder .front{position:absolute;left:0;right:0;bottom:0;top:30%;border-radius:20px;background:#1c1c1c;box-shadow:inset 0 1px 0 #ffffff14;transform-origin:50% 100%;transition:transform .5s var(--in);padding:18px 20px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;overflow:hidden;isolation:isolate}
+.folder .front b{font-size:18px}.folder .front small{display:block;font:500 12px var(--mono);color:var(--t3);margin-top:4px}
+.folder .auto{position:absolute;right:16px;top:16px;font:500 11px/1 var(--mono);background:#ffffff14;border-radius:99px;padding:6px 9px}
+.folder.done .front{transform:rotateX(-32deg)}
+.folder.done .file{transform:translateY(-28%) rotate(-4deg)}.folder.done .file+.file{transform:translateY(-40%) rotate(5deg)}
+.folder{overflow:visible}
+.rules{list-style:none;padding:0;margin-top:26px;border-top:1px solid var(--gl)}
+.rules li{padding:16px 0;border-bottom:1px solid var(--gl);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.rules code{font:500 13px var(--mono);color:var(--t2)}
+.rules b{font-weight:600}.rules em{flex-basis:100%;font-style:normal;color:var(--t3);font-size:14px}
+/* get */
+.gcell{text-align:center;background:radial-gradient(50% 70% at 50% 60%,#0f1f1d,#000);padding-top:clamp(64px,8vw,112px);padding-bottom:clamp(64px,8vw,112px)}
+.gcell .big{margin:16px auto 0}
+.getbtn{margin:40px auto 0;display:flex;flex-direction:column;align-items:center;justify-content:center;width:min(100%,440px);height:86px;border-radius:43px;border:0;background:var(--tx);color:#000;font-weight:600;font-size:19px}
+.getbtn small{font:500 12px var(--mono);opacity:.6;margin-top:4px}
+.getbtn .fill{background:var(--ac);opacity:.95}
+.getnote{margin:16px auto 0;color:var(--t3);font-size:14px;max-width:52ch}
+.all{list-style:none;padding:0;margin:0}
+.all a{display:flex;flex-direction:column;gap:4px;padding:22px clamp(22px,2.6vw,36px);text-decoration:none;min-height:110px}
+.all a:hover{background:#0a0a0a}
+.all b{font-weight:600;font-size:16px}.all small{color:var(--t3);font-size:14px;line-height:1.4}.all .sz{font:500 12px var(--mono);color:var(--t3);margin-top:auto}
+.all li.me a{box-shadow:inset 0 2px 0 var(--ac)}
+.all li.me b::after{content:'This device';margin-left:8px;font:500 10px/1 var(--mono);color:#000;background:var(--ac);padding:3px 6px;vertical-align:2px}
+/* questions */
+.qs{margin:0}
+.qs div{padding:clamp(22px,2.6vw,36px)}
+.qs dt{font-weight:600;font-size:18px}.qs dd{margin:8px 0 0;color:var(--t2);line-height:1.55;font-size:15px}
+footer{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center;padding:36px clamp(22px,3vw,44px) calc(36px + env(safe-area-inset-bottom));color:var(--t3);font-size:14px}
+footer nav{display:flex;gap:18px;margin-left:auto}footer a{text-decoration:none}
+[data-reveal]{opacity:0;transform:translateY(20px);transition:opacity .7s,transform .9s var(--in)}[data-reveal].in{opacity:1;transform:none}
+</style>
+<script src="common/base.js"></script>
+</head>
+<body>
+<a class="skip" href="#story">Skip to content</a>
+<header class="bar" id="bar">
+  <a class="brand" href="#top" aria-label="stash, back to top"><span id="m1"></span>stash</a>
+  <div class="kept" id="kept" aria-live="polite"><div class="thumbs" id="kthumbs"></div><span><b id="kn">0</b> kept</span></div>
+  <a class="btn pri" href="#get" data-cta>Get stash</a>
+</header>
+<main>
+<section class="feed" id="top" aria-label="Introduction">
+  <canvas id="feed" tabindex="0" role="button" aria-label="A feed rushing past. Press and hold, or hold Space, to stop it and keep one picture."></canvas>
+  <div class="frame" id="frame" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div>
+  <svg class="ring" id="ring" viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="42" stroke="#ffffff33"/><circle id="arc" cx="48" cy="48" r="42" stroke="#9FF0E4" stroke-linecap="round" stroke-dasharray="263.9" stroke-dashoffset="263.9" transform="rotate(-90 48 48)"/></svg>
+  <div class="label" id="label" aria-hidden="true"></div>
+  <div class="hero" id="hero">
+    <h1>The feed<br>won't wait.</h1>
+    <p>stash keeps the one you want, as a real file on your own device.</p>
+    <div class="row"><span class="hint" id="hint"><i></i>Press and hold anywhere</span><a class="btn pri" href="#get" data-cta>Get stash</a></div>
+  </div>
+</section>
+
+<div class="rails">
+<section class="rs" id="story" aria-labelledby="story-h">
+  <div class="head"><p class="tick">01 · Why it exists</p><h2 class="big" id="story-h"></h2></div>
+  <div class="cells c2">
+    <div class="cell pad"><ul class="wants" id="wants"></ul><p id="pain"></p><p class="turn" id="turn"></p><p class="light" id="light"></p></div>
+    <div class="cell pad demo">
+      <p class="tick">Before · after</p>
+      <div class="tools" id="tools" aria-label="Many downloaders, one stash">
+        <div class="tool" style="top:0;--c:var(--video);--to:137px"><i></i>a downloader for YouTube<span>tab 1</span></div>
+        <div class="tool" style="top:68px;--c:#ddd;--to:69px"><i></i>another for X<span>tab 2</span></div>
+        <div class="tool" style="top:136px;--c:#e60023;--to:1px"><i></i>another for Pinterest<span>tab 3</span></div>
+        <div class="tool" style="top:204px;--c:var(--audio);--to:-67px"><i></i>one more for songs<span>tab 4</span></div>
+        <div class="tool" style="top:272px;--c:var(--gif);--to:-135px"><i></i>Downloads, unsorted<span>?</span></div>
+        <div class="tool one" style="top:137px"><span id="m2" style="margin:0"></span>stash · every link, one place<span>filed</span></div>
+      </div>
+      <button class="merge hold" id="merge" type="button"><span class="fill"></span>Hold to make it one</button>
+    </div>
+  </div>
+</section>
+<section class="rs" id="ways" aria-labelledby="ways-h">
+  <div class="head"><p class="tick">02 · Ways in</p><h2 class="big" id="ways-h">However the link reaches you.</h2><p class="lede">Hold any of them to see how it goes.</p></div>
+  <div class="cells c3" id="wayslist"></div>
+</section>
+<section class="rs" id="vault" aria-labelledby="vault-h">
+  <div class="head"><p class="tick">03 · The Vault</p><h2 class="big" id="vault-h">It files itself.</h2></div>
+  <div class="cells c2">
+    <div class="cell pad fcell"><button class="folder hold" id="folder" type="button" aria-label="Hold to open the YouTube folder"><span class="back"></span><span class="file" style="background-image:url(common/img/ink.webp)"></span><span class="file" style="background-image:url(common/img/aurora.webp)"></span>
+      <span class="front"><span class="fill"></span><span><b>YouTube</b><small>Hold to open</small></span><small>Downloads/Stash/YouTube</small></span><span class="auto">↻ youtube.com</span></button></div>
+    <div class="cell pad"><p class="lede" style="margin-top:0">Name a folder after a site or a kind of file and every match goes there. You never sort, and you never wonder where a file went.</p><ul class="rules" id="rules"></ul></div>
+  </div>
+</section>
+<section class="rs get" id="get" aria-labelledby="get-h">
+  <div class="cells c1"><div class="cell pad gcell"><p class="tick">04 · Get stash</p><h2 class="big" id="get-h">Keep it.</h2>
+    <button class="getbtn hold" id="getbtn" type="button"><span class="fill"></span><span id="gl">Hold to get stash</span><small id="gs"></small></button>
+    <p class="getnote" id="gnote"></p></div></div>
+  <ul class="cells c3 all" id="all" aria-label="All builds"></ul>
+</section>
+<section class="rs" id="faq" aria-labelledby="faq-h">
+  <div class="head"><p class="tick">05 · Questions</p><h2 class="big" id="faq-h">Short answers.</h2></div>
+  <dl class="cells c2 qs" id="qs"></dl>
+</section>
+<footer class="rs"><a class="brand" href="#top"><span id="m3"></span>stash</a><span>Private test builds · 0.2.0</span><nav aria-label="Footer"><a href="#story">Why</a><a href="#vault">Vault</a><a href="#get">Get stash</a></nav></footer>
+</div>
+<script>
+const S=STASH,$=s=>document.querySelector(s);
+['#m1','#m3'].forEach(s=>$(s).innerHTML=S.markSVG());$('#m2').innerHTML=S.markSVG('#9FF0E4',2);
+document.querySelectorAll('[data-cta]').forEach(a=>a.textContent='Get stash');
+$('#story-h').textContent=S.WHY.title;$('#wants').innerHTML=S.WHY.wants.map(w=>`<li>${w}</li>`).join('');$('#pain').textContent=S.WHY.pain;$('#turn').textContent=S.WHY.turn;$('#light').textContent=S.WHY.light;
+$('#wayslist').innerHTML=S.WAYS.map(w=>`<div class="cell"><button class="way hold" type="button" aria-expanded="false"><span class="fill"></span><b>${w.name}</b><small>${w.where}</small><span class="more"><div>${w.code?'<code>'+w.line+'</code>':w.line}</div></span><span class="h">Hold</span></button></div>`).join('')+`<div class="cell stat"><b>100+</b><span>sites today, read by stash's own engine. No account, no server.</span></div>`;
+$('#rules').innerHTML=S.RULES.map(r=>`<li><code>${r.src} · ${r.type}</code><b>→ ${r.folder}</b><em>${r.why[0].toUpperCase()+r.why.slice(1)}.</em></li>`).join('');
+const d=S.device(),mine=S.BUILDS.find(b=>b.id===d.build);
+$('#gl').textContent=mine?`Hold to get stash for ${d.label}`:'Hold to see every build';$('#gs').textContent=mine?`${mine.file}${mine.size?' · '+mine.size:''}`:'';
+$('#gnote').textContent=(d.note?d.note+' ':'')+'Private test builds, version 0.2.0. '+S.notLive;
+$('#all').innerHTML=S.BUILDS.map(b=>`<li class="cell ${b.id===d.build?'me':''}"><a href="#" data-get><b>${b.name}</b><small>${b.what}</small><span class="sz">${b.size?b.file+' · '+b.size:b.file}</span></a></li>`).join('');
+$('#qs').innerHTML=S.FAQ.map(([q,a])=>`<div class="cell"><dt>${q}</dt><dd>${a}</dd></div>`).join('');
+S.wireGets();S.reveal();S.vertices();
+
+// ---------- hold, everywhere: a press that fills, then acts. A click or Enter acts at once too ----------
+function holdable(el,ms,act){let t0=0,raf=0,done=false;
+  const set=v=>el.style.setProperty('--h',v);
+  const tick=t=>{if(!t0)t0=t;const k=Math.min(1,(t-t0)/ms);set(k);if(k<1)raf=requestAnimationFrame(tick);else{done=true;finish()}};
+  const finish=()=>{el.classList.add('done');act(el);if(navigator.vibrate)navigator.vibrate(10)};
+  const down=e=>{if(el.classList.contains('done'))return;done=false;t0=0;cancelAnimationFrame(raf);if(S.RM){finish();return}raf=requestAnimationFrame(tick)};
+  const up=()=>{cancelAnimationFrame(raf);if(!done){el.style.transition='none';set(0);requestAnimationFrame(()=>el.style.transition='')}};
+  el.addEventListener('pointerdown',down);['pointerup','pointerleave','pointercancel'].forEach(k=>el.addEventListener(k,up));
+  el.addEventListener('click',e=>{if(e.detail===0&&!el.classList.contains('done')){set(1);finish()}});// keyboard
+  el.addEventListener('contextmenu',e=>e.preventDefault())}
+holdable($('#merge'),650,el=>{$('#tools').classList.add('merged');el.textContent='One place for every link'});
+document.querySelectorAll('.way').forEach(w=>holdable(w,420,el=>{el.setAttribute('aria-expanded','true');el.querySelector('.h').textContent='Kept'}));
+holdable($('#folder'),480,el=>{el.querySelector('.front small').textContent='Every youtube.com link lands here'});
+holdable($('#getbtn'),700,el=>{S.toast();setTimeout(()=>{el.classList.remove('done');el.style.setProperty('--h',0)},1400);if(!mine)location.hash='#all'});
+
+// ---------- the feed ----------
+const ITEMS=[
+ {n:'lights-over-the-lake.jpg',m:'Photos',c:'#7fa8ff'},{n:'ink-in-water.mp4',m:'Videos',c:'#ff6b5e'},{n:'lagoon-from-above.jpg',m:'Photos',c:'#7fa8ff'},
+ {n:'city-at-night.gif',m:'GIFs',c:'#ffc466'},{n:'sunset-timelapse.mp4',m:'Videos',c:'#ff6b5e'},{n:'fog-in-the-pines.jpg',m:'Photos',c:'#7fa8ff'}];
+const N=ITEMS.length,P=innerWidth>innerHeight*1.1?'d':'',sharp=[],smear=[];
+const load=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
+const cv=$('#feed'),x=cv.getContext('2d'),sec=$('#top');let W,H,DPR;
+function size(){W=sec.clientWidth;H=sec.clientHeight;DPR=Math.min(1.5,devicePixelRatio||1);cv.width=W*DPR;cv.height=H*DPR;x.setTransform(DPR,0,0,DPR,0,0)}
+size();addEventListener('resize',()=>{size();paint()});
+const RUSH=2.4;let pos=0,vel=S.RM?0:RUSH,mode=S.RM?'still':'rush',snap=0,hold=0,last=0,run=false,raf=0,keptNow=false,zoom=1,kept=[];
+const frame=$('#frame'),ring=$('#ring'),arc=$('#arc'),label=$('#label');
+function cover(img,y,z){const ir=img.width/img.height,sr=W/H;let sx,sy,sw,sh;if(sr>ir){sw=img.width;sh=sw/sr;sx=0;sy=(img.height-sh)/2}else{sh=img.height;sw=sh*sr;sy=0;sx=(img.width-sw)/2}
+  const dw=W*z,dh=H*z;x.drawImage(img,sx,sy,sw,sh,(W-dw)/2,y+(H-dh)/2,dw,dh)}
+function paint(){const blur=Math.min(1,Math.abs(vel)/1.3);x.fillStyle='#000';x.fillRect(0,0,W,H);
+  const i0=Math.floor(pos),f=pos-i0;
+  for(let k=0;k<2;k++){const idx=((i0+k)%N+N)%N,y=(k-f)*H;const z=k===0&&f<.02?zoom:1;
+    if(blur<1&&sharp[idx]){x.globalAlpha=1;cover(sharp[idx],y,z)}if(blur>0&&smear[idx]){x.globalAlpha=blur;cover(smear[idx],y,1)}}
+  x.globalAlpha=1;const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'rgba(0,0,0,.4)');g.addColorStop(.45,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.6)');x.fillStyle=g;x.fillRect(0,0,W,H)}
+function step(t){const dt=Math.min(.05,(t-(last||t))/1000);last=t;
+  if(mode==='rush'){vel+=(RUSH-vel)*Math.min(1,dt*1.6);pos+=vel*dt}
+  else if(mode==='brake'){// a spring onto the nearest picture: firm, no overshoot
+    const k=160,c=2*Math.sqrt(k);const a=k*(snap-pos)-c*vel;vel+=a*dt;pos+=vel*dt;
+    if(Math.abs(snap-pos)<.003&&Math.abs(vel)<.05){pos=snap;vel=0;mode='hold';hold=0}}
+  else if(mode==='hold'&&!keptNow){hold=Math.min(1,hold+dt/.7);if(hold>=1)keep()}
+  const k=mode==='hold'?hold:mode==='brake'?.15:0;zoom=1+.03*(keptNow?1:k);
+  frame.style.setProperty('--k',mode==='rush'?0:Math.max(.2,keptNow?1:k));arc.style.strokeDashoffset=String(263.9*(1-(keptNow?1:mode==='hold'?hold:0)));
+  paint();if(run)raf=requestAnimationFrame(step)}
+function start(){if(run||mode==='still')return;run=true;last=0;raf=requestAnimationFrame(step)}
+function stop(){run=false;cancelAnimationFrame(raf)}
+function keep(){keptNow=true;frame.classList.add('lock');const idx=((Math.round(pos))%N+N)%N,it=ITEMS[idx];
+  label.innerHTML=`<b>Kept</b> · ${it.n} · Vault › ${it.m}`;if(navigator.vibrate)navigator.vibrate(14);
+  // the picture flies into the little Vault in the bar
+  const src=sharp[idx].src,f=document.createElement('div');f.className='fly';f.style.backgroundImage=`url(${src})`;
+  const kp=$('#kept'),kr=kp.getBoundingClientRect();kp.classList.add('on');const w=Math.min(W*.5,280),h=w*1.3;
+  Object.assign(f.style,{left:(W-w)/2+'px',top:(H-h)/2+'px',width:w+'px',height:h+'px'});document.body.appendChild(f);
+  const tx=kr.left+20-(W/2),ty=kr.top+20-(H/2);
+  f.animate([{transform:'translate(0,0) scale(1)',opacity:1},{transform:`translate(${tx}px,${ty}px) scale(${28/w})`,opacity:.9}],{duration:S.RM?1:620,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'}).onfinish=()=>{f.remove();
+    kept.unshift(src);$('#kthumbs').innerHTML=kept.slice(0,3).map(s=>`<i style="background-image:url(${s})"></i>`).join('');$('#kn').textContent=kept.length;kp.classList.remove('bump');void kp.offsetWidth;kp.classList.add('bump')}}
+function press(px,py){if(mode==='still'&&!S.RM)return;keptNow=false;frame.classList.remove('lock');hold=0;
+  ring.style.left=px+'px';ring.style.top=py+'px';ring.style.opacity=1;$('#hero').classList.add('gone');
+  const idx=((Math.round(pos+Math.max(0,vel)*.12))%N+N)%N;label.innerHTML=`${ITEMS[idx].n}`;label.style.opacity=1;
+  snap=Math.round(pos+Math.max(0,vel)*.12);if(S.RM){pos=snap;vel=0;mode='hold';hold=1;keep();paint();return}mode='brake'}
+function release(){if(mode==='rush'||mode==='still')return;ring.style.opacity=0;label.style.opacity=keptNow?1:0;
+  setTimeout(()=>{if(mode==='rush')label.style.opacity=0},900);
+  if(S.RM){mode='still';return}mode='rush';vel=0;if(kept.length||keptNow){$('#hero h1').innerHTML='Yours<br>now.';$('#hero p').textContent='The feed moves on. What you kept stays on your device, filed in your Vault.';$('#hint').lastChild.textContent='Hold again to keep another'}setTimeout(()=>$('#hero').classList.remove('gone'),keptNow?700:0)}
+// a hold should not fight a scroll on a phone: start only after the finger stays put
+let pend=null;
+cv.addEventListener('pointerdown',e=>{if(e.button>0)return;const p={x:e.clientX,y:e.clientY-sec.getBoundingClientRect().top};
+  if(e.pointerType==='mouse'){press(p.x,p.y);cv.setPointerCapture(e.pointerId);return}
+  pend={x:e.clientX,y:e.clientY,t:setTimeout(()=>{press(p.x,p.y);pend=null},110)}});
+cv.addEventListener('pointermove',e=>{if(pend&&Math.hypot(e.clientX-pend.x,e.clientY-pend.y)>8){clearTimeout(pend.t);pend=null}});
+['pointerup','pointercancel','pointerleave'].forEach(k=>cv.addEventListener(k,()=>{if(pend){clearTimeout(pend.t);pend=null}release()}));
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();press(W/2,H/2)}});
+cv.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')release()});
+const bar=$('#bar');addEventListener('scroll',()=>bar.classList.toggle('solid',scrollY>H*.7),{passive:true});
+Promise.all(ITEMS.map((_,i)=>Promise.all([load(`img/${P}${i}.webp`),load(`img/${P}${i}s.webp`)]).then(([a,b])=>{sharp[i]=a;smear[i]=b}))).then(()=>{
+  if(S.RM){mode='still';vel=0;pos=2;paint();$('#hero').querySelector('.hint').lastChild.textContent='Press and hold to keep it';mode='rush';vel=0;paint();mode='hold';mode='still'}
+  else{paint();S.whenVisible(sec,start,stop)}});
+if(S.RM){document.body.classList.add('still');mode='still'}
+window.__hold={get pos(){return pos},set pos(v){pos=v},press,release};
+</script>
+</body></html>

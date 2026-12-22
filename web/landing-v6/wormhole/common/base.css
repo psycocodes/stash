@@ -9,3 +9,13 @@
 .draft{position:relative;outline:1px dashed #ffc46699;outline-offset:8px}
 .draft::before{content:'Draft';position:absolute;top:-30px;left:0;font:600 11px/1 GeistMono,monospace;letter-spacing:.08em;text-transform:uppercase;color:#0b0b0b;background:#ffc466;padding:4px 7px;border-radius:5px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+/* hairline grid with small squares at the vertices (shared; each page sets --gl line colour and --sq square colour) */
+.rails{position:relative;max-width:1320px;margin:0 auto;border-left:1px solid var(--gl,#ffffff1c);border-right:1px solid var(--gl,#ffffff1c)}
+.rs{position:relative;border-top:1px solid var(--gl,#ffffff1c)}
+.rs::before,.rs::after{content:'';position:absolute;top:-4px;width:7px;height:7px;background:var(--sq,#6d6d68);z-index:2}
+.rs::before{left:-4px}.rs::after{right:-4px}
+.cells{display:grid;gap:1px;background:var(--gl,#ffffff1c);border-top:1px solid var(--gl,#ffffff1c);border-bottom:1px solid var(--gl,#ffffff1c)}
+.cell{position:relative;background:var(--cellbg,var(--bg,#0b0b0b))}
+.cell>.v{position:absolute;width:7px;height:7px;background:var(--sq,#6d6d68);z-index:2;pointer-events:none}
+.v.tl{left:-4px;top:-4px}.v.tr{right:-4px;top:-4px}.v.bl{left:-4px;bottom:-4px}.v.br{right:-4px;bottom:-4px}
+.tick{font:500 11px/1 GeistMono,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--t3,#8f8f8a)}

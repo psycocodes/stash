@@ -61,3 +61,5 @@ S.reveal=(sel='[data-reveal]')=>{const els=document.querySelectorAll(sel);if(S.R
 S.webgl=()=>{try{const c=document.createElement('canvas');return!!(c.getContext('webgl2')||c.getContext('webgl'))}catch(e){return false}};
 window.STASH=S;
 })();
+// put the four vertex squares in every .cell
+STASH.vertices=(root=document)=>root.querySelectorAll('.cell').forEach(c=>{if(c.querySelector(':scope>.v'))return;['tl','tr','bl','br'].forEach(k=>{const v=document.createElement('i');v.className='v '+k;v.setAttribute('aria-hidden','true');c.prepend(v)})});
