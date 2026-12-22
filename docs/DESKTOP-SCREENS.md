@@ -17,7 +17,9 @@ and listed under **Known differences**.
   pill follows the open tab and stretches as it moves; hovering shows the name. Dragging it fades
   the page and shows large icons; letting go opens the nearest one.
 - Keys: Ctrl+1..4 (Cmd on macOS), Ctrl+V pastes a link, Ctrl+Q quits, Escape closes a dialog,
-  menu or search.
+  menu or search. Tab and Shift+Tab move the focus, Enter and Space press what has it.
+- A popup (the link's card, a dialog) is only as tall as its content and moves to a new height. Only
+  a body too tall for the window scrolls; a dialog's head and buttons stay.
 - From 980 wide the Queue and the Vault are side by side. Below that they are one pane with a way
   back.
 - Dropping files on the window copies them into the base folder and records them in history.
@@ -31,12 +33,20 @@ rail come in. It shows once.
 
 ## Home
 
-The arrow (150%) over a dot grid with the travelling ripple, and one bar at the bottom. A copied
-link shows in the bar as a chip. A typed or copied link is read in place and shown in a card above
+The arrow (150%) in a soft disc of dots with the travelling ripple (no dot is drawn more than 35%
+past the resting reach), and one bar at the bottom with a white button. A copied link shows in the
+bar as a chip. A typed or copied link is read in place and shown in a card above
 the bar: picture, title, site, length and the folder it will go to. A link inside a playlist offers
 **Just this video / Whole playlist**. Several links show as a list and the button reads
 **stash N links**. Links the engine does not support are named, not dropped silently.
 **stash** queues everything and opens the Queue.
+
+The card also has **Format** (Video, Audio), **Quality** (Best, 2160p down to 480p) and
+**Subtitles** (On, Off), one choice for every link in the bar. They start from Settings; words typed
+around a link ("audio", "720p", "no subs") set them, and a choice made on the strip stays until
+those words change. Audio leaves only Format. A GIF, a photo, a file or a sound has no strip. Copied
+links stashed straight from their chip take Settings. Arrow keys move in an open list, Escape closes
+it.
 
 ## Queue
 
@@ -112,6 +122,7 @@ going. `STASH_FRAMES=1` prints the time between frames.
   the ticket rests level, menus fade without scaling, and soft pictures are drawn into images once.
 - GPUI has no letter spacing, so the wordmark sits a little wider. It is Bricolage Grotesque at the
   variable file's own default cut (ExtraBold, not the mock-up's 700).
+- The card's strip has no **Part** column yet (N9 timing is not built).
 - The Vault's folder gradients do not drift.
 - The empty Vault has no "Paste a link" button.
 - Settings keeps **Saves as**, **Subtitles** and **Plays everywhere**, and has no Progress
