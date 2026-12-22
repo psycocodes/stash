@@ -122,7 +122,7 @@ async function fillKinds(p) {
     } catch { }
   }));
   for (const x of p.data.files) if ((x.type === 'photo' || x.type === 'gif') && x.size < 15e6 && !thumbs.has(x.path) && ctx.host.thumb) {
-    thumbs.set(x.path, null); const u = await ctx.host.thumb(x.path); if (u) { thumbs.set(x.path, u); changed = true }
+    thumbs.set(x.path, null); const u = await ctx.host.thumb({ path: x.path }); if (u) { thumbs.set(x.path, u); changed = true }
   }
   if (changed) draw(p, true);
 }

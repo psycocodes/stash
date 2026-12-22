@@ -28,12 +28,13 @@ export function httpHost() {
     },
     unpair() { token = ''; localStorage.removeItem(TOKEN) },
     info: () => call('GET', '/info'),
-    async submit({ url, mode, max_height }) {
-      const b = { url };
-      if (mode) b.mode = mode;
-      if (max_height !== undefined) b.max_height = max_height;
-      return (await call('POST', '/downloads', b)).job;
-    },
+    /** One link (`url`) or a text with several (`text`): {job, jobs, skipped}. */
+    submit: ({ url, text, mode, max_height, folder, playlist }) => call('POST', '/downloads', { url, text, mode, max_height, folder, playlist }),
+    links: text => call('POST', '/links', { text }),
+    probe: url => call('GET', '/probe' + q({ url })),
+    route: (url, type) => call('GET', '/route' + q({ url, type: type || '' })),
+    rules: () => call('GET', '/rules'),
+    restoreFolder: () => call('POST', '/folders/restore', {}),
     async control(id, action) { const j = await call('POST', `/downloads/${id}/${action}`, {}); return j.job || j },
     changes: (since, waitMs) => call('GET', '/changes' + q({ since: since || 0, wait: waitMs || 0 })),
     vault: path => call('GET', '/vault' + q({ path: path || '' })),
@@ -44,9 +45,9 @@ export function httpHost() {
       a.href = url; a.download = path.split('/').pop(); document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
     },
-    /** A small picture file from the Vault as a blob: URL (for real thumbnails), or null. */
-    async thumb(path) {
-      try { const r = await fetch('/v1/vault/file' + q({ path }), { headers: { Authorization: 'Bearer ' + token } }); return r.ok ? URL.createObjectURL(await r.blob()) : null } catch { return null }
+    /** A small picture of a Vault file ({path}) or a job ({job}) as a blob: URL, or null. */
+    async thumb(of) {
+      try { const r = await fetch('/v1/thumb' + q(of), { headers: { Authorization: 'Bearer ' + token } }); return r.status === 200 ? URL.createObjectURL(await r.blob()) : null } catch { return null }
     },
     folders: () => call('GET', '/folders'),
     createFolder: o => call('POST', '/folders', o),

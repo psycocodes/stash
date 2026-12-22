@@ -23,11 +23,11 @@ function call(method, ...args) {
   });
 }
 
-const METHODS = ['info', 'submit', 'control', 'changes', 'vault', 'open', 'folders', 'createFolder', 'editFolder', 'removeFolder',
+const METHODS = ['info', 'submit', 'links', 'probe', 'route', 'rules', 'restoreFolder', 'thumb', 'control', 'changes', 'vault', 'open', 'folders', 'createFolder', 'editFolder', 'removeFolder',
   'prefs', 'setPrefs', 'clipboard', 'permission', 'requestPermission', 'chooseFolder', 'settings', 'setSettings'];
 
 export function androidHost() {
-  const host = { kind: 'android', paired: () => true, thumb: async () => null };
+  const host = { kind: 'android', paired: () => true };
   for (const m of METHODS) host[m] = (...a) => call(m, ...a);
   return host;
 }

@@ -160,7 +160,7 @@ function renderResult(o, k) {
       const dd = alive && n ? [...pg.querySelectorAll('dt')].find(x => x.textContent === 'Size') : null; if (dd) dd.nextElementSibling.textContent = size(n);
     });
   }
-  if (kind === 'photo' || kind === 'gif') ctx.host.thumb?.((j.paths || [])[0]).then(u => { if (!u || !alive) return; thumbUrl = u; const h = $('.h13.fm', pg); if (h) { h.style.background = `#161616 url("${u}") center/cover`; h.innerHTML = '' } });
+  if (kind === 'photo' || kind === 'gif') ctx.host.thumb?.({ path: (j.paths || [])[0] }).then(u => { if (!u || !alive) return; thumbUrl = u; const h = $('.h13.fm', pg); if (h) { h.style.background = `#161616 url("${u}") center/cover`; h.innerHTML = '' } });
 }
 
 /* ---- finishing and failing, quietly ---- */
