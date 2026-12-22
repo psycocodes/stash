@@ -9,3 +9,7 @@ Each folder is self-contained (open `index.html` from a static server). `app.js`
     npx esbuild src/object.js --bundle --minify --format=esm --target=es2020 --outfile=object/app.js
 
 Fonts are OFL (licences in each `fonts/`). Pictures are made by code. Launch blockers are the same as in ../landing-v6/LAUNCH-TODO.md.
+
+- `pile/` "The pile": every site's download button falls into a heap (matter-js, MIT, drag to throw on a computer), then stash sorts the heap into files on shelves by site. Optional sound, off until asked. A "try a link" box guesses the folder from an address.
+
+    npx esbuild src/pile.js --bundle --minify --format=esm --target=es2020 --outfile=pile/app.js
