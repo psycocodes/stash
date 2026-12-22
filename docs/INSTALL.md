@@ -130,7 +130,7 @@ There is no iPhone app. A Shortcut in the share sheet sends the link to your com
 
 ## From source
 
-See [Building](../README.md#building).
+See [Build](../README.md#build).
 
 ## Making a release
 
