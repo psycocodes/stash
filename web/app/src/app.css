@@ -1,118 +1,116 @@
-/* stash: shared shell. Tokens from docs/DESIGN.md; each screen's own look is in css/<screen>.css, lifted from its artifact. */
+/* stash: the shared shell (page, header, nav bar, sheets, messages). Each screen's own look is in css/<screen>.css. */
 @font-face{font-family:Geist;src:url(../assets/fonts/Geist.ttf) format('truetype');font-weight:100 900;font-style:normal;font-display:block}
 @font-face{font-family:'Geist Mono';src:url(../assets/fonts/GeistMono.ttf) format('truetype');font-weight:100 900;font-style:normal;font-display:block}
-:root{--bg:#0b0b0b;--s1:#111;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#7f7f7f;--red:#E5484D;--in:cubic-bezier(.2,.8,.2,1);--out:cubic-bezier(.4,0,1,1);color-scheme:dark}
+@font-face{font-family:'Bricolage Grotesque';src:url(../assets/fonts/BricolageGrotesque.ttf) format('truetype');font-weight:200 800;font-style:normal;font-display:block}
+:root{--bg:#0e0e0e;--s1:#191919;--s2:#232323;--s3:#343434;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8c8c89;--red:#E5484D;--fail:#FF8A80;--ac:#96f2e4;--boost:#FFCB3D;
+  --in:cubic-bezier(.2,.8,.2,1);--out:cubic-bezier(.4,0,1,1);color-scheme:dark;
+  /* the Android host sends --safe-*; browsers have env() */
+  --sat:var(--safe-top,env(safe-area-inset-top,0px));--sar:var(--safe-right,env(safe-area-inset-right,0px));--sab:var(--safe-bottom,env(safe-area-inset-bottom,0px));--sal:var(--safe-left,env(safe-area-inset-left,0px));
+  --under:calc(var(--sab) + 96px)}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#111;color:var(--tx);font:13px/1.5 Geist,system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:400 14px/1.35 Geist,system-ui,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
 body{-webkit-tap-highlight-color:transparent}
-#app{position:fixed;inset:0;overflow:hidden;background:#111}
+#app{position:fixed;left:0;right:0;top:0;bottom:var(--safe-keyboard,0px);overflow:hidden;background:var(--bg)}
 button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+button:disabled{cursor:default}
 :focus-visible{outline:2px solid #f2f2f0;outline-offset:2px}
 [hidden]{display:none!important}
-/* every screen fills the window: the artifacts' phone frame becomes the screen itself */
-.scr,.dscr{position:absolute;inset:0;width:auto!important;height:auto!important;border:0!important;border-radius:0!important;box-shadow:none!important;overflow:hidden;font-size:13px;user-select:none;-webkit-user-select:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.scr,.dscr{position:absolute;inset:0;overflow:hidden;user-select:none;-webkit-user-select:none}
 .scr input,.scr textarea{user-select:text;-webkit-user-select:text}
-.scr::before,.scr::after,.dscr::before,.dscr::after{display:none!important}
+#app.flush{--under:calc(var(--sab) + 78px)}
+#app.rail{--under:calc(var(--sab) + 24px)}
+#app.rail .scr{left:calc(72px + var(--sal));--sal:0px}
+#app.rail.bare .scr,#app.bare .scr{left:0;--sal:var(--safe-left,env(safe-area-inset-left,0px))}
 
-/* ---- tab bar: Floating island (Home artifact) or Flush (Settings artifact) ---- */
-.nav{position:absolute;left:10px;right:10px;bottom:10px;height:58px;display:flex;justify-content:space-around;align-items:center;z-index:50;background:#16161699;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-radius:29px;transition:left .3s,right .3s,bottom .3s,border-radius .3s,height .3s}
-.nav a{width:58px;height:44px;border-radius:22px;display:grid;place-items:center;color:var(--t3);position:relative;text-decoration:none}
-.nav a.on{background:#232323;color:var(--tx)}
-.nav .bd{position:absolute;right:8px;top:2px;min-width:16px;height:16px;border-radius:8px;background:var(--red);color:#fff;font:600 9.5px Geist;display:grid;place-items:center;padding:0 4px;box-shadow:0 0 0 2px var(--s1)}
-.nav.flush{left:0;right:0;bottom:0;height:66px;border-radius:0;background:#141414;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:0 -1px 0 #242424;padding-bottom:6px}
-.nav.flush a.on{background:none}
-.nav.flush a.on:before{content:"";position:absolute;top:-8px;left:50%;width:22px;height:2.5px;margin-left:-11px;border-radius:2px;background:var(--tx)}
-#app[data-bare] .nav{display:none}
-/* tablet portrait: the bar is 420 wide and centred; landscape and desktop: an upright rail (onboarding artifact) */
-#app[data-layout=tab] .nav:not(.flush){left:calc(50% - 210px);right:auto;width:420px}
-#app[data-layout=land] .nav,#app[data-layout=desk] .nav{left:8px;right:auto;bottom:auto;top:calc(50% - 106px);width:56px;height:212px;flex-direction:column;justify-content:flex-start;gap:4px;padding:4px;border-radius:28px;background:#181818;box-shadow:inset 0 0 0 1px #ffffff0d;backdrop-filter:none}
-#app[data-layout=land] .nav a,#app[data-layout=desk] .nav a{width:48px;height:48px;border-radius:24px}
-#app[data-layout=land] .nav .bd,#app[data-layout=desk] .nav .bd{top:4px;right:3px}
-#app[data-layout=land] .nav.flush a.on:before,#app[data-layout=desk] .nav.flush a.on:before{top:50%;left:-2px;width:2.5px;height:22px;margin:-11px 0 0}
-#app[data-layout=land] .scr,#app[data-layout=desk] .scr{left:72px}
-#app[data-layout=land] .s-onb,#app[data-layout=desk] .s-onb{left:0}
+/* ---- the one header (A11) ---- */
+.top{display:flex;align-items:center;gap:10px;min-height:61px;flex:none}
+.top .tt{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 9px}
+.top h1{margin:0;font-size:27px;font-weight:600;letter-spacing:-.03em;line-height:1.12;overflow-wrap:anywhere}
+.top small{font-size:12.5px;color:var(--t3)}
+.top .tb{min-width:43px;height:43px;border:0;padding:0;border-radius:22px;color:var(--tx);background:var(--s2);display:grid;place-items:center;flex:none;transition:transform .2s var(--in),opacity .25s}
+.top .tb:active{transform:scale(.92)}
+.top .tb:disabled{opacity:.4;transform:none}
+.top .tb.txt{padding:0 14px;font-size:12.5px}
 
-#toast{position:absolute;left:50%;bottom:88px;transform:translate(-50%,8px);background:#f2f2f0;color:#0a0a0a;font-weight:500;font-size:12.5px;padding:9px 14px;border-radius:99px;z-index:90;white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden;text-overflow:ellipsis;opacity:0;pointer-events:none;transition:opacity .24s var(--in),transform .24s var(--in)}
-#toast.on{opacity:1;transform:translate(-50%,0)}
-#app[data-layout=land] #toast,#app[data-layout=desk] #toast{bottom:24px}
+/* ---- nav bar: floating glass, flush, or the side rail ---- */
+.nav{position:absolute;z-index:50;left:50%;transform:translateX(-50%);bottom:calc(8px + var(--sab));width:89%;max-width:420px;height:64px;border-radius:40px;display:flex;justify-content:space-around;align-items:center;
+  background:#2a2a2a8c;-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);box-shadow:inset 0 0 0 1px #ffffff1f;touch-action:none;user-select:none;-webkit-user-select:none}
+.nav a{position:relative;z-index:1;width:74px;height:42px;border-radius:24px;display:grid;place-items:center;color:#8a8a87;text-decoration:none;-webkit-user-drag:none}
+.nav a.on{color:var(--tx)}
+.nav.drag a{color:#8a8a87;color:color-mix(in srgb,#F2F2F0 calc(var(--k,0)*100%),#8a8a87)}
+.nav .fl{fill:rgba(255,255,255,calc(var(--k,0)*.15))}
+.nav .pill,.nav .was{position:absolute;left:0;top:calc(50% - 21px);width:74px;height:42px;border-radius:21px;background:#ffffff17;pointer-events:none}
+.nav .was{background:#ffffff0c;opacity:0}
+.nav .bd{position:absolute;top:2px;right:calc(50% - 20px);min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--ac);color:#0c1513;font-size:10.5px;font-weight:600;line-height:16px;text-align:center}
+.nav .tag{position:absolute;z-index:2;left:0;top:-44px;height:34px;min-width:52px;border-radius:17px;background:#f2f2f0;color:#0e0e0e;font-weight:500;font-size:13px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;pointer-events:none;opacity:0;transition:width .2s var(--in)}
+.nav.flush{left:0;transform:none;bottom:0;width:100%;max-width:none;height:calc(62px + var(--sab));padding-bottom:var(--sab);border-radius:0;background:#141414;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:0 -1px 0 #242424}
+.nav.flush .pill,.nav.flush .was{top:10px}
+#app.rail .nav{left:calc(8px + var(--sal));bottom:auto;top:calc(50% - 106px);transform:none;width:56px;max-width:none;height:212px;padding:4px;flex-direction:column;justify-content:flex-start;gap:4px;border-radius:28px;background:#181818;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:inset 0 0 0 1px #ffffff0d}
+#app.rail .nav a{width:48px;height:48px;border-radius:24px;flex:none}
+#app.rail .nav .pill,#app.rail .nav .was{left:4px;top:0;width:48px;height:48px;border-radius:24px}
+#app.rail .nav .tag{left:64px;top:0}
+#app.rail .nav .bd{top:4px;right:3px}
+.navfade{position:absolute;left:0;right:0;bottom:0;height:calc(169px + var(--sab));z-index:40;pointer-events:none;background:linear-gradient(#0e0e0e00,#0e0e0e66 34%,#0e0e0ed9 62%,#0e0e0e);
+  -webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);-webkit-mask-image:linear-gradient(#0000,#000 62%);mask-image:linear-gradient(#0000,#000 62%)}
+#app.flush .navfade{bottom:calc(62px + var(--sab));height:107px}
+.peek{position:absolute;inset:0;z-index:30;pointer-events:none;opacity:0;color:#3d3d3b}
+.peek span{position:absolute;left:50%;top:50%;margin:-46px 0 0 -46px;opacity:0}
+.peek svg{display:block}
+#app.bare .nav,#app.bare .navfade,#app.bare .peek,#app.rail .navfade,#app[data-at=home] .navfade{display:none}
 
-/* ---- Home: the artifact's Final render, spacing Yours (dock 106: 76 + 106 px under the box) ---- */
-.s-home .view{position:absolute;top:0;bottom:0;left:0;right:0;padding:44px 18px 182px;display:flex;flex-direction:column}
-.s-home .field .go{border:0;cursor:pointer}
-.s-home .emb em,.s-home .ex6 span{user-select:none}
-#app[data-layout=tab] .s-home .view{left:calc(50% - 210px);right:auto;width:420px}
-#app[data-layout=land] .s-home .view{left:calc(50% - 246px);right:auto;width:420px;padding:16px 18px 24px}
-#app[data-layout=desk] .s-home .view{left:calc(50% - 246px);right:auto;width:420px;padding:40px 18px 60px}
-#app[data-layout=tab] .s-home .wm4 b,#app[data-layout=desk] .s-home .wm4 b{font-size:32px}
-#app[data-layout=tab] .s-home .wm4 small,#app[data-layout=desk] .s-home .wm4 small{font-size:14px}
-#app[data-layout=tab] .s-home .field,#app[data-layout=desk] .s-home .field{height:64px;border-radius:32px;font-size:16px}
-#app[data-layout=tab] .s-home .ex6 span,#app[data-layout=desk] .s-home .ex6 span{font-size:12px;padding:7px 12px}
-#app[data-layout=land] .s-home .hint,#app[data-layout=land] .s-home .ex6>small{display:none}
-#app[data-layout=land] .s-home .ex6{margin-top:8px}
+/* ---- one message at a time, above the nav bar ---- */
+#toast{position:absolute;left:50%;bottom:calc(90px + var(--sab));transform:translate(-50%,8px);width:max-content;max-width:calc(100% - 32px);z-index:90;opacity:0;visibility:hidden;transition:opacity .24s var(--in),transform .24s var(--in),visibility .24s}
+#toast.on{opacity:1;visibility:visible;transform:translate(-50%,0)}
+#toast>*{display:block;max-width:100%;background:#f2f2f0;color:#0a0a0a;font-weight:500;font-size:12.5px;padding:9px 16px;border-radius:21px;text-align:center;overflow-wrap:anywhere;cursor:default}
+#toast>button{cursor:pointer}
+#toast small{display:block;font-weight:400;font-size:12px;color:#4a4a48}
+#app.flush #toast{bottom:calc(76px + var(--sab))}
+#app.rail #toast{bottom:calc(24px + var(--sab))}
 
-/* ---- Onboarding: the frame is the window ---- */
-.s-onb .phone{border-radius:0}
-.s-onb .phone::after{display:none}
-.s-onb .gd [data-perm].on .ck{opacity:1;transform:none}
-.s-onb .acts button{cursor:pointer}
+/* ---- sheets: up from the bottom with the bar, a dialog in the middle with the rail ---- */
+dialog.sheet{color:var(--tx);background:var(--s1);border:0;padding:20px 18px calc(18px + var(--sab));width:100%;max-width:480px;max-height:92%;margin:auto auto 0;border-radius:30px 30px 0 0;overflow:auto;overscroll-behavior:contain}
+dialog.sheet::backdrop{background:#000a}
+dialog.sheet[open]{animation:sheet-up .38s var(--in)}
+dialog.sheet[open]::backdrop{animation:sheet-veil .22s}
+@keyframes sheet-up{from{opacity:0;transform:translateY(16px)}}
+@keyframes sheet-veil{from{opacity:0}}
+dialog.sheet h2{margin:0 0 6px;font-size:19px;font-weight:600;letter-spacing:-.02em}
+dialog.sheet p{margin:0 0 12px;color:var(--t2)}
+dialog.sheet .opts{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+dialog.sheet .opt{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:8px 16px;border-radius:18px;background:var(--s2);text-align:left;overflow-wrap:anywhere}
+dialog.sheet .opt[aria-pressed=true]{background:var(--s3)}
+dialog.sheet .main{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border-radius:26px;background:#f2f2f0;color:#0e0e0e;font-weight:600;margin-top:12px}
+dialog.sheet input[type=text]{width:100%;height:52px;border-radius:26px;border:0;background:var(--s2);padding:0 18px;font-size:16px}
+#app.rail dialog.sheet{margin:auto;max-width:460px;width:calc(100% - 32px);border-radius:26px;padding-bottom:18px}
+#app[data-layout=short] dialog.sheet{max-width:460px}
 
-/* ---- Pairing (web app only) ---- */
-.s-pair{display:flex;align-items:center;justify-content:center;padding:24px}
+/* ---- splash: the still first frame is Android's own splash arrow ---- */
+#splash{position:absolute;inset:0;z-index:100;background:var(--bg)}
+#splash svg{position:absolute;left:50%;top:50%;width:84px;height:102px;margin:-51px 0 0 -42px;fill:#f2f2f0;overflow:visible}
+#splash rect{animation:splash-run 1.65s linear calc(var(--r)*.148s + .1s) infinite}
+@keyframes splash-run{0%,100%{opacity:1}25%,94%{opacity:.45}}
+#splash b{position:absolute;left:0;right:0;top:calc(50% + 66px);text-align:center;font:700 34px/1.1 'Bricolage Grotesque',Geist,sans-serif;letter-spacing:-.05em}
+
+/* ---- web app only: pairing, and the computer not answering ---- */
+.s-pair,.s-away{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;overflow:auto}
 .s-pair .pc{width:100%;max-width:360px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px}
 .s-pair img{width:88px;height:88px;margin-bottom:6px}
-.s-pair h1{margin:0;font:600 26px Geist;letter-spacing:-.03em}
-.s-pair p{margin:0;color:var(--t3);font-size:12.5px;max-width:300px}
-.s-pair code{font:500 11.5px 'Geist Mono',monospace;color:var(--t2);background:#1a1a1a;border-radius:6px;padding:1px 6px}
-.s-pair form{width:100%;display:flex;align-items:center;gap:10px;height:56px;border-radius:28px;background:#1a1a1a;box-shadow:inset 0 0 0 1px #ffffff0f;padding:0 8px 0 20px;margin-top:8px}
-.s-pair form:focus-within{box-shadow:inset 0 0 0 1px #E9FFFC55}
+.s-pair h1{margin:0;font-size:26px;font-weight:600;letter-spacing:-.03em}
+.s-pair p{margin:0;color:var(--t3);max-width:300px}
+.s-pair code{font:500 12px 'Geist Mono',monospace;color:var(--t2);background:var(--s1);border-radius:6px;padding:1px 6px}
+.s-pair form{width:100%;display:flex;align-items:center;gap:10px;min-height:56px;border-radius:28px;background:var(--s1);padding:0 8px 0 20px;margin-top:8px}
+.s-pair form:focus-within{box-shadow:inset 0 0 0 1px #96f2e455}
 .s-pair input{flex:1;min-width:0;background:none;border:0;outline:0;font:13px 'Geist Mono',monospace}
 .s-pair input::placeholder{color:var(--t3);font:15px Geist}
-.s-pair .go{width:40px;height:40px;border-radius:50%;background:#f2f2f0;color:#0a0a0a;display:grid;place-items:center;flex:none;border:0;cursor:pointer}
-.s-pair .er{color:#ff8a80;font-size:12.5px;min-height:18px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.s-pair .go{width:44px;height:44px;border-radius:50%;background:#f2f2f0;color:#0a0a0a;display:grid;place-items:center;flex:none}
+.s-pair .er{color:var(--fail);min-height:18px}
+.s-away p{margin:0;font-size:14px;color:var(--t3);text-align:center;max-width:320px}
+.s-away button{min-height:48px;padding:0 24px;border-radius:24px;background:#f2f2f0;color:#0e0e0e;font-weight:600}
 
-/* ---- Queue: the list fills the screen; on wide screens list and detail ---- */
-.s-q .qw{position:absolute;inset:0}
-.s-q .view{padding:40px 16px 84px}
-.s-q .empty{z-index:2}
-.s-q.split .qw{right:auto;width:400px;border-right:1px solid #1f1f1f}
-.s-q .dpane{position:absolute;top:0;bottom:0;left:400px;right:0}
-.s-q .dpane .dscr{left:0!important;right:0!important;width:auto!important;max-width:420px;margin:0 auto}
-.s-q .dpane .s-dp .pg{left:0!important;width:auto!important;margin:0!important;right:0}
-.s-q .dempty{position:absolute;inset:0;display:grid;place-items:center;color:var(--t3);font-size:12.5px}
-#app[data-layout=land] .s-q .view,#app[data-layout=desk] .s-q .view{padding-bottom:24px}
-#app[data-layout=land] .s-q .dpane .pg,#app[data-layout=desk] .s-q .dpane .pg{padding-bottom:20px}
-#app[data-layout=land] .s-q .mini9{top:12px}
-.s-q .rb,.s-q .act,.s-q .row .hd,.s-q [data-sid]{cursor:pointer}
-.s-q .row .hd{background:var(--s1)}
+/* ---- empty Queue and Vault ---- */
+canvas.gly{display:block;width:126px;height:90px}
 
-/* ---- Download page ---- */
-.s-dp .pg{position:absolute;inset:0}
-.s-dp .mid .ck4s{position:absolute;inset:0;display:grid;place-items:center;color:#f2f2f0;z-index:2}
-.s-dp .mid .ck4s svg{width:40px;height:40px}
-.s-dp .h13.fm{box-shadow:inset 0 0 0 1px #ffffff12,inset 0 1px 0 #ffffff14;overflow:hidden}
-.s-dp .fa13{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
-.s-dp .fa13:before{content:"";position:absolute;left:30%;right:30%;top:0;height:2px;border-radius:0 0 2px 2px;background:currentColor;opacity:.85}
-.s-dp .fa13 em{font:600 10px 'Geist Mono',monospace;letter-spacing:.1em;font-style:normal;opacity:.9}
-.s-dp [data-a]{cursor:pointer}
-#app[data-layout=tab] .s-dp .pg,#app[data-layout=land] .s-dp .pg,#app[data-layout=desk] .s-dp .pg{left:50%;right:auto;width:420px;margin-left:-210px}
-
-/* ---- Settings ---- */
-.s-set .scrim{z-index:59}.s-set .sheet{z-index:60}
-.s-set .sr[role=button],.s-set .tgl,.s-set .stp b,.s-set .seg b{cursor:pointer}
-#app:not([data-layout=phone]) .s-set .view{left:50%;right:auto;width:min(560px,100%);transform:translateX(-50%)}
-#app[data-layout=land] .s-set .view,#app[data-layout=desk] .s-set .view{padding-top:24px;padding-bottom:24px}
-.flush .s-set .view{padding-bottom:86px}
-
-/* ---- Vault: panes; on wide screens the Vault root on the left and the open folder on the right ---- */
-.s-v{background:#0e0e0e}
-.s-v .vp{position:absolute;inset:0;overflow:hidden}
-.s-v.split .vp:first-child{right:auto;width:400px;border-right:1px solid #1f1f1f}
-.s-v.split .vp+.vp{left:400px}
-.s-v .vov{position:absolute;inset:0;pointer-events:none;z-index:60}
-.s-v .vov.on{pointer-events:auto}
-.s-v .vov>*{pointer-events:auto}
-.s-v .cell,.s-v .rb,.s-v .sw,.s-v .rw56,.s-v .chips span{cursor:pointer}
-.s-v .vw{scrollbar-width:none}
-.s-v .em .go{cursor:pointer}
-#app[data-layout=land] .s-v .vw,#app[data-layout=desk] .s-v .vw{bottom:24px!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{animation:none!important;transition:none!important}}
+html.less *,html.less *::before,html.less *::after,html.less ::backdrop{animation:none!important;transition:none!important}

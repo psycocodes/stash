@@ -4,7 +4,9 @@ import { store } from './store.js';
 
 export const ST = { queued: 'wait', running: 'run', paused: 'paused', downloaded: 'saving', done: 'done', failed: 'fail', canceled: 'canceled' };
 export function vm(j) {
-  const s = site(j.url), p = j.state === 'done' || j.state === 'downloaded' ? 1 : (j.progress ?? 0);
+  const s = site(j.url), n = j.kind === 'playlist' && j.items?.total ? j.items : null;
+  // A playlist's bar counts items, saved or not; anything else follows its bytes.
+  const p = n ? ((n.saved || 0) + (n.failed || 0)) / n.total : j.state === 'done' || j.state === 'downloaded' ? 1 : (j.progress ?? 0);
   const sp = j.state === 'running' ? store.speed(j.id) : 0, total = j.progress > 0 ? j.bytes / j.progress : 0;
   const o = j.options || {}, audio = o.mode === 'audio';
   return {
@@ -35,3 +37,14 @@ export function miniFolder(w = 16, t = '#9a9aa6') {
   return `<span class="mf mf-line"><svg width="${w}" height="${h}" viewBox="0 0 32 28" aria-hidden="true"><path d="M3 7 Q3 4 6 4 H11.5 Q13 4 14 5.4 L15 7 H26 Q29 7 29 10 V23 H3 Z" fill="none" stroke="${t}" stroke-width="1.7" stroke-linejoin="round"/><path d="M2.2 12.4 Q2.2 10.6 4 10.6 H28 Q29.8 10.6 29.8 12.4 L28.9 24.2 Q28.7 26 26.9 26 H5.1 Q3.3 26 3.1 24.2 Z" fill="#111" stroke="${t}" stroke-width="1.7" stroke-linejoin="round"/></svg></span>`;
 }
 export { esc, size, fmtT };
+
+/* The job's own picture, asked for once. The Android page cannot load the site's address itself, so the host serves it. */
+const pics = new Map();
+export function pictureOf(j, host, then) {
+  if (!j.thumbnail) return '';
+  const u = pics.get(j.id);
+  if (u === undefined) { pics.set(j.id, ''); Promise.resolve(host.thumb?.({ job: j.id })).then(v => { if (v) { pics.set(j.id, v); then?.() } }).catch(() => { }) }
+  return u || '';
+}
+/** JSON quoting is also CSS string quoting, so an odd address cannot break out of url(). */
+export const paintPic = (el, url, fallback) => { const v = url ? `url(${JSON.stringify(url)}) center/cover` : fallback; if (el._bg !== v) { el._bg = v; el.style.background = v } };
