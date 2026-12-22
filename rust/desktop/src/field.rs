@@ -23,7 +23,8 @@ pub enum Key {
 
 impl Field {
     pub fn new(focus: FocusHandle) -> Field {
-        Field { text: String::new(), cursor: 0, focus }
+        // A tracked handle is not a tab stop unless it says so.
+        Field { text: String::new(), cursor: 0, focus: focus.tab_stop(true) }
     }
 
     pub fn set(&mut self, text: impl Into<String>) {

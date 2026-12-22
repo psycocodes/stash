@@ -1,6 +1,7 @@
 //! What opens over the Vault: the right-click menu, the sort menu, the Rule and folder dialogs,
 //! search, and removing a folder with its Undo.
 
+use crate::grow::Grow;
 use crate::field::{Field, Key};
 use crate::theme::*;
 use crate::ui::{StashApp, Tab, icon, round, short};
@@ -66,6 +67,7 @@ pub struct Dialog {
     closing: Option<Instant>,
     field: Option<Field>,
     error: Option<String>,
+    grow: Grow,
 }
 
 pub struct Search {
@@ -189,7 +191,8 @@ fn any_colour() -> String {
 
 /// A dialog in the middle of the window: the veil fades in over 220 ms, the box rises 16 px over
 /// 380 ms, and both go the same way back over 200 and 260 ms.
-pub fn dialog(w: f32, h: f32, opened: Instant, closing: Option<Instant>, still: bool, window: &mut Window, body: Div) -> (Stateful<Div>, Stateful<Div>) {
+#[allow(clippy::too_many_arguments)]
+pub fn dialog(w: f32, h: f32, opened: Instant, closing: Option<Instant>, still: bool, window: &mut Window, grow: &mut Grow, head: Div, body: Div, foot: Option<Div>) -> (Stateful<Div>, Stateful<Div>) {
     let (veil, k) = match closing {
         _ if still => (1., 1.),
         Some(at) => {
@@ -204,14 +207,21 @@ pub fn dialog(w: f32, h: f32, opened: Instant, closing: Option<Instant>, still: 
     if !still && (closing.is_some() || opened.elapsed().as_secs_f32() < 0.4) {
         window.request_animation_frame();
     }
-    let panel = div()
-        .id("dialog")
-        .w(px(460f32.min(w - 40.)))
-        .max_h(px(h * 0.92))
-        .overflow_y_scroll()
+    // As tall as what is in it. Only a body too tall for the window scrolls; head and foot stay.
+    let content = div()
+        .flex()
+        .flex_col()
+        .max_h(px(h * 0.92 - 2.))
         .px(px(18.))
         .pt(px(16.))
         .pb(px(20.))
+        .child(head.flex_none())
+        .child(div().id("dialog-scroll").min_h_0().overflow_y_scroll().child(body))
+        .children(foot.map(|f| f.flex_none()));
+    let panel = grow
+        .wrap(div(), 2., content, still, window)
+        .id("dialog")
+        .w(px(460f32.min(w - 40.)))
         .relative()
         .top(px(16. * (1. - k)))
         .opacity(k)
@@ -219,8 +229,7 @@ pub fn dialog(w: f32, h: f32, opened: Instant, closing: Option<Instant>, still: 
         .bg(rgb(BOX))
         .border_1()
         .border_color(rgba_a(0xffffff, 0.08))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(body);
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
     let veil = div().id("veil").absolute().top_0().left_0().size_full().occlude().bg(rgba_a(0, 0.6 * veil)).flex().items_center().justify_center();
     (veil, panel)
 }
@@ -332,7 +341,7 @@ impl StashApp {
             f.focus.focus(window, cx);
             f
         });
-        self.vault.over.dialog = Some(Dialog { sheet, opened: Instant::now(), closing: None, field, error: None });
+        self.vault.over.dialog = Some(Dialog { sheet, opened: Instant::now(), closing: None, field, error: None, grow: Grow::default() });
         cx.notify();
     }
 
@@ -378,7 +387,10 @@ impl StashApp {
 
     /// Escape shuts whatever lies over the page: a dialog first, then a menu or the search.
     pub fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings_ui.ask.is_some() {
+        if self.home.picker.is_some() {
+            // The focus goes back to its column, not to the window.
+            return self.close_picker(window, cx);
+        } else if self.settings_ui.ask.is_some() {
             self.close_ask(cx);
         } else if self.vault.over.dialog.is_some() {
             self.close_dialog(cx);
@@ -538,7 +550,7 @@ impl StashApp {
     }
 
     /// A menu's box, faded in over 240 ms, over a veil that closes it.
-    fn menu_box(&mut self, x: f32, y: f32, opened: Instant, veil: f32, window: &mut Window, cx: &mut Context<Self>, rows: Vec<AnyElement>) -> AnyElement {
+    pub(crate) fn menu_box(&mut self, x: f32, y: f32, opened: Instant, veil: f32, window: &mut Window, cx: &mut Context<Self>, rows: Vec<AnyElement>) -> AnyElement {
         let k = if self.reduce_motion() { 1. } else { (opened.elapsed().as_secs_f32() / 0.24).min(1.) };
         if k < 1. {
             window.request_animation_frame();
@@ -551,10 +563,11 @@ impl StashApp {
             .size_full()
             .occlude()
             .bg(rgba_a(0, veil * ease_in(k)))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.vault.over.menu = None;
                 this.vault.over.sort = None;
                 this.vault.press = None;
+                this.close_picker(window, cx);
                 cx.notify();
             }))
             .child(
@@ -821,8 +834,10 @@ impl StashApp {
             .child(chip("dialog-cancel", "Cancel", false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_dialog(cx))))
             .child(div().flex_1().text_center().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title))
             .child(chip("dialog-save", done, true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_dialog(cx))));
-        let body = div().child(head).child(body).children(error.map(|e| div().mt(px(10.)).text_size(px(12.)).text_color(rgb(RED_SOFT)).child(e)));
-        let (veil, panel) = dialog(w, h, opened, closing, self.reduce_motion(), window, body);
+        let body = div().child(body).children(error.map(|e| div().mt(px(10.)).text_size(px(12.)).text_color(rgb(RED_SOFT)).child(e)));
+        let still = self.reduce_motion();
+        let Some(d) = &mut self.vault.over.dialog else { return div().into_any_element() };
+        let (veil, panel) = dialog(w, h, opened, closing, still, window, &mut d.grow, head, body, None);
         veil.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_dialog(cx))).child(panel.on_click(|_, _, cx| cx.stop_propagation())).into_any_element()
     }
 

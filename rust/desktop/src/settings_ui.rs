@@ -6,6 +6,7 @@
 //! itself: where to save when the folder can no longer be opened.
 //! Rows the desktop has nothing real behind (Wi-Fi only, battery, tab bar style) are left out.
 
+use crate::grow::Grow;
 use crate::bridge::MAX_WORKERS;
 use crate::queue_ui::RAIL;
 use crate::theme::*;
@@ -41,6 +42,7 @@ pub struct Asking {
     what: Pick,
     opened: Instant,
     closing: Option<Instant>,
+    grow: Grow,
 }
 
 /// The lost folder is asked about once, until nothing is failed for it any more.
@@ -255,7 +257,7 @@ impl StashApp {
 
 impl StashApp {
     pub fn ask(&mut self, what: Pick, cx: &mut Context<Self>) {
-        self.settings_ui.ask = Some(Asking { what, opened: Instant::now(), closing: None });
+        self.settings_ui.ask = Some(Asking { what, opened: Instant::now(), closing: None, grow: Grow::default() });
         cx.notify();
     }
 
@@ -282,7 +284,7 @@ impl StashApp {
         if self.settings_ui.ask.as_ref().is_some_and(|a| a.closing.is_some_and(|at| at.elapsed().as_secs_f32() >= 0.26)) {
             self.settings_ui.ask = None;
         }
-        let Asking { what, opened, closing } = *self.settings_ui.ask.as_ref()?;
+        let Asking { what, opened, closing, .. } = *self.settings_ui.ask.as_ref()?;
         let core = self.core.clone().ok()?;
         let prefs = self.jobs.prefs.clone();
         let heading = |title: &str, note: &str| {
@@ -300,27 +302,27 @@ impl StashApp {
                 this.close_ask(cx);
             }))
         };
-        let body = match what {
+        let mut foot = None;
+        let (head, body) = match what {
             Pick::Quality => {
-                let mut body = div().child(heading("Video quality", "The most stash saves. A smaller limit means smaller files."));
+                let mut body = div();
                 for (i, h) in [None, Some(2160), Some(1440), Some(1080), Some(720), Some(480)].into_iter().enumerate() {
                     let name = h.map_or("Best".to_string(), |h| format!("{h}p"));
                     body = body.child(option(i, &name, &quality_label(h), prefs.max_height == h, Box::new(move |o| o.max_height = h), cx));
                 }
-                body
+                (heading("Video quality", "The most stash saves. A smaller limit means smaller files."), body)
             }
             Pick::Mode => {
-                let mut body = div().child(heading("Saves as", "What new downloads are saved as."));
+                let mut body = div();
                 for (i, (mode, title, sub)) in [(Mode::Video, "Video", "Video with its sound"), (Mode::Audio, "Audio only", "M4A or the site's own audio")].into_iter().enumerate() {
                     body = body.child(option(i, title, sub, prefs.mode == mode, Box::new(move |o| o.mode = mode), cx));
                 }
-                body
+                (heading("Saves as", "What new downloads are saved as."), body)
             }
             Pick::Base => {
                 let out = core.settings.lock().unwrap().out_dir.clone();
                 let place = if out == crate::bridge::default_out_dir() { "Default · on this computer" } else { "On this computer" };
-                div()
-                    .child(heading("Base folder", "Everything stash saves goes in here. Folder rules sort it into folders inside."))
+                let body = div()
                     .child(choice(("base", 0), Some("folder"), &out.display().to_string(), place, true, "✓"))
                     .child(choice(("base", 1), Some("folder"), "Choose another folder…", "Opens your system's folder picker", false, "›").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.pick_folder(
@@ -332,12 +334,13 @@ impl StashApp {
                             cx,
                         )
                     })))
-                    .child(div().mt(px(10.)).mx(px(4.)).text_size(px(11.5)).text_color(rgb(T3)).child("Changing it only affects new downloads. What you already have stays where it is."))
+                    .child(div().mt(px(10.)).mx(px(4.)).text_size(px(11.5)).text_color(rgb(T3)).child("Changing it only affects new downloads. What you already have stays where it is."));
+                (heading("Base folder", "Everything stash saves goes in here. Folder rules sort it into folders inside."), body)
             }
             Pick::Lost => {
                 let words = crate::queue::trouble(Some(ErrorCode::FolderLost));
                 let pill = |id: &'static str, label: &'static str| div().id(id).role(gpui::Role::Button).h(px(34.)).px(px(16.)).flex().items_center().rounded(px(17.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(label);
-                div().child(heading(words.row, words.page)).child(
+                foot = Some(
                     div()
                         .flex()
                         .justify_end()
@@ -352,10 +355,13 @@ impl StashApp {
                                 cx,
                             )
                         }))),
-                )
+                );
+                (heading(words.row, words.page), div())
             }
         };
-        let (veil, panel) = dialog(w, h, opened, closing, self.reduce_motion(), window, body);
+        let still = self.reduce_motion();
+        let grow = &mut self.settings_ui.ask.as_mut()?.grow;
+        let (veil, panel) = dialog(w, h, opened, closing, still, window, grow, head, body, foot);
         let panel = panel.bg(rgb(0x181818)).on_click(|_, _, cx| cx.stop_propagation());
         Some(veil.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_ask(cx))).child(panel))
     }

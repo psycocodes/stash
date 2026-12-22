@@ -4,14 +4,15 @@
 //! docs/UX-GUIDE.md sections 2 and 3.
 
 use crate::field::Key;
+use crate::grow::Grow;
 use crate::queue::trouble;
 use crate::theme::*;
 use crate::ui::{StashApp, Tab, icon, picture};
-use download_engine::{ErrorCode, Options};
-use download_engine::links::{extract_links, other_links};
+use download_engine::{ErrorCode, Mode, Options};
+use download_engine::links::{extract_links, other_links, without_links};
 use download_engine::rules::MediaType;
 use gpui::{
-    Bounds, ClickEvent, Context, Div, FontWeight, KeyDownEvent, ObjectFit, Task, Window, canvas, div, fill, img, point,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ObjectFit, Task, Window, canvas, div, fill, img, point,
     prelude::*, px, size,
 };
 use std::sync::Arc;
@@ -41,6 +42,9 @@ const TIP: f32 = 0.3 / 0.45;
 /// The bar: 61 high, 620 wide at most, 44 above the bottom, centred right of the rail.
 const BAR_H: f32 = 61.;
 const BAR_UP: f32 = 44.;
+/// The card's strip and one of its choices.
+const STRIP_H: f32 = 54.;
+const CHOICE_H: f32 = 34.;
 
 pub enum Probe {
     Idle,
@@ -49,9 +53,68 @@ pub enum Probe {
     Failed(String, String),
 }
 
+/// A column of the card's strip: what can be chosen before stashing.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Col {
+    Format,
+    Quality,
+    Subtitles,
+}
+
+impl Col {
+    fn name(self) -> &'static str {
+        match self {
+            Col::Format => "Format",
+            Col::Quality => "Quality",
+            Col::Subtitles => "Subtitles",
+        }
+    }
+
+    /// Its words for `o`.
+    fn value(self, o: &Options) -> String {
+        match self {
+            Col::Format => if o.mode == Mode::Audio { "Audio" } else { "Video" }.into(),
+            Col::Quality => o.max_height.map_or("Best".into(), |h| format!("{h}p")),
+            Col::Subtitles => if o.subtitles { "On" } else { "Off" }.into(),
+        }
+    }
+
+    /// Every choice, as the options it would leave.
+    fn choices(self, o: &Options) -> Vec<Options> {
+        let with = |f: &dyn Fn(&mut Options)| {
+            let mut n = o.clone();
+            f(&mut n);
+            n
+        };
+        match self {
+            Col::Format => [Mode::Video, Mode::Audio].map(|m| with(&|n| n.mode = m)).into(),
+            Col::Quality => [None, Some(2160), Some(1440), Some(1080), Some(720), Some(480)].map(|h| with(&|n| n.max_height = h)).into(),
+            Col::Subtitles => [true, false].map(|s| with(&|n| n.subtitles = s)).into(),
+        }
+    }
+}
+
+/// What applies to a link of this `kind` (None: not read yet, or several links).
+pub fn columns(kind: Option<&str>, audio: bool) -> &'static [Col] {
+    match kind {
+        Some("gif" | "photo" | "file" | "audio") => &[],
+        _ if audio => &[Col::Format],
+        _ => &[Col::Format, Col::Quality, Col::Subtitles],
+    }
+}
+
 pub struct Home {
-    /// Options for the next stash: the remembered preferences.
+    /// Options for the next stash: the remembered preferences, the words typed around the links, and
+    /// the strip's choices.
     pub draft: Options,
+    /// What the preferences and those words ask for, to tell when the words change.
+    words: Options,
+    /// The strip column whose choices are open, and since when.
+    pub picker: Option<(Col, Instant)>,
+    /// The card's height on its way to the content's.
+    grow: Grow,
+    column_focus: [FocusHandle; 3],
+    choice_focus: [FocusHandle; 6],
     /// When the bloom began (it plays once, straight out of onboarding).
     pub bloom: Instant,
     /// The coin it grows out of then.
@@ -72,9 +135,34 @@ pub struct Home {
 }
 
 impl Home {
-    pub fn new(draft: Options) -> Home {
+    pub fn new(draft: Options, cx: &mut App) -> Home {
         // Every other launch starts at rest: the bloom belongs to the first run.
-        Home { draft, bloom: Instant::now() - Duration::from_secs(60), from: None, clip: vec![], clip_seen: vec![], whole: false, note: None, probe: Probe::Idle, since: Instant::now(), probe_task: None, thumb_task: None }
+        Home { words: draft.clone(), picker: None, grow: Grow::default(), column_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)), choice_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)), draft, bloom: Instant::now() - Duration::from_secs(60), from: None, clip: vec![], clip_seen: vec![], whole: false, note: None, probe: Probe::Idle, since: Instant::now(), probe_task: None, thumb_task: None }
+    }
+
+    /// Back to the preferences: nothing typed, nothing chosen.
+    pub fn reset(&mut self, prefs: Options) {
+        (self.draft, self.words) = (prefs.clone(), prefs);
+        self.whole = false;
+        self.picker = None;
+    }
+
+    /// A word typed around the links moves what it names; a choice on the strip stays until one does.
+    fn follow(&mut self, words: Options) {
+        if words.mode != self.words.mode {
+            self.draft.mode = words.mode;
+        }
+        if words.max_height != self.words.max_height {
+            self.draft.max_height = words.max_height;
+        }
+        if words.subtitles != self.words.subtitles {
+            self.draft.subtitles = words.subtitles;
+        }
+        if words.playlist != self.words.playlist {
+            self.whole = words.playlist == Some(true);
+        }
+        (self.draft.compat, self.draft.playlist) = (words.compat, words.playlist);
+        self.words = words;
     }
 }
 
@@ -160,7 +248,9 @@ pub fn dots(w: f32, h: f32, cx: f32, cy: f32, t: f32, still: bool, from: Option<
     let rest = if still { 0.4 } else { REST };
     let reach = REACH.min(h * 0.5);
     let near = CELL * 0.42 + 2.;
-    let n = (w.max(h) / PITCH).ceil() as i32;
+    // A soft disc, never a grid: the wave dissolves at its edge, and no dot is drawn beyond it.
+    let edge = reach * 1.35;
+    let n = (edge / PITCH).ceil() as i32;
     let mut out = Vec::new();
     for gx in -n..=n {
         for gy in -n..=n {
@@ -174,6 +264,9 @@ pub fn dots(w: f32, h: f32, cx: f32, cy: f32, t: f32, still: bool, from: Option<
                 continue;
             }
             let d = dx.hypot(dy);
+            if d > edge {
+                continue;
+            }
             let mut mask = 1. - sm(reach * 0.35, reach, d);
             let glow = if ti < 0. {
                 let front = (t - if from.is_some() { OPEN_S * 0.5 } else { 0. }).max(0.) * 230. - WIDTH;
@@ -181,7 +274,7 @@ pub fn dots(w: f32, h: f32, cx: f32, cy: f32, t: f32, still: bool, from: Option<
                 if front > -WIDTH { (-(d - front).powi(2) / (2. * WIDTH * WIDTH)).exp() * (1. - sm(0.7, 1.8, t)) * sm(0., 0.4, t) * BRIGHT } else { 0. }
             } else {
                 light(d, &now)
-            };
+            } * (1. - sm(reach * 0.45, edge, d));
             let a = (mask * rest + glow).min(1.);
             if a > 0.02 {
                 out.push(Dot { x, y, r: 1.5 * (1. + glow * GROW), c: mix3(TEAL_F, TEAL_ON, (glow * 1.3).min(1.)), a, square: false });
@@ -287,6 +380,17 @@ impl StashApp {
     /// card shows what the site really returned.
     pub fn link_changed(&mut self, cx: &mut Context<Self>) {
         self.home.note = None;
+        self.home.picker = None;
+        if let Ok(core) = &self.core {
+            if self.link.text.is_empty() {
+                self.home.reset(core.engine.prefs());
+            } else if without_links(&self.link.text).trim().is_empty() {
+                // No words beside the links: nothing to read, on every keystroke of a long address.
+                self.home.follow(core.engine.prefs());
+            } else if let Ok(l) = core.engine.links(&self.link.text) {
+                self.home.follow(l.options);
+            }
+        }
         let links = extract_links(&self.link.text);
         let one = (links.len() == 1).then(|| links[0].clone());
         let probing = match &self.home.probe {
@@ -304,7 +408,7 @@ impl StashApp {
             Some(url) if probing.as_ref() == Some(&url) => {}
             Some(url) => {
                 self.home.since = Instant::now();
-                self.home.whole = false;
+                self.home.whole = self.home.words.playlist == Some(true);
                 self.home.probe = Probe::Loading(url.clone());
                 let Ok(core) = self.core.clone() else { return };
                 self.home.probe_task = Some(cx.spawn(async move |this, cx| {
@@ -358,8 +462,8 @@ impl StashApp {
             cx.notify();
             return;
         }
-        // Words beside the links ("as mp3", "720p") still count; `stash` itself does not read them.
-        let mut options = core.engine.links(&text).map(|l| l.options).unwrap_or_else(|_| self.home.draft.clone());
+        // `draft` holds the strip's choices and the words beside the links; copied links take the preferences.
+        let mut options = if typed { self.home.draft.clone() } else { core.engine.prefs() };
         if links.len() == 1 && video_in_list(&links[0]) {
             options.playlist = Some(self.home.whole);
         }
@@ -376,6 +480,7 @@ impl StashApp {
                 self.home.clip_seen = links;
                 self.home.clip.clear();
                 self.link.clear();
+                self.home.reset(core.engine.prefs());
                 self.home.probe = Probe::Idle;
                 self.home.probe_task = None;
                 self.show(Tab::Queue, window, cx);
@@ -393,7 +498,8 @@ impl StashApp {
 
     /// The card above the bar: one link with its picture, or the list of several.
     fn preview(&self, links: &[String], cx: &mut Context<Self>) -> Div {
-        let card = div().flex().flex_col().gap(px(10.)).p(px(10.)).rounded(px(22.)).bg(rgb(0x1d1d1d));
+        // What goes inside the card; the card itself is drawn by the page, as tall as this.
+        let card = div().flex().flex_col().gap(px(10.)).p(px(10.));
         if links.len() > 1 {
             return card
                 .child(div().px(px(6.)).pt(px(4.)).text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(format!("{} links", links.len())))
@@ -407,18 +513,20 @@ impl StashApp {
                         .gap(px(12.))
                         .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(host_of(l)))
                         .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).text_color(rgb(T2)).child(l.clone()))
-                })));
+                })))
+                .children(self.strip(None, cx));
         }
         let url = &links[0];
         let host = host_of(url);
-        let audio = self.home.draft.mode == download_engine::Mode::Audio;
+        let audio = self.home.draft.mode == Mode::Audio;
         let listed = video_in_list(url);
-        let (mut title, mut length, mut playlist, mut failed) = (url.clone(), None, false, None);
+        let (mut title, mut length, mut playlist, mut failed, mut kind) = (url.clone(), None, false, None, None);
         match &self.home.probe {
             Probe::Ready(u, p) if u == url => {
                 title = p.title.clone();
                 length = p.duration.map(fmt_duration);
                 playlist = p.kind == "playlist";
+                kind = Some(p.kind);
             }
             Probe::Failed(u, e) if u == url => failed = Some(trouble(Some(ErrorCode::of(e))).row),
             _ => {}
@@ -470,6 +578,7 @@ impl StashApp {
                     .text_color(rgb(if on { TEXT } else { T2 }))
                     .when(on, |d| d.bg(rgb(0x343434)))
                     .cursor_pointer()
+                    .focus_visible(|s| s.border_2().border_color(rgb(ACCENT)))
                     .child(label)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.home.whole = whole;
@@ -478,6 +587,108 @@ impl StashApp {
             };
             card.child(div().flex().h(px(40.)).p(px(4.)).rounded(px(20.)).bg(rgb(S3)).child(half("pv-one", "Just this video", false, cx)).child(half("pv-all", "Whole playlist", true, cx)))
         })
+        .children(self.strip(kind.filter(|_| !playlist), cx))
+    }
+
+    /// Format, Quality and Subtitles, on the card; each opens its choices.
+    fn strip(&self, kind: Option<&str>, cx: &mut Context<Self>) -> Option<Div> {
+        let cols = columns(kind, self.home.draft.mode == Mode::Audio);
+        let line = rgb(0x303030);
+        (!cols.is_empty()).then(|| {
+            div().flex_none().flex().h(px(STRIP_H)).rounded(px(14.)).border_1().border_color(line).children(cols.iter().enumerate().map(|(i, &col)| {
+                let value = col.value(&self.home.draft);
+                div()
+                    .id(("strip", col as usize))
+                    .role(gpui::Role::Button)
+                    .aria_label(format!("{}: {value}", col.name()))
+                    .track_focus(&self.home.column_focus[col as usize])
+                    .tab_index(0)
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .px(px(12.))
+                    .when(i > 0, |d| d.border_l_1().border_color(line))
+                    // Round only where the strip is, so the dividers stay straight.
+                    .when(i == 0, |d| d.rounded_l(px(13.)))
+                    .when(i + 1 == cols.len(), |d| d.rounded_r(px(13.)))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(0x222222)))
+                    .focus_visible(|s| s.bg(rgb(0x2a2a2a)))
+                    .child(div().font_family(MONO).text_size(px(10.)).text_color(rgb(T3)).child(col.name().to_uppercase()))
+                    .child(div().flex().items_center().gap(px(4.)).font_weight(FontWeight::MEDIUM).child(value).child(icon("down", 12., T3)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_picker(col, window, cx)))
+            }))
+        })
+    }
+
+    fn open_picker(&mut self, col: Col, window: &mut Window, cx: &mut Context<Self>) {
+        self.home.picker = Some((col, Instant::now()));
+        let now = col.value(&self.home.draft);
+        let at = col.choices(&self.home.draft).iter().position(|o| col.value(o) == now).unwrap_or(0);
+        self.home.choice_focus[at].focus(window, cx);
+        cx.notify();
+    }
+
+    /// Close the choices and give the column its focus back.
+    pub fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((col, _)) = self.home.picker.take() {
+            self.home.column_focus[col as usize].focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The open column's choices, above it.
+    fn picker_menu(&mut self, cols: &[Col], dock_left: f32, dock_w: f32, h: f32, above: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (col, opened) = self.home.picker?;
+        let i = cols.iter().position(|&c| c == col)?;
+        let choices = col.choices(&self.home.draft);
+        let (now, n) = (col.value(&self.home.draft), choices.len());
+        let rows = choices
+            .into_iter()
+            .enumerate()
+            .map(|(k, options)| {
+                let value = col.value(&options);
+                let on = value == now;
+                div()
+                    .id(("choice", k))
+                    .role(gpui::Role::Button)
+                    .aria_label(format!("{}: {value}", col.name()))
+                    .track_focus(&self.home.choice_focus[k])
+                    .tab_index(0)
+                    .h(px(CHOICE_H))
+                    .px(px(10.))
+                    .rounded(px(12.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_size(px(13.5))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgba_a(0xffffff, 0.05)))
+                    .focus_visible(|s| s.bg(rgba_a(0xffffff, 0.09)))
+                    .child(value)
+                    .when(on, |d| d.child(icon("check", 14., TEXT)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        this.home.draft = options.clone();
+                        this.close_picker(window, cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                        let next = match e.keystroke.key.as_str() {
+                            "down" => (k + 1) % n,
+                            "up" => (k + n - 1) % n,
+                            _ => return,
+                        };
+                        this.home.choice_focus[next].focus(window, cx);
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let x = dock_left + 10. + i as f32 * (dock_w - 20.) / cols.len() as f32;
+        // The strip is the card's last child, 10 inside it.
+        let y = h - (above + 10. + STRIP_H + 6.) - (n as f32 * CHOICE_H + 14.);
+        Some(self.menu_box(x, y.max(8.), opened, 0., window, cx, rows))
     }
 
     pub fn page_home(&mut self, w: f32, h: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -517,6 +728,7 @@ impl StashApp {
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(0x3c3c3c)))
+                .focus_visible(|s| s.border_2().border_color(rgb(ACCENT)))
                 .child(icon("link", 17., ACCENT))
                 .child(text)
         };
@@ -573,15 +785,16 @@ impl StashApp {
             .h(px(44.))
             .px(px(if count > 1 { 18. } else { 26. }))
             .rounded(px(22.))
-            .bg(rgb(ACCENT))
-            .text_color(rgb(0x0b1413))
+            .bg(rgb(TEXT))
+            .text_color(rgb(0x0e0e0e))
             .text_size(px(15.5))
             .font_weight(FontWeight::SEMIBOLD)
             .flex()
             .items_center()
             .whitespace_nowrap()
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(0xb4f7ec)))
+            .hover(|s| s.bg(rgb(0xffffff)))
+            .focus_visible(|s| s.border_2().border_color(rgb(ACCENT)))
             .child(label)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.stash(window, cx)));
         // Out of onboarding the bar rises into place once the coin has opened.
@@ -604,10 +817,24 @@ impl StashApp {
         let above = BAR_UP + BAR_H + 12.;
         // The card slides up 14 as it fades in.
         let e = if still { 1. } else { ease_in(prog(self.home.since.elapsed().as_secs_f32(), 0., 0.38)) };
-        let card = (typed && !links.is_empty()).then(|| dock().bottom(px(above - 14. * (1. - e))).opacity(e).child(self.preview(&links, cx)));
+        let card = (typed && !links.is_empty()).then(|| {
+            let content = self.preview(&links, cx);
+            let card = self.home.grow.wrap(div().rounded(px(22.)).bg(rgb(0x1d1d1d)), 0., content, still, window);
+            dock().bottom(px(above - 14. * (1. - e))).opacity(e).child(card)
+        });
+        if card.is_none() {
+            self.home.grow = Grow::default();
+        }
+        let menu = card.is_some().then(|| {
+            let kind = match &self.home.probe {
+                Probe::Ready(u, p) if links.len() == 1 && *u == links[0] && p.kind != "playlist" && !self.home.whole => Some(p.kind),
+                _ => None,
+            };
+            self.picker_menu(columns(kind, self.home.draft.mode == Mode::Audio), dock_left, dock_w, h, above, window, cx)
+        });
         let note = self.home.note.clone().filter(|_| card.is_none()).map(|n| dock().bottom(px(above)).flex().justify_center().text_size(px(13.)).text_color(rgb(T2)).child(n));
 
-        div().size_full().relative().child(field).children(card).children(note).child(bar)
+        div().size_full().relative().child(field).children(card).children(note).child(bar).children(menu.flatten())
     }
 }
 
@@ -649,6 +876,42 @@ mod tests {
         assert!(early.len() < rest.len(), "the field opens out from the middle");
         assert!(rest.iter().all(|d| d.square || ((d.x - 676.).hypot(d.y - 357.) <= REACH)), "resting dots stay within reach");
         assert!(rest.iter().filter(|d| !d.square).all(|d| d.a <= 0.4 && d.r == 1.5));
+    }
+
+    #[test]
+    fn no_dot_leaves_the_disc_even_during_a_wave() {
+        let (w, h, cx, cy) = (2560., 1400., 1316., 674.);
+        let edge = REACH * 1.35;
+        let coin = From { x: 1600., y: 700., r: 90., cell: 16. };
+        let mut farthest = 0f32;
+        for i in 0..1200 {
+            let t = i as f32 * 0.01;
+            for from in [None, Some(&coin)] {
+                // The coin's own disc is the one large round dot; it is the picture it opens from.
+                for d in dots(w, h, cx, cy, t, false, from).iter().filter(|d| !d.square && d.r < 3.) {
+                    let out = (d.x - cx).hypot(d.y - cy);
+                    assert!(out <= edge, "{out} at {t}");
+                    farthest = farthest.max(out);
+                }
+            }
+        }
+        assert!(farthest > REACH, "a wave still carries past the resting dots");
+    }
+
+    #[test]
+    fn the_strip_follows_the_link_and_the_words() {
+        assert_eq!(columns(Some("video"), false), [Col::Format, Col::Quality, Col::Subtitles]);
+        assert_eq!(columns(None, false).len(), 3, "several links, or not read yet");
+        assert_eq!(columns(Some("video"), true), [Col::Format]);
+        for kind in ["gif", "photo", "file", "audio"] {
+            assert!(columns(Some(kind), false).is_empty(), "{kind}");
+        }
+        let o = Options::default();
+        for col in [Col::Format, Col::Quality, Col::Subtitles] {
+            assert!(col.choices(&o).iter().any(|c| *c == o), "{col:?}: what is set is one of the choices");
+            assert!(col.choices(&o).iter().all(|c| c.validate().is_ok()));
+        }
+        assert_eq!(Col::Quality.value(&Options { max_height: Some(360), ..o.clone() }), "360p");
     }
 
     #[test]

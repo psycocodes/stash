@@ -12,6 +12,7 @@ mod bridge;
 mod field;
 mod gfx;
 mod glyph;
+mod grow;
 mod home;
 mod icons;
 mod jobpage;

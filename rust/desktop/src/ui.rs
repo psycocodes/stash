@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 /// soon as something changes (progress is published at most twice a second).
 const FEED_WAIT: Duration = Duration::from_millis(700);
 
-actions!(stash, [ShowHome, ShowQueue, ShowVault, ShowSettings, PasteLink, Quit]);
+actions!(stash, [ShowHome, ShowQueue, ShowVault, ShowSettings, PasteLink, Quit, FocusNext, FocusPrev]);
 
 #[cfg(target_os = "macos")]
 pub const KEYS: [&str; 6] = ["cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-v", "cmd-q"];
@@ -46,6 +46,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(KEYS[3], ShowSettings, None),
         KeyBinding::new(KEYS[4], PasteLink, None),
         KeyBinding::new(KEYS[5], Quit, None),
+        // GPUI moves no focus on its own.
+        KeyBinding::new("tab", FocusNext, None),
+        KeyBinding::new("shift-tab", FocusPrev, None),
     ]);
 }
 
@@ -220,7 +223,7 @@ impl StashApp {
             focus,
             art: Art::new(),
             onboarding: None,
-            home: Home::new(draft),
+            home: Home::new(draft, cx),
             link,
             jobs: Jobs::default(),
             speed: HashMap::new(),
@@ -388,6 +391,7 @@ impl StashApp {
             }
         }
         self.tab = tab;
+        self.home.picker = None;
         if tab == Tab::Vault {
             self.refresh_vault(cx);
         }
@@ -437,7 +441,10 @@ impl StashApp {
         let mut o = core.engine.prefs();
         f(&mut o);
         match core.engine.set_prefs(o.clone()) {
-            Ok(()) => self.home.draft = o,
+            Ok(()) => {
+                self.home.reset(o);
+                self.link_changed(cx);
+            }
             Err(e) => self.say(e, true),
         }
         cx.notify();
@@ -553,6 +560,15 @@ impl Render for StashApp {
             .on_action(cx.listener(|this, _: &ShowSettings, w, cx| this.show(Tab::Settings, w, cx)))
             .on_action(cx.listener(|this, _: &PasteLink, w, cx| this.paste(w, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            // Leaving an open list of choices closes it, then moves on from its column.
+            .on_action(cx.listener(|this, _: &FocusNext, w, cx| {
+                this.close_picker(w, cx);
+                w.focus_next(cx);
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrev, w, cx| {
+                this.close_picker(w, cx);
+                w.focus_prev(cx);
+            }))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
                 // Focus is on the root, so the first run's keys are taken here.
                 if this.onboarding.is_some() {
