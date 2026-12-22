@@ -71,9 +71,6 @@ pub enum Tab {
 /// Pictures made once on the CPU (see `gfx`), shared by the pages.
 pub struct Art {
     pub grain: Arc<RenderImage>,
-    pub vignette: Arc<RenderImage>,
-    pub patch: Arc<RenderImage>,
-    pub disc: Arc<Image>,
     balls: HashMap<u32, Arc<RenderImage>>,
     blobs: HashMap<u32, Arc<RenderImage>>,
     blurred: HashMap<String, Option<Arc<RenderImage>>>,
@@ -86,20 +83,8 @@ pub struct Art {
 
 impl Art {
     fn new() -> Art {
-        // Onboarding vignette: clear centre to --e (34 % at softness 45), then .35, .75 and black.
-        let e = 0.34;
-        let vignette = gfx::radial(
-            400,
-            200,
-            &[gfx::Stop(0., [0.; 3], 0.), gfx::Stop(e, [0.; 3], 0.), gfx::Stop(e + (1. - e) * 0.364, [0.; 3], 0.35), gfx::Stop(e + (1. - e) * 0.727, [0.; 3], 0.75), gfx::Stop(1., [0.; 3], 1.)],
-        );
-        // Text patch behind onboarding labels: radial(closest-side, .88, .72 at 60 %, transparent).
-        let patch = gfx::radial(240, 150, &[gfx::Stop(0., [0.; 3], 0.88), gfx::Stop(0.6, [0.; 3], 0.72), gfx::Stop(1., [0.; 3], 0.)]);
         Art {
             grain: gfx::to_render(gfx::grain(140, 140, 7, 0.8 * 0.4)),
-            vignette: gfx::to_render(vignette),
-            patch: gfx::to_render(patch),
-            disc: Arc::new(Image::from_bytes(gpui::ImageFormat::Png, include_bytes!("../assets/disc.png").to_vec())),
             balls: HashMap::new(),
             blobs: HashMap::new(),
             blurred: HashMap::new(),
@@ -189,8 +174,6 @@ pub struct StashApp {
     active: bool,
     /// `STASH_FRAMES=1`: print the time between frames.
     frames: Option<Instant>,
-    /// The arrow's height on the onboarding frame, kept for handlers.
-    pub onboarding_cy: f32,
     _subs: Vec<Subscription>,
 }
 
@@ -255,7 +238,6 @@ impl StashApp {
             news_task: None,
             active: window.is_window_active(),
             frames: std::env::var_os("STASH_FRAMES").map(|_| Instant::now()),
-            onboarding_cy: 0.,
             _subs: subs,
         };
         if !onboarded {
@@ -316,6 +298,11 @@ impl StashApp {
         }
         self.sound(sound);
         self.wait_for_news(cx);
+    }
+
+    /// Out of onboarding the rail slides in from the left once the coin has opened.
+    fn rail_enter(&self) -> f32 {
+        self.home.from.map_or(1., |_| ease_in(prog(self.home.bloom.elapsed().as_secs_f32(), 0.6, 0.56)))
     }
 
     /// A notification was clicked: its download's page, or the Queue when it spoke for several.
@@ -615,7 +602,7 @@ impl Render for StashApp {
             .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| this.rail_up(e, h, window, cx)))
             .child(page.opacity(alpha))
             .children(self.rail_peek(w, h))
-            .child(self.rail_view(h, cx))
+            .child(self.rail_view(h, cx).opacity(self.rail_enter()).left(px(8. - 30. * (1. - self.rail_enter()))))
             .children(overlay)
             .when_some(toast, |d, (msg, bad, at)| {
                 d.child(

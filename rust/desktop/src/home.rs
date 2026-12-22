@@ -15,7 +15,7 @@ use gpui::{
     prelude::*, px, size,
 };
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The arrow on Home's 5 x 6 grid of squares, `[column, row]`.
 pub const ARROW: [(i32, i32); 10] = [(2, 0), (2, 1), (2, 2), (0, 3), (2, 3), (4, 3), (1, 4), (2, 4), (3, 4), (2, 5)];
@@ -24,6 +24,8 @@ pub const PITCH: f32 = 16.;
 const CELL: f32 = PITCH * 0.95 * 1.5;
 const REACH: f32 = 260.;
 const BLOOM_S: f32 = 1.8;
+/// The coin opening into Home.
+const OPEN_S: f32 = 0.78;
 // The picked ripple (`rD=10 rI=47 rW=52 rB=150 rR=460 rT=3.8 rE=2 rG=50`).
 const REST: f32 = 0.10;
 const BRIGHT: f32 = 0.47;
@@ -50,8 +52,10 @@ pub enum Probe {
 pub struct Home {
     /// Options for the next stash: the remembered preferences.
     pub draft: Options,
-    /// When the bloom began (it plays once per launch).
+    /// When the bloom began (it plays once, straight out of onboarding).
     pub bloom: Instant,
+    /// The coin it grows out of then.
+    pub from: Option<From>,
     /// Links on the clipboard, offered in the bar.
     pub clip: Vec<String>,
     /// The clipboard links already used, so they are not offered again.
@@ -69,7 +73,8 @@ pub struct Home {
 
 impl Home {
     pub fn new(draft: Options) -> Home {
-        Home { draft, bloom: Instant::now(), clip: vec![], clip_seen: vec![], whole: false, note: None, probe: Probe::Idle, since: Instant::now(), probe_task: None, thumb_task: None }
+        // Every other launch starts at rest: the bloom belongs to the first run.
+        Home { draft, bloom: Instant::now() - Duration::from_secs(60), from: None, clip: vec![], clip_seen: vec![], whole: false, note: None, probe: Probe::Idle, since: Instant::now(), probe_task: None, thumb_task: None }
     }
 }
 
@@ -134,12 +139,24 @@ fn run_down(r: i32, k: f32, still: bool) -> (f32, f32) {
     (1. + (l - 1.) * w, 1. + 0.15 * if u < 0. { back(l) } else { l } * w)
 }
 
+/// The onboarding coin Home grows out of: its centre, radius and the side of one arrow cell.
+#[derive(Clone, Copy)]
+pub struct From {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    pub cell: f32,
+}
+
 /// Home's picture at `t` seconds after the bloom began, on a `w` x `h` window with the arrow at
 /// `(cx, cy)`. `still` is Less motion: every square lit, the dots at rest, no waves.
-pub fn dots(w: f32, h: f32, cx: f32, cy: f32, t: f32, still: bool) -> Vec<Dot> {
+pub fn dots(w: f32, h: f32, cx: f32, cy: f32, t: f32, still: bool, from: Option<&From>) -> Vec<Dot> {
+    let from = from.filter(|_| !still);
     let t = if still { 99. } else { t };
     let ti = t - BLOOM_S;
-    let now = if still || ti < 0. { vec![] } else { waves(ti) };
+    // Out of the coin the field is already going as the arrow arrives.
+    let lead = if from.is_some() { 0.6 } else { 0. };
+    let now = if still || (ti < 0. && from.is_none()) { vec![] } else { waves(ti + lead) };
     let rest = if still { 0.4 } else { REST };
     let reach = REACH.min(h * 0.5);
     let near = CELL * 0.42 + 2.;
@@ -159,7 +176,7 @@ pub fn dots(w: f32, h: f32, cx: f32, cy: f32, t: f32, still: bool) -> Vec<Dot> {
             let d = dx.hypot(dy);
             let mut mask = 1. - sm(reach * 0.35, reach, d);
             let glow = if ti < 0. {
-                let front = t.max(0.) * 230. - WIDTH;
+                let front = (t - if from.is_some() { OPEN_S * 0.5 } else { 0. }).max(0.) * 230. - WIDTH;
                 mask *= 1. - sm(front - 30. - WIDTH * 2., front + WIDTH * 0.5, d);
                 if front > -WIDTH { (-(d - front).powi(2) / (2. * WIDTH * WIDTH)).exp() * (1. - sm(0.7, 1.8, t)) * sm(0., 0.4, t) * BRIGHT } else { 0. }
             } else {
@@ -171,17 +188,33 @@ pub fn dots(w: f32, h: f32, cx: f32, cy: f32, t: f32, still: bool) -> Vec<Dot> {
             }
         }
     }
-    let idle = sm(0., 0.9, ti);
+    // The coin opens into the window while its arrow travels to the middle and turns down.
+    let open = from.map_or(1., |_| sm(0., OPEN_S, t));
+    if let Some(f) = from.filter(|_| open < 1.) {
+        let k = sm(0., 0.8, t / OPEN_S);
+        let r = lerp(f.r, w.hypot(h), k * k);
+        out.push(Dot { x: lerp(f.x, cx, open), y: lerp(f.y, cy, open), r, c: [30.; 3], a: 1. - sm(0.45, 1., t / OPEN_S), square: false });
+    }
+    let (ax, ay) = from.map_or((cx, cy), |f| (lerp(f.x, cx, open), lerp(f.y, cy, open)));
+    let cell = from.map_or(CELL, |f| lerp(f.cell, CELL, open));
+    let (sin, cos) = from.map_or(0., |_| -std::f32::consts::FRAC_PI_2 * (1. - open)).sin_cos();
+    let idle = sm(0., 0.9, ti + lead);
     for (c, r) in ARROW {
         let m = ((c - 2) as f32).hypot(r as f32 - 2.5);
-        let born = if ti < 0. { sm(m * 0.16, m * 0.16 + 0.45, t) } else { 1. };
+        let born = if ti < 0. && from.is_none() { sm(m * 0.16, m * 0.16 + 0.45, t) } else { 1. };
         if born <= 0. {
             continue;
         }
-        let (l, pop) = run_down(r, ti, still);
+        let (l, pop) = run_down(r, ti + lead, still);
         let on = born * (1. - 0.55 * idle * (1. - l));
-        let side = CELL * (0.34 + 0.4 * born) * lerp(1., (0.7 + 0.3 * l) * pop, idle);
-        out.push(Dot { x: cx + (c - 2) as f32 * CELL, y: cy + (r as f32 - 2.5) * CELL, r: side / 2., c: mix3(TEAL_F, TEAL_ON, on), a: (0.35 * (on * 4.).min(1.)).max(on), square: true });
+        let side = cell * (0.34 + 0.4 * born) * lerp(1., (0.7 + 0.3 * l) * pop, idle);
+        let (dx, dy) = ((c - 2) as f32 * cell, (r as f32 - 2.5) * cell);
+        // The coin's arrow is white; it takes the accent on the way.
+        let mut c = mix3(TEAL_F, TEAL_ON, on);
+        if from.is_some() {
+            c = mix3([242., 242., 240.], c, sm(0.2, 1., open));
+        }
+        out.push(Dot { x: ax + dx * cos - dy * sin, y: ay + dx * sin + dy * cos, r: side / 2., c, a: (0.35 * (on * 4.).min(1.)).max(on), square: true });
     }
     out
 }
@@ -454,7 +487,8 @@ impl StashApp {
             window.request_animation_frame(); // the arrow's light keeps running
         }
         let (cx_, cy) = (36. + w / 2., h / 2. - 26.);
-        let field = canvas(move |_, _, _| (), move |_, _, window, _| paint_dots(&dots(w, h, cx_, cy, t, still), window)).absolute().top_0().left_0().size_full();
+        let from = self.home.from;
+        let field = canvas(move |_, _, _| (), move |_, _, window, _| paint_dots(&dots(w, h, cx_, cy, t, still, from.as_ref()), window)).absolute().top_0().left_0().size_full();
         let dock_w = 620f32.min(w - 180.);
         let dock_left = w / 2. + 36. - dock_w / 2.;
         let dock = move || div().absolute().left(px(dock_left)).w(px(dock_w));
@@ -550,8 +584,11 @@ impl StashApp {
             .hover(|s| s.bg(rgb(0xb4f7ec)))
             .child(label)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.stash(window, cx)));
+        // Out of onboarding the bar rises into place once the coin has opened.
+        let rise = if from.is_some() { ease_in(prog(t, 0.56, 0.56)) } else { 1. };
         let bar = dock()
-            .bottom(px(BAR_UP))
+            .bottom(px(BAR_UP - 16. * (1. - rise)))
+            .opacity(rise)
             .h(px(BAR_H))
             .rounded(px(BAR_H / 2.))
             .bg(rgb(S3))
@@ -605,8 +642,8 @@ mod tests {
     #[test]
     fn the_bloom_lights_the_arrow_and_less_motion_holds_it_still() {
         let (w, h) = (1280., 766.);
-        let early = dots(w, h, 676., 357., 0.05, false);
-        let rest = dots(w, h, 676., 357., 0., true);
+        let early = dots(w, h, 676., 357., 0.05, false, None);
+        let rest = dots(w, h, 676., 357., 0., true, None);
         assert_eq!(rest.iter().filter(|d| d.square).count(), 10);
         assert!(rest.iter().filter(|d| d.square).all(|d| d.c == TEAL_ON && d.a == 1.));
         assert!(early.len() < rest.len(), "the field opens out from the middle");

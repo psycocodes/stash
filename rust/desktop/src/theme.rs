@@ -124,12 +124,6 @@ pub fn drop_shadow(c: Hsla, y: f32, blur: f32, spread: f32) -> BoxShadow {
     BoxShadow { color: c, offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(spread), inset: false }
 }
 
-/// A deterministic hash in 0..1 (the artifacts' `hash`).
-pub fn hash(a: f32, b: f32) -> f32 {
-    let s = (a * 127.1 + b * 311.7).sin() * 43758.5453;
-    s - s.floor()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
