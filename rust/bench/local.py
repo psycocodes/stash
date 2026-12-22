@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""local.py OUT.jsonl RUNS NAME=BINARY [NAME=BINARY ...] [--cases a,b] [--latency-ms 20]
+"""local.py OUT.jsonl RUNS NAME=BINARY [NAME=BINARY ...] [--cases a,b] [--latency-ms 20] [--mb-s 0]
 
 Compare builds of the `download` CLI against a server on this machine, so the network plays no part.
 Builds alternate within each round. Every run checks the saved bytes, and records wall time, CPU time,
 peak memory (VmHWM), requests, connections and the time from process start to the first media byte.
+`--mb-s` caps what the server sends in all, like a home line; 0 leaves the disk and CPU as the limit.
 The child gets an empty PATH: no ffmpeg or ffprobe runs, so all numbers are the engine's own.
 """
 import argparse, hashlib, http.server, json, os, shutil, socketserver, statistics, subprocess, tempfile, threading, time
@@ -36,9 +37,21 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     request_queue_size = 128
     latency = 0.0
+    rate = 0  # bytes a second over all connections; 0 = no cap
+
+    def handle_error(self, *_):
+        pass  # the client drops idle connections when it exits
+
+    def pace(self, n):
+        """Wait until the line has carried `n` more bytes."""
+        with self.lock:
+            self.free = max(self.free, time.monotonic()) + n / self.rate
+            wait = self.free - time.monotonic()
+        time.sleep(max(0, wait))
 
     def reset(self):
         self.lock, self.requests, self.connections, self.first = threading.Lock(), 0, 0, None
+        self.free = 0.0
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -94,7 +107,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             at = start
             while at <= end:
-                n = min(16 * MB, end + 1 - at)
+                n = min(16 * MB, end + 1 - at) if not self.server.rate else min(MB // 4, end + 1 - at)
+                if self.server.rate:
+                    self.server.pace(n)
                 self.connection.sendall(data[at % MB:at % MB + n])
                 at += n
         except OSError:
@@ -151,10 +166,10 @@ def run(server, binary, args, tmp):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out"), ap.add_argument("runs", type=int), ap.add_argument("builds", nargs="+")
-    ap.add_argument("--cases", default=",".join(CASES)), ap.add_argument("--latency-ms", type=float, default=20)
+    ap.add_argument("--cases", default=",".join(CASES)), ap.add_argument("--latency-ms", type=float, default=20), ap.add_argument("--mb-s", type=float, default=0)
     a = ap.parse_args()
     server = Server(("127.0.0.1", 0), Handler)
-    server.latency = a.latency_ms / 1000
+    server.latency, server.rate = a.latency_ms / 1000, a.mb_s * MB
     server.reset()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     builds, rows = [b.split("=", 1) for b in a.builds], []

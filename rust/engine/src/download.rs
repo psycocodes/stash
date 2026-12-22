@@ -80,6 +80,22 @@ fn write_at(f: &File, buf: &[u8], off: u64) -> std::io::Result<()> {
     std::os::unix::fs::FileExt::write_all_at(f, buf, off)
 }
 
+/// Have the kernel start writing these bytes to disk, without waiting: a file that is synced at the end
+/// is then nearly all there already, instead of the whole download waiting for the disk once more.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn start_writeback(f: &File, off: u64, len: u64) {
+    // Declared here as the libc crate leaves it out for Android, whose libc has it since API 26 (the app needs 29).
+    unsafe extern "C" {
+        fn sync_file_range(fd: std::ffi::c_int, off: i64, len: i64, flags: std::ffi::c_uint) -> std::ffi::c_int;
+    }
+    const WRITE: std::ffi::c_uint = 2; // SYNC_FILE_RANGE_WRITE
+    // SAFETY: only takes a descriptor that `f` keeps open; a failure leaves the work to the sync.
+    unsafe { sync_file_range(std::os::fd::AsRawFd::as_raw_fd(f), off as i64, len as i64, WRITE) };
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn start_writeback(_: &File, _: u64, _: u64) {}
+
 #[cfg(windows)]
 fn write_at(f: &File, mut buf: &[u8], mut off: u64) -> std::io::Result<()> {
     while !buf.is_empty() {
@@ -298,6 +314,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<(Stream, connec
             discard(off - start);
             return Err(Error::Failed("connection closed early".into()));
         }
+        start_writeback(&out, start, end + 1 - start);
         Ok(())
     };
     struct WorkerExit(mpsc::Sender<()>);
