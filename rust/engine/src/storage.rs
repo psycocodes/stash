@@ -46,12 +46,16 @@ fn human(b: u64) -> String {
     if i == 0 { format!("{b} B") } else { format!("{v:.1} {}", U[i]) }
 }
 
-/// Total size of the regular files under `dir` (0 when it does not exist).
+/// Disk space taken by the regular files under `dir` (0 when it does not exist). A download in ranged
+/// parts gives its file the full length at once; only what was written counts.
 pub fn dir_size(dir: &Path) -> u64 {
     let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
     rd.flatten()
         .map(|e| match e.metadata() {
             Ok(m) if m.is_dir() => dir_size(&e.path()),
+            #[cfg(unix)]
+            Ok(m) => m.len().min(std::os::unix::fs::MetadataExt::blocks(&m) * 512),
+            #[cfg(not(unix))]
             Ok(m) => m.len(),
             Err(_) => 0,
         })
@@ -89,6 +93,19 @@ mod tests {
         assert!(preflight(&d.join("not/yet/created"), 1000).is_ok(), "a missing folder is measured at its parent");
         let e = preflight(&d, u64::MAX / 4).unwrap_err();
         assert!(e.starts_with("Not enough free storage"), "{e}");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dir_size_leaves_out_what_a_partial_file_has_not_written() {
+        let d = tmp("sparse");
+        let f = std::fs::File::create(d.join("video.mp4")).unwrap();
+        f.set_len(1 << 30).unwrap();
+        std::os::unix::fs::FileExt::write_all_at(&f, &[1; 1 << 20], 0).unwrap();
+        f.sync_all().unwrap(); // blocks are given out when data reaches the disk
+        let n = dir_size(&d);
+        assert!((1 << 20..1 << 24).contains(&n), "{n}");
         std::fs::remove_dir_all(d).unwrap();
     }
 

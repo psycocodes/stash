@@ -51,9 +51,11 @@ impl From<String> for Error {
     }
 }
 
+const FILE_ERROR: &str = "file error: ";
+
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error::Failed(format!("file error: {e}"))
+        Error::Failed(format!("{FILE_ERROR}{e}"))
     }
 }
 
@@ -123,8 +125,9 @@ fn open_progressive(
 pub fn http(client: &Http, f: &Format, dest: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
     let parts_file = beside(dest, "parts");
     let wipe = || {
-        let _ = std::fs::remove_file(&parts_file);
+        // The file goes first: without its record a crash here would leave it looking complete, as it has its full length.
         let _ = std::fs::remove_file(dest);
+        let _ = std::fs::remove_file(&parts_file);
         let _ = std::fs::remove_file(beside(dest, "origin"));
     };
     // A parallel partial resumes only with the size its record was written for, in a preallocated file
@@ -229,7 +232,14 @@ impl Origin {
 fn parallel(client: &Http, f: &Format, total: u64, first: Option<(Stream, connections::Permit)>, dest: &Path, parts_file: &Path, cancel: &AtomicBool, progress: Progress) -> Result<u64, Error> {
     let count = total.div_ceil(PART) as usize;
     let mut origin = Origin::load(dest);
-    let mut finished: Vec<usize> = std::fs::read_to_string(parts_file).unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).filter(|&i| i < count).collect();
+    let mut saved = std::fs::read_to_string(parts_file).unwrap_or_default();
+    let whole = saved.rfind(' ').map_or(0, |i| i + 1);
+    if whole < saved.len() {
+        // A crash or a full disk cut the last number short; the next one would join it.
+        saved.truncate(whole);
+        OpenOptions::new().write(true).open(parts_file)?.set_len(whole as u64)?;
+    }
+    let mut finished: Vec<usize> = saved.split_whitespace().filter_map(|x| x.parse().ok()).filter(|&i| i < count).collect();
     finished.sort_unstable();
     finished.dedup();
     if origin.total != Some(total) {
@@ -353,7 +363,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<(Stream, connec
                         let Some(&i) = todo.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
                         let r = retry(
                             cancel,
-                            |e| !stop.load(Ordering::Relaxed) && e != NO_RANGES && e != CHANGED && e != BAD_RANGE && !e.starts_with("HTTP 4"),
+                            |e| !stop.load(Ordering::Relaxed) && again(e) && matches!(e, Error::Failed(e) if e != NO_RANGES && e != CHANGED && e != BAD_RANGE && !e.starts_with("HTTP 4")),
                             |after| fetch(i, after),
                         );
                         if let Err(e) = r {
@@ -362,7 +372,7 @@ fn parallel(client: &Http, f: &Format, total: u64, first: Option<(Stream, connec
                             return;
                         }
                         let mut r = record.lock().unwrap();
-                        let _ = write!(r, "{i} ").and_then(|_| r.flush());
+                        let _ = r.write_all(format!("{i} ").as_bytes()); // one write: `write!` makes two
                     }
                 });
                 spawned += 1;
@@ -580,14 +590,19 @@ pub fn alongside<A: Send, B>(
     })
 }
 
+/// Another try may help: not with a full disk, and not for a stopped download.
+fn again(e: &Error) -> bool {
+    !matches!(e, Error::Canceled) && !matches!(e, Error::Failed(e) if e.starts_with(FILE_ERROR))
+}
+
 /// Run `f` again, up to three times, while it fails with an error `again` accepts, waiting as
 /// `http::retry_delay` says (with a Retry-After `f` stored). Every retry in this file comes through here.
-fn retry<T>(cancel: &AtomicBool, again: impl Fn(&str) -> bool, mut f: impl FnMut(&mut Option<Duration>) -> Result<T, Error>) -> Result<T, Error> {
+fn retry<T>(cancel: &AtomicBool, again: impl Fn(&Error) -> bool, mut f: impl FnMut(&mut Option<Duration>) -> Result<T, Error>) -> Result<T, Error> {
     let mut attempt = 0;
     loop {
         let mut after = None;
         match f(&mut after) {
-            Err(Error::Failed(e)) if attempt < 3 && again(&e) => {
+            Err(e) if attempt < 3 && again(&e) => {
                 if !crate::http::wait_for_retry(crate::http::retry_delay(attempt, after), Some(cancel)) {
                     return Err(Error::Canceled);
                 }
@@ -598,14 +613,22 @@ fn retry<T>(cancel: &AtomicBool, again: impl Fn(&str) -> bool, mut f: impl FnMut
     }
 }
 
+/// The error for a playlist or segment the server did not give: `Expired` when a fresh address may help.
+fn refused(status: u16, what: &str) -> Error {
+    match status {
+        403 | 410 => Error::Expired(status),
+        _ => Error::Failed(format!("HTTP {status} for HLS {what}")),
+    }
+}
+
 /// Fetch a playlist, retrying a few times: some CDNs (Dailymotion) answer 403 intermittently.
 fn playlist(client: &Http, url: &str, headers: &[(String, String)], cancel: &AtomicBool) -> Result<crate::http::Page, Error> {
     let h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    retry(cancel, |_| true, |after| {
+    retry(cancel, again, |after| {
         let page = client.get(url, &h)?;
         if page.status >= 400 {
             *after = page.retry_after;
-            return Err(Error::Failed(format!("HTTP {} for HLS playlist", page.status)));
+            return Err(refused(page.status, "playlist"));
         }
         Ok(page)
     })
@@ -696,9 +719,17 @@ impl Drop for Removed {
     }
 }
 
+/// Remove the segments a crashed run spilled into `work`, a folder only this job uses.
+pub fn remove_spills(work: &Path) {
+    let Ok(rd) = std::fs::read_dir(work) else { return };
+    for e in rd.flatten().filter(|e| e.file_name().to_string_lossy().contains(".seg")) {
+        let _ = std::fs::remove_file(e.path());
+    }
+}
+
 impl Spill {
     // Never truncate another download’s spill or follow a pre-existing symlink.
-    // shortcut: a crash leaves its spill files beside the output, as nothing reclaims `.seg` names; upgrade when the state file records spills so a resume or sweep removes them.
+    // A crash leaves its spill files; the job's next run removes them (`remove_spills`).
     fn create(dest: &Path, i: usize) -> Result<Spill, Error> {
         static N: AtomicU64 = AtomicU64::new(0);
         loop {
@@ -880,13 +911,13 @@ fn decrypt(buf: &mut Buf, key: &[u8], iv: [u8; 16]) -> Result<(), Error> {
 }
 
 fn fetch_bytes(client: &Http, seg: &hls::Segment, headers: &[(String, String)], cancel: &AtomicBool, buf: &mut Buf, sink: &mut dyn Sink) -> Result<(), Error> {
-    retry(cancel, |_| true, |after| {
+    retry(cancel, again, |after| {
         buf.len = 0; // a retry keeps the blocks it was lent
         let range = seg.range.map(|(off, len)| (off, Some(off + len - 1)));
         let mut s = client.open(&seg.url, headers, range)?;
         if s.status >= 400 {
             *after = s.retry_after;
-            return Err(Error::Failed(format!("HTTP {} for HLS segment", s.status)));
+            return Err(refused(s.status, "segment"));
         }
         if range.is_some() && s.status != 206 {
             return Err(Error::Failed("server ignored the HLS byte range".into()));
@@ -1060,18 +1091,19 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
     if pl.segments.is_empty() {
         return Err(Error::Failed("HLS playlist has no segments".into()));
     }
-    let state = beside(dest, "state");
+    let state_file = beside(dest, "state");
     let segs: Vec<_> = pl.init.iter().chain(&pl.segments).collect();
     let count = segs.len();
     let out = OpenOptions::new().create(true).write(true).truncate(false).open(dest)?;
     let available = out.metadata()?.len();
     // A stale checkpoint must never extend a missing or truncated file with zeroes.
-    let (first, len) = std::fs::read_to_string(&state)
+    let (first, len) = std::fs::read_to_string(&state_file)
         .ok()
         .and_then(|s| s.split_once(' ').and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.trim().parse::<u64>().ok()?))))
         .filter(|&(first, len)| first > 0 && first <= count && len > 0 && len <= available)
         .unwrap_or((0, 0));
     out.set_len(len)?;
+    let state = OpenOptions::new().create(true).write(true).truncate(false).open(&state_file)?;
     let mem = Memory::global();
     let run = Run {
         mem,
@@ -1148,7 +1180,8 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
                     n
                 }
             };
-            std::fs::write(&state, format!("{} {}", i + 1, len + n))?;
+            // One write over the last one, never an empty file in between: a crash or a full disk keeps the old position.
+            write_at(&state, format!("{:<48}", format!("{} {}", i + 1, len + n)).as_bytes(), 0)?;
             // The next segment may now go straight into the output, after these bytes.
             {
                 let mut q = run.queue.lock().unwrap();
@@ -1172,7 +1205,7 @@ fn fetch_all(client: &Http, pl: hls::MediaPlaylist, headers: &[(String, String)]
     // Also drops what a failed retry or an unfinished segment left past the end.
     run.out.set_len(run.queue.lock().unwrap().len)?;
     result?;
-    let _ = std::fs::remove_file(&state);
+    let _ = std::fs::remove_file(&state_file);
     let last = segs.last().map(|s| s.url.as_str()).unwrap_or("");
     let fmp4 = pl.init.is_some() || last.contains(".m4s") || last.contains(".mp4");
     Ok(if fmp4 { "mp4" } else { "ts" }.into())
@@ -1279,6 +1312,14 @@ pub fn small(client: &Http, url: &str, dest: &Path, cancel: &AtomicBool) -> Resu
         }
         Ok(client.get(u, headers)?)
     };
+    // Never half a file: one that exists is not fetched again.
+    let whole = |text: String| -> Result<(), Error> {
+        let tmp = beside(dest, "tmp");
+        std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, dest)).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.into()
+        })
+    };
     let page = get(url)?;
     if page.status >= 400 {
         return Err(Error::Failed(format!("subtitle download failed (HTTP {})", page.status)));
@@ -1301,14 +1342,12 @@ pub fn small(client: &Http, url: &str, dest: &Path, cancel: &AtomicBool) -> Resu
         if !merged.contains("-->") {
             return Err(Error::Failed("subtitle playlist has no cues".into()));
         }
-        std::fs::write(dest, merged)?;
-        return Ok(());
+        return whole(merged);
     }
     if page.body.trim().is_empty() {
         return Err(Error::Failed("subtitle download failed (empty file)".into()));
     }
-    std::fs::write(dest, page.body)?;
-    Ok(())
+    whole(page.body)
 }
 
 /// HLS and segmented DASH: downloaded segment by segment through `hls`.
@@ -1633,6 +1672,22 @@ mod tests {
     }
 
     #[test]
+    fn a_part_number_cut_short_is_not_taken_for_another() {
+        let body = bytes(super::PART as usize * 12 + 5, 3);
+        let (url, _, hits) = versioned(body.clone(), "\"v1\"");
+        let dir = folder("torn-record");
+        let dest = dir.join("media.mp4");
+        stopped_after_part_0(&dest, &body, "\"v1\"");
+        std::fs::write(super::beside(&dest, "parts"), "0 1").unwrap(); // died while writing "11 "
+        let mut f = crate::extract::file_format("x", &url, "mp4");
+        f.filesize = Some(body.len() as u64);
+        super::http(&crate::http::Http::new(), &f, &dest, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+        assert!(std::fs::read(&dest).unwrap() == body, "part 1 was never saved");
+        assert_eq!(hits.load(Ordering::SeqCst), 12, "part 0 is kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn streamed_resume_starts_over_when_the_file_changed() {
         let (old, new) = (bytes(300_000, 1), bytes(300_000, 2));
         for changed in [false, true] {
@@ -1829,6 +1884,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn writer_error_with_a_full_window_stops_workers_and_leaves_other_spill_files_alone() {
         // Unknown lengths force spills while the first segment holds the window open.
@@ -1837,7 +1893,8 @@ mod tests {
         let dir = folder("state-error");
         let dest = dir.join("v.ts");
         std::fs::write(dir.join("v.ts.seg1"), "keep").unwrap(); // not ours: another download's spill file
-        std::fs::create_dir(super::beside(&dest, "state")).unwrap(); // the state file can't be written
+        // The state file opens but can't be written: address 0 of this process is not mapped.
+        std::os::unix::fs::symlink("/proc/self/mem", super::beside(&dest, "state")).unwrap();
         let gate = Arc::new(AtomicBool::new(false));
         let rx = download(serve_gated(segs, "", Some(gate.clone())), dest.clone(), Arc::default());
         let t = std::time::Instant::now();

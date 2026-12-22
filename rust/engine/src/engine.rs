@@ -208,7 +208,8 @@ impl Engine {
     }
 
     /// Like [`Engine::changes_since`], but waits up to `timeout` for a change when there is none yet.
-    /// Progress counts as a change: it is published at most twice a second.
+    /// Progress counts as a change: it wakes this every two seconds (`PROGRESS_SAVE`), and a call that
+    /// returns for any reason carries what is in memory.
     pub fn wait_changes(&self, since: u64, timeout: Duration) -> crate::jobs::Changes {
         let deadline = Instant::now() + timeout;
         loop {
@@ -747,6 +748,7 @@ impl Engine {
             let _ = std::fs::remove_dir_all(&work);
         }
         std::fs::create_dir_all(&work)?;
+        download::remove_spills(&work);
 
         let total: Option<u64> = [&plan.single, &plan.video, &plan.audio]
             .iter()
