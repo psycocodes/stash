@@ -68,7 +68,7 @@ function fileTile(x, W, H, k) {
 }
 
 /* ---- state ---- */
-let ov, root, ctx, tree = { folders: [] }, panes = [], MENU = null, RS = null, NF = null, SM = 0, SQ = null, LP = 0, SA = 0, tid = 0, wasWide = false;
+let ov, root, ctx, tree = { folders: [] }, panes = [], MENU = null, RS = null, NF = null, SM = 0, SQ = null, opener = null, LP = 0, SA = 0, tid = 0, wasWide = false;
 const SOK = { new: 'newest', old: 'oldest', name: 'name', big: 'largest', type: 'type' };
 let SO = { k: 'new', ff: 1 }; try { const s = JSON.parse(localStorage.getItem('stash.vault.sort')); if (s && SOK[s.k]) SO = { k: s.k, ff: s.ff === 0 ? 0 : 1 } } catch { }
 let SMX = 333, SMY = 60;
@@ -81,6 +81,10 @@ export function mount(el, arg, c) {
   el.innerHTML = `<div class="vov"></div><div class="vfab"><button type="button" data-f="new" aria-label="New folder">${IC.plus}</button><button type="button" data-f="search" aria-label="Search">${IC.search}</button></div>`;
   ov = $('.vov', el);
   $('.vfab', el).onclick = e => { const b = e.target.closest('[data-f]'); if (b) b.dataset.f === 'new' ? newFolder() : openSearch() };
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && back()) return e.preventDefault();
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.vov [role=button]')) { e.preventDefault(); e.target.click() }
+  });
   build(arg || '');
   refresh(true);
   tid = setInterval(() => refresh(false), 5000);
@@ -158,7 +162,23 @@ function sorted(fs, xs) {
 
 /* ---- drawing ---- */
 function drawAll() { panes.forEach(p => draw(p, true)); drawOv() }
-function drawOv() { ov.innerHTML = overlays(); ov.classList.toggle('on', !!ov.innerHTML); $('.vfab', root).hidden = !!ov.innerHTML; wireMenu(ov); wireRS(ov); wireNF(ov); wireSearch(ov); SA = 0 }
+function drawOv() {
+  const was = !!ov.firstChild, a = document.activeElement, inside = ov.contains(a) ? selOf(a) : null;
+  if (!was) opener = selOf(a);
+  ov.innerHTML = overlays(); const open = !!ov.firstChild;
+  ov.classList.toggle('on', open); $('.vfab', root).hidden = open; panes.forEach(p => p.el.inert = open);
+  wireMenu(ov); wireRS(ov); wireNF(ov); wireSearch(ov); SA = 0;
+  // Focus goes into what opened, stays on the same control through a redraw, and returns on closing.
+  const to = open ? (inside && $(inside, ov)) || ((!was || inside) && $('.mn button,.shw button,.shw [role=button]', ov)) : was && opener && $(opener, root);
+  if (to) to.focus({ preventScroll: true });
+}
+/** A selector that finds the same control again after a redraw. */
+function selOf(e) {
+  if (!e || !root.contains(e)) return null;
+  if (e.id) return '#' + CSS.escape(e.id);
+  const at = ['data-p', 'data-h', 'data-f', 'data-mi', 'data-s', 'data-m', 'data-g', 'data-a', 'data-k', 'data-v', 'data-sf', 'data-sp'].find(n => e.hasAttribute(n));
+  return at ? `[${at}="${CSS.escape(e.getAttribute(at))}"]` : null;
+}
 const NONE = { Video: 'No video here.', Audio: 'No audio here.', GIF: 'No GIFs here.', Playlists: 'No playlists here.', Folders: 'No folders here.' };
 const btn = (a, label, icon) => ({ a, label, icon });
 function draw(p, quiet) {

@@ -172,6 +172,7 @@ function fill(box, list) {
 
 function render(first, arriving) {
   const v = $('.view', root); if (!v) return;
+  const held = heldFocus();
   const g = groups(), all = store.top();
   const run = g.spot.length, wait = g.next.length, none = store.ready && !all.length;
   const canPause = all.some(j => ['queued', 'running'].includes(j.state) && !j.live), canResume = !canPause && all.some(j => j.state === 'paused');
@@ -205,12 +206,25 @@ function render(first, arriving) {
   let step = 0;
   for (const e of nodes.values()) if (e._new) { e._new = false; if ((!first || arriving) && !reduced()) e.animate([{ opacity: 0, transform: 'translateX(-28px)' }, { opacity: 1, transform: 'none' }], { duration: 480, delay: 50 * Math.min(step++, 6), easing: EASE_IN, fill: 'backwards' }) }
 
+  if (held) refocus(held);
   root.classList.toggle('none', none);
   root.classList.toggle('split', ctx.wide() && !none);
   $('.empty', root).classList.toggle('on', none);
   mini(L, g.spot);
   askFolder(g.needs);
   if (ctx.wide() && !none) showDetail(g); else if (detail != null) { job.unmount(); detail = null; $('.dpane', root).innerHTML = '' }
+}
+
+/** A pressed control keeps the focus when its download moves between the card, a lane and a section. */
+function heldFocus() {
+  const a = document.activeElement, item = $('.view', root).contains(a) && a.closest('[data-id]');
+  return item ? { id: +item.dataset.id, act: a.dataset.act } : null;
+}
+function refocus({ id, act }) {
+  const e = leadId === id ? $('.pz.lead', root) : nodes.get(id), a = document.activeElement;
+  if (!e || (e.contains(a) && a.dataset.act === act)) return;
+  const other = { pause: 'resume', resume: 'pause' }[act];
+  (act && ($(`[data-act="${act}"]`, e) || (other && $(`[data-act="${other}"]`, e))) || $('.hd,.hit', e))?.focus({ preventScroll: true });
 }
 
 /* ---- links the last stash skipped ---- */
