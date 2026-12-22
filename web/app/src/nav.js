@@ -21,8 +21,9 @@ export function createNav(app, go, tick) {
   const rail = () => app.classList.contains('rail');
   let sel = 0, aim = 0, pos = 0, spd = 0, press = 0, dim = 0, down = false, drag = false, raf = 0, last = 0, moved = false;
 
-  // Where tab i sits, along the bar or down the rail, in the nav's own px.
-  const spot = i => { const a = tabs[0], b = tabs[1], v = rail() ? a.offsetTop : a.offsetLeft, step = (rail() ? b.offsetTop : b.offsetLeft) - v; return { at: v + i * step, step, size: rail() ? a.offsetHeight : a.offsetWidth } };
+  // Where tab i sits, along the bar or down the rail, in the nav's own px. Offsets are whole px, so the step is
+  // taken over the whole bar: from two neighbours the error would add up to the last tab.
+  const spot = i => { const a = tabs[0], n = tabs.length - 1, b = tabs[n], v = rail() ? a.offsetTop : a.offsetLeft, step = ((rail() ? b.offsetTop : b.offsetLeft) - v) / n; return { at: v + i * step, step, size: rail() ? a.offsetHeight : a.offsetWidth } };
   function place(el, i, extra = '') {
     const { at, size } = spot(i), r = rail(), own = r ? el.offsetHeight : el.offsetWidth, d = at + (size - own) / 2;
     el.style.transform = `translate${r ? 'Y' : 'X'}(${d}px) ${extra}`;
