@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash · Stash away the internet</title>
+<meta name="claude:search" content="Opening screen of a landing page for stash, a personal downloader. Loose pieces of a made-up internet (a video, a song, a photo, a playlist, a GIF and a post) float on a dark dotted page; tapping one sends it into a single folder and explains what stash did. When all are stashed, the folder opens to the download.">
+<meta name="description" content="stash saves videos, songs, photos and playlists from a link to your own device.">
+<style>
+@font-face{font-family:Geist;src:url(fonts/Geist.ttf) format("truetype");font-weight:100 900;font-display:swap}
+@font-face{font-family:'Geist Mono';src:url(fonts/GeistMono.ttf) format("truetype");font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;
+  --bg:#0b0b0b;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;--ln:#262626;--hl:#ffffff12;
+  --video:#ff6b5e;--audio:#5fd39a;--photo:#7fa8ff;--gif:#ffc466;--list:#b08cff;--acc:#9FF0E4;
+  --in:cubic-bezier(.2,.8,.2,1);--mono:'Geist Mono',ui-monospace,monospace;
+  --k:1;--fw:calc(220px * var(--k) + 30px)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:4px}
+.stage{position:fixed;inset:0;overflow:hidden;
+  background-image:radial-gradient(circle,#ffffff14 1.15px,transparent 1.4px);background-size:20px 20px;background-position:center}
+
+/* header */
+.top{position:absolute;left:0;right:0;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) clamp(16px,3vw,32px) 0}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;letter-spacing:-.02em}
+.get{border:0;cursor:pointer;background:none;color:var(--t2);font-size:14.5px;height:44px;padding:0 4px;display:flex;align-items:center;gap:6px;text-decoration:underline;text-decoration-color:#4a4a4a;text-underline-offset:4px}
+.get:hover{color:var(--tx)}
+
+/* the words in the middle */
+.copy{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);width:min(680px,88vw);text-align:center;z-index:5;pointer-events:none;transition:opacity .45s var(--in)}
+h1{margin:0;font-size:clamp(44px,7.4vw,112px);line-height:.92;letter-spacing:-.05em;font-weight:600;text-wrap:balance}
+.sub{margin:22px auto 0;max-width:30em;color:var(--t2);font-size:clamp(16px,1.35vw,18.5px);text-wrap:pretty}
+.sub b{color:var(--tx);font-weight:500}
+.copy .skip{pointer-events:auto;margin-top:18px;border:0;background:none;cursor:pointer;color:var(--t3);font-size:14.5px;height:44px;padding:0 8px;text-decoration:underline;text-decoration-color:#444;text-underline-offset:4px}
+.copy .skip:hover{color:var(--tx)}
+.copy.done h1 .a{display:none}.copy h1 .b{display:none}.copy.done h1 .b{display:inline}
+
+/* the loose bits of the internet */
+.bit{position:absolute;left:var(--x);top:var(--y);width:calc(var(--w) * 1px * var(--k));font-size:max(9px,calc(14px * var(--k)));
+  transform:translate(-50%,-50%) rotate(var(--r));border:0;padding:0;margin:0;background:none;border-radius:1.2em;text-align:left;cursor:pointer;z-index:8;
+  transition:transform .35s var(--in),filter .35s;-webkit-tap-highlight-color:transparent;animation:drift 9s ease-in-out infinite alternate;animation-delay:var(--d,0s)}
+@keyframes drift{to{translate:0 calc(var(--dy,6) * 1px)}}
+.bit:hover,.bit:focus-visible{transform:translate(-50%,-50%) rotate(var(--r)) scale(1.035);z-index:9}
+.bit .pic,.bit .stack,.bit .img,.bit .link,.bit .meta,.bit .wave,.bit .who{display:block}
+.bit .link,.bit .wave,.bit .who{display:flex}
+.bit .card{display:block;border-radius:1.2em;background:#141414;box-shadow:inset 0 0 0 1px #ffffff10,0 1.6em 3em -1.4em #000,0 .3em 1em -.4em #000c;overflow:hidden;position:relative}
+.bit .card::before{content:'';position:absolute;left:1.2em;right:1.2em;top:0;height:2px;border-radius:0 0 2px 2px;background:var(--c);z-index:2}
+.bit .link{display:flex;align-items:center;gap:.45em;padding:.55em .85em;font:500 .74em/1 var(--mono);color:var(--t3);border-bottom:1px solid #1f1f1f;white-space:nowrap;overflow:hidden}
+.bit .link span{overflow:hidden;text-overflow:ellipsis}
+.bit .meta{padding:.65em .9em .8em}
+.bit .meta b{display:block;font-size:1em;font-weight:500;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bit .meta small{display:block;font:500 .76em var(--mono);color:var(--t3);margin-top:.15em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{position:absolute;right:.7em;bottom:.7em;z-index:3;display:flex;align-items:center;gap:.35em;font:600 .82em/1 Geist,sans-serif;background:var(--tx);color:#0b0b0b;border-radius:99px;padding:.55em .8em;opacity:0;transform:translateY(.3em);transition:opacity .25s var(--in),transform .25s var(--in);pointer-events:none}
+.bit:hover .pill,.bit:focus-visible .pill,.bit.hint .pill{opacity:1;transform:none}
+.bit.gone{visibility:hidden;pointer-events:none}
+
+/* video */
+.vid .pic{aspect-ratio:16/9;position:relative;background:linear-gradient(#24303d,#41352f 55%,#16120f)}
+.vid .pic svg{position:absolute;inset:0;width:100%;height:100%}
+.vid .bar{position:absolute;left:.8em;right:.8em;bottom:.7em;display:flex;align-items:center;gap:.6em;font:500 .72em var(--mono);color:#fff}
+.vid .bar i{flex:1;height:3px;border-radius:2px;background:#ffffff40;position:relative}
+.vid .bar i::after{content:'';position:absolute;left:0;top:0;bottom:0;width:43%;border-radius:2px;background:var(--video)}
+.vid .play{position:absolute;left:50%;top:44%;width:2.9em;height:2.9em;border-radius:50%;transform:translate(-50%,-50%);background:#0009;display:grid;place-items:center}
+/* song */
+.song .wave{display:flex;align-items:center;gap:2px;height:3.6em;padding:0 .9em}
+.song .wave i{flex:1;border-radius:2px;background:#3a3a3a}
+.song .wave i.p{background:var(--audio)}
+/* photo */
+.photo .pic{aspect-ratio:4/5;background:linear-gradient(#9cb8e8,#c6b6c9 46%,#2c4566 47%,#14243a)}
+.photo .pic svg{display:block;width:100%;height:100%}
+/* playlist */
+.list .stack{position:relative;aspect-ratio:16/8.4;margin:.8em .9em 0}
+.list .stack i{position:absolute;left:0;right:0;top:0;aspect-ratio:16/9;border-radius:.8em;box-shadow:0 .4em 1em -.4em #000,inset 0 0 0 1px #ffffff14}
+.list .stack i:nth-child(1){transform:translate(.9em,-.2em) scale(.9);background:linear-gradient(135deg,#3a2f56,#1a1626);opacity:.7}
+.list .stack i:nth-child(2){transform:translate(.45em,.15em) scale(.95);background:linear-gradient(135deg,#4e3c78,#221b33);opacity:.85}
+.list .stack i:nth-child(3){transform:translateY(.5em);background:linear-gradient(135deg,#7b62c4,#2a2142)}
+.list .stack i:nth-child(3)::after{content:'12';position:absolute;right:.5em;bottom:.45em;font:600 .78em var(--mono);background:#000a;border-radius:.35em;padding:.15em .4em}
+/* gif */
+.gif .pic{aspect-ratio:1;display:grid;place-items:center;background:#1d1a14}
+.gif canvas{width:72%;image-rendering:pixelated}
+.gif .tag{position:absolute;left:.7em;top:2.6em;font:600 .7em var(--mono);color:#0b0b0b;background:var(--gif);border-radius:.3em;padding:.15em .4em}
+/* post */
+.post .who{display:flex;align-items:center;gap:.6em;padding:.9em .9em 0}
+.post .av{width:2.2em;height:2.2em;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd9a8,#e07a52 55%,#6b2d1d)}
+.post .who b{font-size:.92em;font-weight:600}.post .who small{display:block;font:500 .74em var(--mono);color:var(--t3)}
+.post p{margin:.7em .9em .8em;font-size:.95em;line-height:1.4;color:#dcdcd8}
+.post .img{display:none!important;margin:0 .9em .9em;aspect-ratio:16/10;border-radius:.8em;background:radial-gradient(60% 70% at 70% 35%,#f3c46a,#c9672e 45%,#3b1c12 80%)}
+
+/* the folder */
+.fold{--fw:calc(220px * var(--k) + 30px);position:absolute;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));width:var(--fw);transform:translateX(-50%);z-index:12;perspective:520px;transition:left .6s var(--in)}
+.fold .shape{position:relative;aspect-ratio:1/.78}
+.fold .back{position:absolute;left:0;right:0;top:0;height:52%}
+.fold .back svg{display:block;width:100%;height:100%}
+.fold .sleeve{position:absolute;left:0;right:0;top:calc(28% - 10px);bottom:0;border-radius:16px;background:linear-gradient(#3a3a3a,#262626);box-shadow:inset 0 1px 0 #ffffff1f;transition:transform .35s var(--in)}
+.fold .front{position:absolute;left:0;right:0;top:28%;bottom:0;border-radius:16px;background:#1c1c1c;transform-origin:50% 100%;transform:rotateX(-1deg);transition:transform .35s var(--in);padding:.75em .9em .7em;display:flex;flex-direction:column;box-shadow:inset 0 1px 0 #ffffff0d}
+.fold.gulp .front{transform:rotateX(-18deg)}
+.fold.gulp .sleeve{transform:translateY(-5px)}
+.fold .row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.fold b{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.fold small{display:block;font-size:12px;color:var(--t3)}
+.fold .dots{display:flex;gap:4px;margin-top:auto}
+.fold .dots i{width:7px;height:7px;border-radius:50%;background:#333;transition:background .3s}
+.fold .bot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:6px}
+.fold .cnt{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1}
+.fold .cnt small{display:inline;font-size:12px;font-weight:400;margin-left:4px}
+.fold .sz{font:500 11.5px var(--mono);color:var(--t3)}
+.say{position:absolute;left:50%;bottom:calc(44px + env(safe-area-inset-bottom) + var(--fw) * .78);transform:translateX(-50%);z-index:13;width:max-content;max-width:min(420px,90vw);text-align:center;font-size:14.5px;color:var(--tx);background:#161616;box-shadow:inset 0 0 0 1px #ffffff12;border-radius:14px;padding:9px 14px;opacity:0;transition:opacity .3s var(--in),transform .3s var(--in);pointer-events:none}
+.say.on{opacity:1}
+.say em{font-style:normal;color:var(--t3)}
+
+/* the end: a card comes up out of the folder */
+.out{--fw:calc(220px * var(--k) + 30px);position:absolute;left:50%;bottom:calc(40px + env(safe-area-inset-bottom) + var(--fw) * .78);width:min(440px,calc(100vw - 32px));transform:translate(-50%,90px) scale(.55);transform-origin:50% 100%;opacity:0;z-index:20;pointer-events:none;
+  background:linear-gradient(#1e1e1e,#151515);border-radius:24px;padding:20px;box-shadow:inset 0 0 0 1px #ffffff12,inset 0 1px 0 #ffffff14,0 40px 80px -30px #000;transition:transform .7s var(--in),opacity .5s var(--in)}
+.out.on{transform:translate(-50%,0) scale(1);opacity:1;pointer-events:auto}
+.out .lbl{font-size:13px;color:var(--t3)}
+.out h2{margin:4px 0 14px;font-size:24px;letter-spacing:-.025em;font-weight:600}
+.dl{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:52px;border-radius:26px;border:0;cursor:pointer;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:16px}
+.dl small{font:500 12px var(--mono);color:#555}
+.others{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.others button{border:0;cursor:pointer;background:#232323;color:var(--t2);font-size:13.5px;height:40px;padding:0 13px;border-radius:99px}
+.others button:hover{color:var(--tx);background:#2b2b2b}
+.again{display:block;margin:10px auto -6px;border:0;background:none;cursor:pointer;color:var(--t3);font-size:13.5px;height:44px;text-decoration:underline;text-decoration-color:#444;text-underline-offset:4px}
+.fold.done{left:50%}
+.stage.done .say{display:none}
+.copy.done{top:24%}
+.copy.done .sub{max-width:24em}
+.toast{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top));transform:translate(-50%,-8px);opacity:0;background:var(--tx);color:#0b0b0b;font-weight:500;font-size:14px;padding:10px 16px;border-radius:99px;z-index:40;transition:opacity .25s,transform .25s var(--in);pointer-events:none}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* where the bits sit: wide screens */
+#b-vid{--x:19%;--y:25%;--w:330;--r:-3deg;--dy:7}
+#b-photo{--x:82%;--y:27%;--w:200;--r:3.5deg;--dy:-6;--d:-2s}
+#b-post{--x:38%;--y:11%;--w:240;--r:1.5deg;--dy:5;--d:-4s}
+#b-song{--x:17%;--y:72%;--w:300;--r:2deg;--dy:-5;--d:-1s}
+#b-list{--x:81%;--y:72%;--w:270;--r:-2.5deg;--dy:6;--d:-3s}
+#b-gif{--x:64%;--y:13%;--w:150;--r:-4deg;--dy:-7;--d:-5s}
+/* phones: bits around the words, folder at the bottom */
+@media (max-width:640px){
+  :root{--k:.56}
+  .copy.done{top:23%}
+  .copy{top:45%}
+  h1{font-size:clamp(40px,12.4vw,60px)}
+  .sub{font-size:15px;margin-top:14px}
+  .copy .skip{margin-top:8px}
+  #b-vid{--x:29%;--y:19%;--w:290;--r:-4deg}
+  #b-gif{--x:65%;--y:11%;--w:120;--r:4deg}
+  #b-photo{--x:84%;--y:22%;--w:140;--r:5deg}
+  #b-song{--x:25%;--y:67%;--w:250;--r:2.5deg}
+  #b-list{--x:76%;--y:67%;--w:230;--r:-3deg}
+  #b-post{--x:24%;--y:85%;--w:200;--r:-5deg}
+  .fold{left:70%}
+}
+@media (max-width:640px) and (max-height:720px){:root{--k:.52}}
+@media (min-width:1101px) and (max-width:1320px){:root{--k:.88}}
+@media (min-width:641px) and (max-width:1100px){:root{--k:.74}}
+@media (prefers-reduced-motion:reduce){
+  .bit{animation:none}
+  *,*::before,*::after{transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="top">
+    <div class="brand"><svg width="18" height="22" viewBox="0 0 22 26" aria-hidden="true" id="mark"></svg>stash</div>
+    <button class="get" type="button" id="get">Get stash</button>
+  </div>
+
+  <div class="copy" id="copy">
+    <h1><span class="a">Stash away the internet.</span><span class="b">The internet, stashed.</span></h1>
+    <p class="sub" id="sub">stash saves <b>videos, songs, photos and whole playlists</b> from a link, straight to your phone or computer. <span id="how">Tap anything here to stash it.</span></p>
+    <button class="skip" type="button" id="skip">Skip to the download</button>
+  </div>
+
+  <div id="bits"></div>
+
+  <div class="say" id="say" role="status" aria-live="polite"></div>
+  <div class="fold" id="fold" aria-hidden="true">
+    <div class="shape"><div class="back"><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3aa69b"/><stop offset=".55" stop-color="#1a5650"/><stop offset="1" stop-color="#0e2a27"/></linearGradient></defs><path d="M0 9 Q0 0 9 0 H55 Q59 0 61 4 L64 11 Q66 15 71 15 H91 Q100 15 100 24 V40 H0Z" fill="url(#fg)"/></svg></div><div class="sleeve"></div>
+      <div class="front"><div class="row"><div><b>stash</b><small id="fk">Empty</small></div></div>
+        <div class="dots" id="fdots"></div>
+        <div class="bot"><span class="cnt" id="fc">0<small>of 6</small></span><span class="sz" id="fs">0 MB</span></div></div></div>
+  </div>
+
+  <div class="out" id="out" role="dialog" aria-labelledby="out-h" aria-hidden="true">
+    <div class="lbl" id="out-l">Your internet, in one folder</div>
+    <h2 id="out-h">Get stash for Android</h2>
+    <button class="dl" type="button" id="dl">Download <small id="dls">APK · 24.0 MB</small></button>
+    <div class="others" id="others" aria-label="Other devices"></div>
+    <button class="again" type="button" id="again">Put everything back</button>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ARW=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]];
+$('#mark').innerHTML=ARW.map(([c,r])=>`<circle cx="${3+c*4}" cy="${3+r*4}" r="1.75" fill="#9FF0E4"/>`).join('');
+
+const DL='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>';
+const LNK='<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+const wave=(n,p)=>Array.from({length:n},(_,i)=>{const h=18+Math.abs(Math.sin(i*1.7)*52+Math.sin(i*.43)*30);return `<i class="${i<n*p?'p':''}" style="height:${Math.min(100,h)}%"></i>`}).join('');
+
+// each bit: what it is, what stash does with it, and the line that explains it
+const BITS=[
+ {id:'vid',c:'var(--video)',kind:'video',mb:94,link:'watch?v=x7Lr2kQf9aE',
+  say:'<b>Video saved.</b> <em>stash picked the best picture, with its sound.</em>',
+  html:`<span class="link">${LNK}<span>watch?v=x7Lr2kQf9aE</span></span><span class="pic"><svg viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true"><circle cx="112" cy="48" r="13" fill="#f6c48a" opacity=".85"/><path d="M0 62 C30 50 52 58 74 52 S120 44 160 56 V90 H0Z" fill="#1b1714"/><path d="M0 74 C40 64 80 72 110 66 S150 62 160 66 V90 H0Z" fill="#0e0c0b"/></svg><span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></span><span class="bar"><span>1:48</span><i></i><span>4:12</span></span></span><span class="meta"><b>Morning run, Lisbon</b><small>Video · 1080p</small></span>`},
+ {id:'photo',c:'var(--photo)',kind:'photo',mb:6.2,link:'p/Cq8ewlLtn2',
+  say:'<b>Photo saved</b> <em>at its full size, not a screenshot.</em>',
+  html:`<span class="link">${LNK}<span>p/Cq8ewlLtn2</span></span><span class="pic"><svg viewBox="0 0 80 100" preserveAspectRatio="none" aria-hidden="true"><circle cx="58" cy="30" r="7" fill="#fff4dc" opacity=".9"/><path d="M0 47 H80 V100 H0Z" fill="#2c4566"/><path d="M0 56 C20 52 34 60 52 55 S72 52 80 54 V100 H0Z" fill="#1d3352"/><path d="M0 70 C26 64 46 74 80 66 V100 H0Z" fill="#14243a"/><path d="M8 47 h64" stroke="#ffffff55" stroke-width=".6"/></svg></span><span class="meta"><b>Low tide</b><small>Photo · 4032×5040</small></span>`},
+ {id:'post',c:'var(--gif)',kind:'post',mb:3.8,link:'status/18233019',
+  say:'<b>Post saved.</b> <em>In any app, tap Share, then stash. Same result.</em>',
+  html:`<span class="link">${LNK}<span>status/1823301977</span></span><span class="who"><span class="av"></span><span><b>Marisol</b><small>@marisol.cooks</small></span></span><p>Tried every pasta shape. This one wins.</p><span class="img"></span>`},
+ {id:'gif',c:'var(--gif)',kind:'GIF',mb:1.1,link:'gifs/blink-blink',
+  say:'<b>GIF saved as a GIF,</b> <em>so it still loops.</em>',
+  html:`<span class="link">${LNK}<span>gifs/blink</span></span><span class="pic"><canvas width="16" height="16" id="gifcv"></canvas></span><span class="tag">GIF</span>`},
+ {id:'song',c:'var(--audio)',kind:'song',mb:56.3,link:'nightbus/late-set-live',
+  say:'<b>Song saved,</b> <em>and filed in Music because it is audio.</em>',
+  html:`<span class="link">${LNK}<span>nightbus/late-set-live</span></span><span class="wave">${wave(44,.38)}</span><span class="meta"><b>Late set (live)</b><small>Audio · 58:40</small></span>`},
+ {id:'list',c:'var(--list)',kind:'playlist',mb:612,link:'playlist?list=PLsynth',
+  say:'<b>All 12 videos queued.</b> <em>Three download at a time.</em>',
+  html:`<span class="link">${LNK}<span>playlist?list=PLsynth</span></span><span class="stack"><i></i><i></i><i></i></span><span class="meta"><b>Synth basics</b><small>Playlist · 12 videos</small></span>`},
+];
+$('#bits').innerHTML=BITS.map(b=>`<button type="button" class="bit ${b.id}" id="b-${b.id}" style="--c:${b.c}" aria-label="Stash this ${b.kind}"><span class="card">${b.html}<span class="pill">${DL}Stash</span></span></button>`).join('');
+$('#fdots').innerHTML=BITS.map(b=>`<i data-k="${b.id}"></i>`).join('');
+
+// the GIF: a small pixel blob that blinks and bobs
+(()=>{const cv=$('#gifcv'),x=cv.getContext('2d');let f=0;
+ const body=['......####......','....########....','...##########...','..############..','..############..','.##############.','.##############.','.##############.','.##############.','..############..','..############..','...##########...'];
+ const draw=()=>{x.clearRect(0,0,16,16);const bob=f%8<4?0:1,blink=f%20>17;x.fillStyle='#ffc466';
+  body.forEach((row,r)=>[...row].forEach((ch,c)=>{if(ch==='#')x.fillRect(c,r+2+bob,1,1)}));
+  x.fillStyle='#1d1a14';if(blink){x.fillRect(5,7+bob,2,1);x.fillRect(9,7+bob,2,1)}else{x.fillRect(5,6+bob,2,2);x.fillRect(9,6+bob,2,2)}
+  x.fillRect(7,10+bob,2,1);f++};
+ draw();if(!RM)setInterval(draw,140)})();
+
+/* ---- stashing ---- */
+const fold=$('#fold'),say=$('#say'),total=BITS.length;let n=0,mb=0,busy=0,sayT;
+const fmt=m=>m>=100?Math.round(m)+' MB':m.toFixed(1)+' MB';
+function tell(h){say.innerHTML=h;say.classList.add('on');clearTimeout(sayT);sayT=setTimeout(()=>say.classList.remove('on'),3200)}
+function count(b){n++;mb+=b.mb;$('#fc').innerHTML=`${n}<small>of ${total}</small>`;$('#fs').textContent=fmt(mb);$('#fk').textContent=n===total?'Everything':n+' saved';
+  const d=$(`#fdots i[data-k="${b.id}"]`);d.style.background=getComputedStyle(document.body).getPropertyValue(b.c.slice(4,-1))||'#fff';
+  fold.classList.add('gulp');setTimeout(()=>fold.classList.remove('gulp'),340);
+  document.title=n===total?'stash · Stash away the internet':`(${n}) stash · Stash away the internet`}
+function stash(el,quiet){
+  if(el.classList.contains('gone'))return Promise.resolve();
+  const b=BITS.find(x=>'b-'+x.id===el.id);el.classList.remove('hint');
+  const r=el.getBoundingClientRect(),f=fold.querySelector('.shape').getBoundingClientRect();
+  const dx=f.left+f.width/2-(r.left+r.width/2),dy=f.top+f.height*.42-(r.top+r.height/2);
+  busy++;
+  const fin=()=>{el.classList.add('gone');count(b);if(!quiet)tell(b.say);busy--;if(n===total)setTimeout(finish,RM?0:quiet?250:900)};
+  if(RM){fin();return Promise.resolve()}
+  // a calm move into the folder: it lifts a little, travels, and shrinks into the opening
+  const rot=getComputedStyle(el).getPropertyValue('--r').trim()||'0deg';
+  const a=el.animate([
+    {transform:`translate(-50%,-50%) rotate(${rot}) scale(1)`,opacity:1},
+    {transform:`translate(calc(-50% + ${dx*.12}px),calc(-50% + ${dy*.72}px)) rotate(0deg) scale(.6)`,opacity:1,offset:.5},
+    {transform:`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px)) rotate(0deg) scale(.08)`,opacity:.15}],
+    {duration:quiet?620:820,easing:'cubic-bezier(.45,0,.2,1)',fill:'forwards'});
+  el.style.animation='none';el.style.zIndex=11;
+  return a.finished.then(fin);
+}
+$$('.bit').forEach(el=>el.addEventListener('click',()=>stash(el)));
+
+let ended=false;
+function finish(){if(ended)return;ended=true;
+  $('#copy').classList.add('done');$('#stage').classList.add('done');$('#sub').dataset.was=$('#sub').innerHTML;$('#sub').innerHTML='That is stash: any link, saved to your device and sorted into the right folder.';
+  $('#skip').hidden=true;fold.classList.add('done');const o=$('#out');o.classList.add('on');o.setAttribute('aria-hidden','false');setTimeout(()=>$('#dl').focus({preventScroll:true}),RM?0:500)}
+function all(){const left=$$('.bit:not(.gone)');if(!left.length){finish();return}
+  left.forEach((el,i)=>setTimeout(()=>stash(el,true),RM?0:i*110))}
+$('#skip').addEventListener('click',all);$('#get').addEventListener('click',all);
+$('#again').addEventListener('click',()=>{ended=false;n=0;mb=0;$('#copy').classList.remove('done');$('#stage').classList.remove('done');if($('#sub').dataset.was)$('#sub').innerHTML=$('#sub').dataset.was;$('#skip').hidden=false;
+  const o=$('#out');o.classList.remove('on');o.setAttribute('aria-hidden','true');fold.classList.remove('done');$('#fc').innerHTML=`0<small>of ${total}</small>`;$('#fs').textContent='0 MB';$('#fk').textContent='Empty';
+  $$('#fdots i').forEach(i=>i.style.background='');$$('.bit').forEach(el=>{el.getAnimations().forEach(a=>a.cancel());el.style.animation='';el.style.zIndex='';el.classList.remove('gone')});
+  document.title='stash · Stash away the internet';$('.bit').focus({preventScroll:true})});
+
+// keys: S stashes the next piece
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key.toLowerCase()==='s'){const el=$('.bit:not(.gone)');if(el)stash(el)}});
+
+// a first hint on one piece, so people see it can be tapped
+if(!RM)setTimeout(()=>{if(n===0){const h=$('#b-vid');h.classList.add('hint');setTimeout(()=>h.classList.remove('hint'),2600)}},1600);
+
+/* ---- the download for this device ---- */
+const DEV={and:['Android','APK · 24.0 MB'],desk:['Linux','tar.gz · 13.3 MB'],cli:['the terminal','Linux · Windows'],ext:['your browser','Chrome · Firefox'],web:['the web','zip · 0.4 MB']};
+const ua=navigator.userAgent,me=/Android/i.test(ua)?'and':/Windows/i.test(ua)?'cli':/Linux|X11/i.test(ua)?'desk':'and';
+const show=k=>{$('#out-h').textContent='Get stash for '+DEV[k][0];$('#dls').textContent=DEV[k][1];
+  $('#others').innerHTML=Object.keys(DEV).filter(x=>x!==k).map(x=>`<button type="button" data-k="${x}">${DEV[x][0][0].toUpperCase()+DEV[x][0].slice(1)}</button>`).join('');
+  $$('#others button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.k)))};
+show(me);
+const toast=$('#toast');let tt;
+$('#dl').addEventListener('click',()=>{toast.textContent='This link goes live with the first release.';toast.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>toast.classList.remove('on'),2400)});
+window.__stash={all,stash};
+}
+</script>
+</body>
+</html>
