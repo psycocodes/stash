@@ -9,12 +9,13 @@ const MARK=S.MARK;
 const clamp=(v,a=0,b=1)=>v<a?a:v>b?b:v;
 const ease=k=>1-Math.pow(1-k,3);
 const narrow=()=>innerWidth<900;
+const LIGHT=S.THEME==='light';
 
 /* ---------------------------------------------------------------- the thread */
 const tb=document.getElementById('tback'),tf=document.getElementById('tfront');
 const cb=tb.getContext('2d'),cf=tf.getContext('2d');
 let VW=0,VH=0,dpr=1;
-let pins=[],pts=null,n=0,pinIdx=[],layer=null,cumY=null,heroEnd=0,reveal=0,auto=null,rowIdx=[],endIdx=0;
+let pins=[],pts=null,n=0,pinIdx=[],layer=null,cumY=null,heroEnd=0,reveal=0,rowIdx=[],endIdx=0;
 let disp=null,vel=null,grab=null,springing=[],dirty=true;
 function tsize(){dirty=true;VW=innerWidth;VH=innerHeight;dpr=Math.min(devicePixelRatio||1,2);for(const c of [tb,tf]){c.width=VW*dpr;c.height=VH*dpr;c.style.width=VW+'px';c.style.height=VH+'px'}}
 function docRect(el){const r=el.getBoundingClientRect();return{x:r.left+scrollX,y:r.top+scrollY,w:r.width,h:r.height}}
@@ -58,7 +59,7 @@ function springs(dt){const k=210,c=5.2;springing=springing.filter(([a,b])=>{let 
 
 function stroke(ctx,run,ox,oy){ctx.beginPath();ctx.moveTo(run[0]-ox,run[1]-oy);for(let i=2;i<run.length;i+=2)ctx.lineTo(run[i]-ox,run[i+1]-oy)}
 function drawRuns(ctx,runs,ox,oy){ctx.lineCap='round';ctx.lineJoin='round';
- ctx.strokeStyle='rgba(0,0,0,.55)';ctx.lineWidth=3;for(const r of runs){stroke(ctx,r,ox-1.2,oy-2);ctx.stroke()}
+ ctx.strokeStyle=LIGHT?'rgba(30,20,15,.14)':'rgba(0,0,0,.55)';ctx.lineWidth=LIGHT?2.2:3;for(const r of runs){stroke(ctx,r,ox-1.2,oy-2);ctx.stroke()}
  ctx.strokeStyle=RED;ctx.lineWidth=2;for(const r of runs){stroke(ctx,r,ox,oy);ctx.stroke()}
  ctx.strokeStyle='rgba(255,190,175,.55)';ctx.lineWidth=.8;ctx.setLineDash([1.6,3.2]);for(const r of runs){stroke(ctx,r,ox+.35,oy+.35);ctx.stroke()}ctx.setLineDash([])}
 let head={x:0,y:0,dx:0,dy:1};
@@ -68,7 +69,9 @@ function tdraw(){const ox=scrollX,oy=scrollY;for(const c of [cb,cf]){c.setTransf
   if(i===li+1){const f=lim-li;x=pts[li*2]+disp[li*2]+(x-pts[li*2]-disp[li*2])*f;y=pts[li*2+1]+disp[li*2+1]+(y-pts[li*2+1]-disp[li*2+1])*f}
   if(y<y0||y>y1){cur=null;continue}const L=layer[Math.min(i,n-1)];
   if(!cur||L!==curL){const nr=cur?[cur[cur.length-2],cur[cur.length-1]]:[];cur=nr;(L?runsB:runsF).push(cur);curL=L}cur.push(x,y)}
- drawRuns(cb,runsB.filter(r=>r.length>=4),ox,oy);drawRuns(cf,runsF.filter(r=>r.length>=4),ox,oy);
+ drawRuns(cb,runsB.filter(r=>r.length>=4),ox,oy);const rf=runsF.filter(r=>r.length>=4);drawRuns(cf,rf,ox,oy);
+ // a canvas cleared to nothing can keep showing its last picture in some browsers, so hide it when it has nothing to show
+ {const has=rf.length>0||!gl;if(has!==tf._has){tf._has=has;tf.style.visibility=has?'visible':'hidden'}}
  const f=lim-li,nx=Math.min(n-1,li+1);head.x=pts[li*2]+(pts[nx*2]-pts[li*2])*f+disp[li*2];head.y=pts[li*2+1]+(pts[nx*2+1]-pts[li*2+1])*f+disp[li*2+1];
  // direction of travel, from a little way back so the arrow turns smoothly
  const j=Math.max(0,li-9);let tx=head.x-pts[j*2],ty=head.y-pts[j*2+1];const m=Math.hypot(tx,ty);if(m>.5){head.dx=tx/m;head.dy=ty/m}
@@ -80,15 +83,15 @@ function initGL(){if(!S.webgl())return null;try{
  const renderer=new WebGLRenderer({canvas:acv,antialias:true,alpha:true,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(AS,AS,false);
  renderer.setClearColor(0,0);renderer.toneMapping=ACESFilmicToneMapping;renderer.toneMappingExposure=1.0;
  const scene=new Scene();const pm=new PMREMGenerator(renderer);
- {const st=new Scene();st.add(new Mesh(new BoxGeometry(30,30,30),new MeshBasicMaterial({color:0x1a1a1c,side:BackSide})));
+ {const st=new Scene();st.add(new Mesh(new BoxGeometry(30,30,30),new MeshBasicMaterial({color:LIGHT?0x3a3935:0x1a1a1c,side:BackSide})));
   const box=(w,h,x,y,z,ry,rx,k)=>{const m=new Mesh(new PlaneGeometry(w,h),new MeshBasicMaterial({color:new Color(k,k,k*.98),side:2}));m.position.set(x,y,z);m.rotation.set(rx,ry,0);st.add(m)};
   box(12,5,-6,9,6,.6,-1.0,9);box(22,2.6,0,4.6,15,Math.PI,.15,4);box(1.4,14,10,1,3,-1.3,0,7);box(16,1.2,0,-2,12,0,.2,3);box(2,10,-11,0,4,1.2,0,5);
   scene.environment=pm.fromScene(st,.02).texture}
  const key=new DirectionalLight(0xffffff,.9);key.position.set(-3,5,6);scene.add(key);scene.add(new AmbientLight(0xffffff,.35));
  const cam=new PerspectiveCamera(20,1,1,200);cam.position.set(0,0,60);
  const geo=new RoundedBoxGeometry(.88,.88,.88,4,.16);
- const body=new MeshPhysicalMaterial({color:0xE9E8E2,roughness:.26,metalness:0,clearcoat:1,clearcoatRoughness:.06,envMapIntensity:1.25});
- const tip=new MeshPhysicalMaterial({color:0x8A8983,roughness:.3,metalness:0,clearcoat:1,clearcoatRoughness:.1,envMapIntensity:1.1});
+ const body=new MeshPhysicalMaterial({color:LIGHT?0x141414:0xE9E8E2,roughness:LIGHT?.3:.26,metalness:0,clearcoat:1,clearcoatRoughness:.06,envMapIntensity:1.25});
+ const tip=new MeshPhysicalMaterial({color:LIGHT?0x66665f:0x8A8983,roughness:.3,metalness:0,clearcoat:1,clearcoatRoughness:.1,envMapIntensity:1.1});
  const outer=new Group(),inner=new Group();outer.add(inner);scene.add(outer);
  // the tail cube is where the thread is tied, so it sits at the group's origin
  MARK.forEach(([c,r,a])=>{const m=new Mesh(geo,a<1?tip:body);m.position.set(c-2,-r,0);inner.add(m)});
@@ -96,7 +99,7 @@ function initGL(){if(!S.webgl())return null;try{
 // how big one square is on screen
 const cell=()=>innerWidth<760?8.5:innerWidth<1200?11:13;
 let arrowState={x:0,y:0,rz:0,s:1,vis:0,dock:0};
-function placeArrow(now){if(!pts)return;const ctaSlot=document.querySelector('.cta .slot');
+function placeArrow(now){if(!pts)return;const ctaSlot=document.querySelector(S.DOCK||'.cta .slot');
  // docking: in the last stretch the arrow settles into the button as its icon
  const dockK=RM?1:clamp((reveal-(endIdx-45))/45);const sr=ctaSlot.getBoundingClientRect();
  const c=cell();let ang=Math.atan2(head.dy,head.dx)-Math.PI/2; // arrow points along the travel direction
@@ -109,8 +112,8 @@ function placeArrow(now){if(!pts)return;const ctaSlot=document.querySelector('.c
  const cx=x+head.dx*2.5*c*s,cy=y+head.dy*2.5*c*s;
  const fx=cx+(dockX-cx)*ease(dockK),fy=cy+(dockY-cy)*ease(dockK);ang=ang*(1-ease(dockK));
  arrowState={x:fx,y:fy,rz:ang,s,dock:dockK};
- const heroB=S.heroBottom?S.heroBottom():0;const onScreen=fy>-80&&fy<VH+80&&reveal>4&&fy+scrollY>heroB-40;const vis=onScreen&&(RM?0:1)*(dockK>.985?0:1);
- document.getElementById('cta').classList.toggle('docked',dockK>.98||RM);
+ const heroB=S.heroBottom?S.heroBottom():0;const onScreen=fy>-80&&fy<VH+80&&reveal>4&&fy+scrollY>heroB-40;const hid=S.arrowHidden?S.arrowHidden(fx,fy,dockK):false;const vis=onScreen&&!hid&&(RM?0:1)*(dockK>.985?0:1);
+ {const ce=document.getElementById('cta');ce&&ce.classList.toggle('docked',dockK>.98||RM);S.onDock&&S.onDock(dockK)}
  if(gl){acv.style.opacity=vis?1:0;if(!vis)return;
   acv.style.transform=`translate3d(${fx-AS/2}px,${fy-AS/2}px,0)`;
   const unit=AS/(2*60*Math.tan(10*Math.PI/180));// px per world unit at z=0
@@ -120,13 +123,18 @@ function placeArrow(now){if(!pts)return;const ctaSlot=document.querySelector('.c
   gl.inner.position.set(0,2.5,0);gl.outer.position.set(0,0,0);
   gl.renderer.render(gl.scene,gl.cam)}}
 function draw2DArrow(){const {x,y,rz,s,dock}=arrowState;if(dock>.98)return;const c=cell()*s;cf.save();cf.translate(x,y);cf.rotate(rz);
- MARK.forEach(([cc,r,a])=>{cf.globalAlpha=a<1?.55:1;cf.fillStyle='#E9E8E2';cf.beginPath();cf.roundRect((cc-2.5)*c+.6,(r-3)*c+.6,c-1.2,c-1.2,c*.16);cf.fill()});cf.restore();cf.globalAlpha=1}
+ MARK.forEach(([cc,r,a])=>{cf.globalAlpha=a<1?.55:1;cf.fillStyle=LIGHT?'#141414':'#E9E8E2';cf.beginPath();cf.roundRect((cc-2.5)*c+.6,(r-3)*c+.6,c-1.2,c-1.2,c*.16);cf.fill()});cf.restore();cf.globalAlpha=1}
 
 /* the loop */
 let last=0,run=true,lsx=-1,lsy=-1,lrev=-1;
+let auto=null;
 function frame(now){requestAnimationFrame(frame);if(!run)return;const dt=Math.min(.033,(now-last)/1000||.016);last=now;
- if(pts&&!RM){const th=scrollY+VH*(narrow()?.62:.6);let lo=0,hi=n-1,ans=0;while(lo<=hi){const m=(lo+hi)>>1;if(cumY[m]<th){ans=m;lo=m+1}else hi=m-1}
-  const target=ans;const d=target-reveal;if(Math.abs(d)>.05)reveal+=d*Math.min(1,dt*6)+Math.sign(d)*Math.min(Math.abs(d),dt*40)}
+ if(S.AUTO&&pts&&!RM&&!auto){const k=S.AUTO.sel?Math.max(0,pins.findIndex(p=>p.el.matches(S.AUTO.sel))):Math.min(pinIdx.length-1,S.AUTO.pin);auto={t0:now+(S.AUTO.delay||600),end:pinIdx[k],dur:S.AUTO.dur||3200,min:0,done:false}}
+ if(auto&&!auto.done&&pts&&!RM){const k=clamp((now-auto.t0)/auto.dur);const e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;reveal=auto.end*e;
+  const pinsPassed=pinIdx.filter(i=>i<=reveal).length;if(pinsPassed!==auto.pp){auto.pp=pinsPassed;S.onPin&&S.onPin(pinsPassed,pins)}
+  if(k>=1){auto.done=true;auto.min=auto.end}}
+ else if(pts&&!RM){if(S.onPin){const pp=pinIdx.filter(i=>i<=reveal).length;if(pp!==S._pp){S._pp=pp;S.onPin(pp,pins)}}const th=scrollY+VH*(narrow()?.62:.6);let lo=0,hi=n-1,ans=0;while(lo<=hi){const m=(lo+hi)>>1;if(cumY[m]<th){ans=m;lo=m+1}else hi=m-1}
+  const target=Math.max(auto?auto.min:0,ans);const d=target-reveal;if(Math.abs(d)>.05)reveal+=d*Math.min(1,dt*6)+Math.sign(d)*Math.min(Math.abs(d),dt*40)}
  if(springing.length)springs(dt);
  if(dirty||grab||springing.length||scrollX!==lsx||scrollY!==lsy||Math.abs(reveal-lrev)>.01){tdraw();lsx=scrollX;lsy=scrollY;lrev=reveal;dirty=false}
  placeArrow(now)}
@@ -141,11 +149,11 @@ const sound0={on:false,ac:null,last:0,
  pluck(v,f){if(!this.on||v<.04)return;const ac=this.ac,sr=ac.sampleRate,len=Math.floor(sr*1.6),b=ac.createBuffer(1,len,sr),d=b.getChannelData(0);const N=Math.round(sr/f);const buf=new Float32Array(N);for(let i=0;i<N;i++)buf[i]=Math.random()*2-1;
   let p=0;for(let i=0;i<len;i++){const nx=(p+1)%N;const s=(buf[p]+buf[nx])*.4985;d[i]=buf[p];buf[p]=s;p=nx}
   const s=ac.createBufferSource();s.buffer=b;const g=ac.createGain();g.gain.value=.2*(.35+v);const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3200;s.connect(lp).connect(g).connect(ac.destination);s.start()}};
-const sb=document.getElementById('sound');
+const sb=document.getElementById('sound')||document.createElement('button');
 sb.addEventListener('click',()=>{if(!sound0.on&&!sound0.init())return;sound0.on=!sound0.on;if(sound0.ac.state==='suspended')sound0.ac.resume();sb.setAttribute('aria-pressed',sound0.on);sb.querySelector('span').textContent=sound0.on?'Sound on':'Sound off';if(sound0.on)sound0.pluck(.6,196)});
 
 /* ---------------------------------------------------------------- hold to stash (a demo) */
-(()=>{const btn=document.getElementById('hold'),fill=btn.querySelector('.fill'),hl=document.getElementById('hl'),note=document.getElementById('hnote');
+(()=>{if(!document.getElementById('hold'))return;const btn=document.getElementById('hold'),fill=btn.querySelector('.fill'),hl=document.getElementById('hl'),note=document.getElementById('hnote');
  const inp=document.getElementById('link'),rsite=document.getElementById('rsite'),rkind=document.getElementById('rkind'),rdest=document.getElementById('rdest'),rbar=document.getElementById('rbar'),rpct=document.getElementById('rpct');
  const NB=narrow()?14:20;for(let i=0;i<NB;i++)fill.appendChild(document.createElement('i'));const blocks=[...fill.children];
  const RULES=[[/(^|\.)music\.youtube\.com$/,'YouTube/Podcasts','audio'],[/(^|\.)(youtube\.com|youtu\.be)$/,'YouTube','video'],[/(^|\.)(x\.com|twitter\.com)$/,'X','video or photo'],
@@ -182,7 +190,7 @@ sb.addEventListener('click',()=>{if(!sound0.on&&!sound0.init())return;sound0.on=
   (u,v)=>{let k=.06;const i=Math.floor(u*16),c=(i+.5)/16;const h=.08+.36*Math.abs(Math.sin(i*1.7)*Math.cos(i*.6));if(Math.abs(u-c)<.018&&Math.abs(v-.52)<h)k=.9;return k}]; // a song's waveform
  function draw(){ths.forEach((th,i)=>{if(i===3)return;let cv=th.querySelector('canvas');if(!cv){cv=document.createElement('canvas');cv.setAttribute('aria-hidden','true');th.prepend(cv);th.classList.add('drawn')}
   const r=th.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);cv.width=r.width*d;cv.height=r.height*d;const c=cv.getContext('2d');c.scale(d,d);
-  const step=r.width<90?4:5.2;c.fillStyle='#D6D6CF';
+  const step=r.width<90?4:5.2;c.fillStyle=LIGHT?'#141414':'#D6D6CF';
   for(let y=step/2;y<r.height;y+=step)for(let x=step/2+((y/step|0)%2)*step/2;x<r.width;x+=step){const k=F[i](x/r.width,y/r.height);const rad=step*.56*Math.sqrt(Math.max(0,Math.min(1,k)));if(rad<.3)continue;c.beginPath();c.arc(x,y,rad,0,6.283);c.fill()}})}
  draw();let t;addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(draw,200)})})();
 
@@ -191,7 +199,7 @@ sb.addEventListener('click',()=>{if(!sound0.on&&!sound0.init())return;sound0.on=
  const io=new IntersectionObserver(es=>{if(es[0].isIntersecting){io.disconnect();setTimeout(()=>lost.classList.add('lost'),1400)}},{threshold:.6});io.observe(lost)})();
 
 /* ---------------------------------------------------------------- the footer: the mark, in type */
-(()=>{const cv=document.getElementById('ascii'),c=cv.getContext('2d');const CH=' .·:-=+*#%@';let W=0,H=0,d=1,on=false,cols=0,rows=0,cw=0,chh=0,cache=null;
+(()=>{const cv=document.getElementById('ascii');if(!cv)return;const c=cv.getContext('2d');const CH=' .·:-=+*#%@';let W=0,H=0,d=1,on=false,cols=0,rows=0,cw=0,chh=0,cache=null;
  function size(){const r=cv.getBoundingClientRect();W=r.width;H=r.height;d=Math.min(devicePixelRatio||1,2);cv.width=W*d;cv.height=H*d;cw=innerWidth<760?6.6:8.4;chh=cw*1.6;cols=Math.ceil(W/cw);rows=Math.ceil(H/chh);cache=null}
  // distance, in squares, from a point on the footer to the nearest square of the mark
  function field(px,py){const sq=Math.min(H*.8/6,W*.8/5);const ox=W/2-2.5*sq,oy=H/2-3*sq;const ux=(px-ox)/sq,uy=(py-oy)/sq;let best=9;

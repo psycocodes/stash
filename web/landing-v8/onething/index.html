@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>stash: everything you keep, on one thread</title>
+<meta name="claude:search" content="A light, premium landing page for stash, an app that saves videos, songs and photos from more than a hundred sites. One thread's story told in One place's big Archivo type: the 3D stash arrow sews one red thread through the things you keep and into a glossy black 3D folder, through the old downloader sites and the Vault, and at the end the folder shuts on the arrow, which becomes its logo. Called One thread, one place.">
+<meta name="description" content="The clip for your edit, a song you're free to use, the meme for the group chat. stash saves them from more than a hundred sites into one place on your own device.">
+<meta property="og:title" content="stash: everything you keep, on one thread">
+<meta property="og:description" content="Share a link from more than a hundred sites. stash saves it and files it into folders on your own device.">
+<meta property="og:image" content="og.jpg">
+<meta name="theme-color" content="#ECEAE4">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Archivo;src:url(fonts/archivo.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+@font-face{font-family:"Azeret Mono";src:url(fonts/azeret-mono.woff2) format('woff2');font-weight:100 900;font-display:swap}
+:root{--paper:#ECEAE4;--bg:#ECEAE4;--ink:#0F0F0E;--ink2:#56544E;--t2:#56544E;--mute:#8B887F;--t3:#8B887F;--faint:#B5B1A7;--line:#0f0f0e1f;--gl:#0f0f0e24;--card:#F6F4EF;--red:#D42A1E;
+ --gut:clamp(20px,3vw,40px);--rail:0px;--sans:Archivo,system-ui,sans-serif;--mono:"Azeret Mono",ui-monospace,monospace;--px:Archivo,sans-serif;--ease:cubic-bezier(.2,.8,.2,1)}
+@media (max-width:759px){:root{--gut:18px;--rail:22px}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:70px;background:var(--bg);overflow-x:clip}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.55 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip}
+h1,h2,h3,p,figure,ul,ol{margin:0;padding:0}li{list-style:none}
+a{color:inherit}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+::selection{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip{position:fixed;left:12px;top:-60px;z-index:50;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:8px;text-decoration:none}.skip:focus{top:12px}
+.mono{font:500 11px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+#tback,#tfront,#arrow{position:fixed;left:0;top:0;pointer-events:none}
+#tback{z-index:0}#tfront{z-index:6}#arrow{z-index:7;width:220px;height:220px;will-change:transform;opacity:0;filter:drop-shadow(0 9px 9px rgba(20,20,20,.18))}
+.page{position:relative;z-index:1}
+html.pulling,html.pulling *{cursor:grabbing!important;user-select:none}html.near body{cursor:grab}
+/* the rails: One place's frame of hairlines, with small squares where they meet */
+.rails{position:relative;max-width:1360px;margin:0 auto;border-left:1px solid var(--gl);border-right:1px solid var(--gl)}
+.rs{position:relative;border-top:1px solid var(--gl)}
+.rs::before,.rs::after{content:'';position:absolute;top:-4px;width:7px;height:7px;background:var(--ink);z-index:3}.rs::before{left:-4px}.rs::after{right:-4px}
+nav.top{position:sticky;top:0;z-index:30;background:#ECEAE4e6;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+nav.top .rails{display:flex;align-items:center;gap:30px;padding:14px var(--gut);border-bottom:1px solid var(--gl)}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;font:700 19px/1 var(--sans);font-stretch:112%;letter-spacing:-.02em}
+.mark{width:17px;height:20px;display:block}
+nav.top ul{display:flex;gap:24px;margin-left:auto}
+nav.top ul a{text-decoration:none;font:500 14px var(--sans);color:var(--t2)}nav.top ul a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;gap:12px;height:52px;padding:0 22px;border-radius:6px;font:600 15.5px/1 var(--sans);text-decoration:none;white-space:nowrap;transition:transform .25s var(--ease),background .25s,box-shadow .25s}
+.btn:active{transform:scale(.98)}
+.btn.ink{background:var(--ink);color:var(--paper);box-shadow:0 1px 0 #fff4 inset,0 12px 30px -14px #0008}.btn.ink:hover{background:#26261f}
+.btn.line{box-shadow:inset 0 0 0 1px var(--ink)}.btn.line:hover{background:#0f0f0e0d}
+.btn.sm{height:40px;padding:0 15px;font-size:14px}
+.btn .sz{font:500 12px var(--mono);opacity:.6}
+@media (max-width:760px){nav.top ul{display:none}nav.top .btn{margin-left:auto}}
+/* opening */
+.hero{position:relative;height:calc(100svh - 58px);min-height:660px;max-height:1000px;overflow:hidden}
+.giant{position:absolute;left:0;right:0;top:47%;transform:translateY(-58%);text-align:center;font:900 clamp(150px,31vw,460px)/.8 var(--sans);font-stretch:125%;letter-spacing:-.055em;color:#DBD7CD;user-select:none;pointer-events:none;white-space:nowrap}
+#fold-hero{position:absolute;left:50%;top:44%;width:min(560px,44vw);height:min(460px,52vh);transform:translate(-50%,-50%);z-index:1}
+.fold canvas{display:block;width:100%;height:100%}
+.fpin{position:absolute;width:2px;height:2px}
+.mo{position:absolute;left:var(--x);top:var(--y);transform:rotate(var(--r,0deg));margin:0;z-index:2}
+.mo .m{position:relative;border-radius:8px;overflow:hidden;box-shadow:0 1px 1px #0000000f,0 22px 44px -26px #00000059;background:#ddd}
+.mo .m img{display:block;width:100%;height:100%;object-fit:cover}
+.mo .m.meme{background:#141414;color:#F2F0EA;font:700 19px/1.05 var(--sans);font-stretch:105%;padding:14px;display:flex;align-items:flex-end}
+.mo .m.meme small{position:absolute;right:10px;top:10px;font:600 10px var(--mono);background:#F2F0EA;color:#141414;padding:3px 6px;border-radius:4px}
+.mo figcaption{margin-top:10px;font:400 11.5px/1.4 var(--mono);color:var(--t2);max-width:220px}
+.mo figcaption b{display:block;font:600 15px/1.25 var(--sans);color:var(--ink);letter-spacing:-.01em;margin-bottom:2px}
+.mo .tc{position:absolute;right:8px;bottom:8px;font:500 10px var(--mono);color:#fff;background:#0009;padding:2px 6px;border-radius:4px}
+.corner{position:absolute;z-index:3;padding:22px var(--gut);pointer-events:none}.corner>*{pointer-events:auto}
+.c-tl{left:0;top:0}.c-tr{right:0;top:0;text-align:right}
+.c-bl{left:0;bottom:0;max-width:620px;padding-bottom:34px}.c-br{right:0;bottom:0;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:12px;padding-bottom:34px}
+.fig{display:flex;gap:18px;color:var(--t3)}
+h1{font:700 clamp(40px,4.4vw,70px)/.96 var(--sans);font-stretch:108%;letter-spacing:-.045em;text-wrap:balance}
+h1 em{font-style:normal;color:var(--red)}
+.c-bl p{margin-top:16px;color:var(--t2);max-width:450px;font-size:17px;text-wrap:pretty}
+.ctas{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+.now{display:flex;align-items:center;gap:10px;font:400 12px var(--mono);color:var(--t2);background:#F4F2ED;padding:9px 12px;box-shadow:inset 0 0 0 1px var(--gl)}
+.now i{width:7px;height:7px;background:var(--red);flex:none}
+.now b{font-weight:600;color:var(--ink);text-transform:uppercase;letter-spacing:.04em}.now span{color:var(--red)}
+.now.pop{animation:pop .6s var(--ease)}@keyframes pop{from{background:#d42a1e22}to{background:#F4F2ED}}
+.count{font:400 11px var(--mono);color:var(--t3);letter-spacing:.04em;text-transform:uppercase}.count b{color:var(--ink);font-weight:600}
+.tools{display:flex;gap:10px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 12px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--gl);background:#F4F2ED;font:500 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--t2)}
+.chip svg{width:13px;height:13px}.chip[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+@media (max-width:1100px){.mo.m4{display:none}}
+@media (max-width:759px){
+ .hero{height:auto;max-height:none;min-height:0;padding-bottom:26px}
+ .c-tl,.c-tr{display:none}
+ .c-bl{position:relative;padding:30px var(--gut) 0 calc(var(--gut) + var(--rail));max-width:none}
+ h1{font-size:clamp(34px,10vw,44px)}.c-bl p{font-size:16px}
+ .vis{position:relative;height:440px;margin-top:8px}
+ .giant{top:auto;bottom:250px;transform:none;font-size:42vw}
+ #fold-hero{top:auto;bottom:6px;left:54%;width:90vw;height:300px;transform:translateX(-50%)}
+ .c-br{position:relative;align-items:flex-start;text-align:left;padding:8px var(--gut) 0 calc(var(--gut) + var(--rail))}
+ .mo .m{transform:scale(.72);transform-origin:0 0}.mo figcaption{display:none}
+ .mo[data-m="0"]{--x:4%!important;--y:7%!important}.mo[data-m="1"]{--x:57%!important;--y:3%!important}.mo[data-m="2"]{--x:72%!important;--y:27%!important}
+}
+@media (min-width:760px){.vis{position:absolute;inset:0}}
+/* before: every site its own downloader */
+.sites{position:relative;height:330px;margin-top:56px}
+.dl{position:absolute;width:250px;background:#fff;border-radius:10px;box-shadow:0 1px 1px #0000000d,0 20px 40px -26px #0006;padding:12px 14px 16px;color:var(--t2)}
+.dl .dots{display:flex;gap:5px;margin-bottom:12px}.dl .dots i{width:8px;height:8px;border-radius:50%;background:#e2e2de}
+.dl b{display:block;font:600 15px var(--sans);color:var(--ink);margin-bottom:12px}
+.dl .fk{display:flex;gap:6px}.dl .fk span{flex:1;text-align:center;font:600 11px var(--sans);padding:8px 0;border-radius:5px;background:#eeeeea;color:#8a8a84}
+.dl .fk span.hot{background:#1aa35a;color:#fff}.dl .fk span.warn{background:#e9a81d;color:#211}
+.after{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:48px;align-items:end}
+.after h3{font:700 clamp(34px,4vw,62px)/.98 var(--sans);font-stretch:112%;letter-spacing:-.045em}
+.after h3 em{font-style:normal;color:var(--red)}
+.after p{color:var(--t2);font-size:18px;max-width:520px}
+.lead{margin-top:18px;max-width:560px;color:var(--t2);font-size:18px;text-wrap:pretty}
+@media(max-width:780px){.sites{height:400px}.dl{width:min(250px,70vw)}.dl:nth-of-type(1){left:0!important;top:10px!important}.dl:nth-of-type(2){left:auto!important;right:0;top:140px!important}.dl:nth-of-type(3){left:4%!important;top:270px!important}.after{grid-template-columns:1fr;gap:14px}}
+/* vault */
+.vault{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,5vw,80px);align-items:center}
+#fold-vault{position:relative;height:clamp(360px,40vw,520px)}
+.book{position:relative;z-index:1;background:#fff;border-radius:14px;box-shadow:0 1px 1px #0000000d,0 30px 60px -36px #0006;padding:6px 22px 6px 6px;margin-top:30px}
+.row{display:grid;grid-template-columns:34px 1fr;align-items:center;min-height:56px;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}
+.hole{width:12px;height:26px;justify-self:center;position:relative}
+.hole::before,.hole::after{content:'';position:absolute;left:4px;width:4px;height:4px;border-radius:50%;background:#14141426}.hole::before{top:-1px}.hole::after{bottom:-1px}
+.row div{display:flex;justify-content:space-between;gap:16px;font:400 13.5px var(--mono);color:var(--t2)}
+.row b{font:600 16px var(--sans);color:var(--ink)}
+@media (max-width:900px){.vault{grid-template-columns:1fr}#fold-vault{height:340px;order:2}}
+/* the end: the same giant word, and the folder shuts on the arrow */
+.end{position:relative;text-align:center;overflow:hidden;padding:clamp(70px,8vw,110px) 0 clamp(60px,7vw,90px)}
+.end .giant{top:38%}
+#fold-end{position:relative;margin:0 auto;width:min(520px,86vw);height:clamp(300px,32vw,400px)}
+#dock{position:absolute;width:28px;height:34px;left:63%;top:58%}
+.end h2{position:relative;margin-top:6px}
+.end .lead{margin:16px auto 0}
+.end .ctarow{display:flex;justify-content:center;margin-top:30px}
+.end .builds{margin-top:32px}
+
+/* sections */
+section{position:relative;padding:clamp(76px,9vw,124px) 0}
+.wrap{position:relative;max-width:1328px;margin:0 auto;padding:0 var(--gut) 0 calc(var(--gut) + var(--rail))}
+.kick{display:flex;align-items:center;gap:10px;color:var(--mute);margin-bottom:18px}
+.kick::before{content:"";width:7px;height:7px;background:var(--red)}
+h2{font:680 clamp(36px,4.6vw,72px)/.98 var(--sans);font-stretch:116%;letter-spacing:-.045em;text-wrap:balance}
+.sub{margin-top:18px;max-width:520px;color:var(--ink2);font-size:18px;text-wrap:pretty}
+/* text sits on paper, so the thread runs under it, never across it */
+.paper{background:var(--paper);box-shadow:0 0 0 14px var(--paper)}
+.via{position:absolute;width:2px;height:2px;left:var(--x);top:var(--y)}
+.via.ph{display:none}
+@media (max-width:759px){.via.dk{display:none}.via.ph{display:block}.sub{font-size:16.5px}}
+
+/* how */
+.sh{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:end;margin-bottom:64px}
+.sh .sub{justify-self:end;margin:0}
+.tiles{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.tile{position:relative;background:var(--card);border-radius:22px;box-shadow:0 0 0 1px var(--line),0 24px 48px -32px rgba(20,20,20,.25);padding:22px 22px 24px;display:flex;flex-direction:column}
+.tile .stage{position:relative;height:236px;border-radius:14px;background:#ECECE7;overflow:hidden;display:flex;align-items:flex-end;justify-content:center}
+.tile figcaption{margin-top:20px}
+.tile figcaption b{display:block;font:600 19px/1.2 var(--sans);font-stretch:106%;letter-spacing:-.015em}
+.tile figcaption span{display:block;margin-top:6px;color:var(--ink2);font-size:15.5px;line-height:1.5}
+.tile figcaption .mono{margin-top:12px;color:var(--mute);font-size:11px}
+/* phone share sheet */
+.sheet{width:86%;background:#fff;border-radius:18px 18px 0 0;padding:14px 16px 18px;box-shadow:0 -10px 30px -18px rgba(0,0,0,.3)}
+.sheet .grab{width:34px;height:4px;border-radius:9px;background:#D9D9D3;margin:0 auto 12px}
+.sheet .ttl{font:600 13px var(--sans);color:var(--ink2);margin-bottom:12px}
+.apps{display:flex;gap:10px;align-items:flex-start}
+.app{display:flex;flex-direction:column;align-items:center;gap:6px;font:500 10px var(--sans);color:var(--mute);width:46px}
+.app i{width:44px;height:44px;border-radius:13px;background:#E7E7E1;display:block}
+.app.st i{background:var(--ink);display:grid;place-items:center}
+.app.st i svg{width:18px;height:22px}
+.app.st{color:var(--ink);font-weight:650}
+.rows{margin-top:14px;border-top:1px solid #EEEEE9}
+.rows div{display:flex;justify-content:space-between;padding:9px 2px;border-bottom:1px solid #EEEEE9;font:500 12.5px var(--sans);color:var(--ink2)}
+.rows div i{width:14px;height:14px;border-radius:4px;background:#E2E2DC}
+/* terminal */
+.tile.term .stage{align-items:stretch;justify-content:stretch;background:#18181A}
+.tty{padding:20px 18px;font:400 12.5px/1.75 var(--mono);color:#D8D8D2;white-space:pre;overflow:hidden;width:100%}
+.tty .p{color:#8EE3D6}.tty .d{color:#7E7E79}.tty .k{color:#fff}
+.tty .bar{letter-spacing:-.5px}
+.tty .cmd{position:relative;color:#fff}
+/* browser */
+.win{position:absolute;inset:18px 18px -2px;background:#fff;border-radius:10px 10px 0 0;box-shadow:0 0 0 1px #E2E2DC}
+.win .tb{height:26px;border-bottom:1px solid #EEEEE9;display:flex;align-items:center;gap:5px;padding:0 10px}
+.win .tb i{width:7px;height:7px;border-radius:50%;background:#E0E0DA}
+.win .tb b{flex:1;height:12px;border-radius:6px;background:#F1F1ED;margin-left:10px}
+.win .pic{position:absolute;left:14px;top:40px;width:56%;height:118px;border-radius:8px;background:radial-gradient(circle at 30% 35%,#D9D6CC 0 18%,transparent 19%),linear-gradient(160deg,#C9C8BF,#E4E2DA)}
+.win .ln{position:absolute;left:14px;height:8px;border-radius:4px;background:#ECECE6}
+.menu{position:absolute;left:44%;top:70px;width:52%;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #E2E2DC,0 18px 30px -12px rgba(0,0,0,.25);padding:6px;font:500 12px var(--sans);color:var(--ink2)}
+.menu div{padding:7px 9px;border-radius:6px;white-space:nowrap}
+.menu hr{border:0;border-top:1px solid #EEEEE9;margin:4px 2px}
+.menu .go{background:var(--ink);color:var(--paper);display:flex;align-items:center;gap:8px;font-weight:620}
+.menu .go svg{width:10px;height:12px;flex:none}
+.ios{margin-top:28px;color:var(--mute)}
+@media (max-width:980px){.tiles{grid-template-columns:1fr;gap:18px}.tile{flex-direction:row;gap:20px;align-items:center}.tile .stage{flex:0 0 46%;height:200px}.tile figcaption{margin:0}}
+@media (max-width:759px){.sh{grid-template-columns:1fr;gap:16px;margin-bottom:36px}.sh .sub{justify-self:start}
+ .tile{flex-direction:column;align-items:stretch;padding:14px 14px 18px}.tile .stage{flex:none;height:200px}.tile figcaption{margin-top:14px}}
+
+/* try */
+.try{position:relative;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(40px,6vw,96px);align-items:center}
+.demo{background:var(--card);border-radius:24px;box-shadow:0 0 0 1px var(--line),0 30px 60px -40px rgba(20,20,20,.35);padding:28px}
+.demo label{display:block;color:var(--mute);margin-bottom:10px}
+.demo input{width:100%;height:52px;border-radius:14px;border:0;box-shadow:inset 0 0 0 1px var(--line);background:#fff;padding:0 16px;font:450 16px var(--mono);color:var(--ink);outline:none}
+.demo input:focus{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.eg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.eg button{height:28px;padding:0 10px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);font:500 12px var(--mono);color:var(--ink2);background:#fff}
+.eg button:hover{box-shadow:inset 0 0 0 1px var(--ink)}
+.read{margin-top:22px;border-radius:14px;background:#18181A;color:#D8D8D2;padding:16px 18px;font:400 13px/1.8 var(--mono)}
+.read .d{color:#7E7E79}.read b{color:#fff;font-weight:500}.read .ok{color:#8EE3D6}
+.read .bar{color:#fff;letter-spacing:0}
+.hold{position:relative;margin-top:18px;width:100%;height:64px;border-radius:16px;background:var(--ink);color:var(--paper);overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;display:flex;align-items:center;justify-content:center;gap:12px;font:600 17px var(--sans)}
+.hold .fill{position:absolute;inset:0;display:flex;gap:3px;padding:6px}
+.hold .fill i{flex:1;border-radius:3px;background:#3a3a36;opacity:0;transition:opacity .08s}
+.hold .fill i.on{opacity:1;background:var(--red)}
+.hold .lbl{position:relative;display:flex;align-items:center;gap:12px}
+.hold .ico{width:16px;height:20px;position:relative}
+.hold .ico svg{width:100%;height:100%;display:block}
+.hold.done{background:#1E1E1C}.hold.done .fill i.on{background:#34342F}
+.hnote{margin-top:12px;color:var(--mute);font-size:13.5px;line-height:1.5}
+@media (max-width:900px){.try{grid-template-columns:1fr;gap:36px}}
+@media (max-width:759px){.demo{padding:18px;border-radius:20px}.read{font-size:12px;padding:14px}}
+
+/* why */
+.why{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(32px,6vw,90px);align-items:center;margin-bottom:64px}
+.big{font:900 clamp(120px,16vw,240px)/.8 var(--sans);font-stretch:125%;letter-spacing:-.06em;white-space:nowrap}
+.big small{font-size:.32em;letter-spacing:0;color:var(--mute);margin:0 .12em;vertical-align:.9em}
+.why p{max-width:520px;font-size:21px;line-height:1.45;color:var(--ink);text-wrap:pretty}
+.why .src{margin-top:16px;font-size:13.5px;color:var(--mute)}
+.posts{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px}
+.post{position:relative;background:var(--card);border-radius:16px;box-shadow:0 0 0 1px var(--line);padding:10px 10px 14px;min-width:0}
+.post .th{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:linear-gradient(160deg,#D8D6CC,#E6E4DC)}
+.post .th canvas{position:absolute;inset:0;width:100%;height:100%}
+.post .th.drawn::after{display:none}
+.post .th::after{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,rgba(20,20,20,.8) 0 1.5px,transparent 1.9px);background-size:6px 6px;-webkit-mask-image:var(--m);mask-image:var(--m)}
+.post .meta{display:flex;justify-content:space-between;gap:8px;margin-top:10px;font:500 11px var(--mono);color:var(--mute);letter-spacing:.02em;white-space:nowrap;overflow:hidden}
+.post .meta b{color:var(--ink);font-weight:550;overflow:hidden;text-overflow:ellipsis}
+.posts>.via{grid-column:1;grid-row:1}.posts>.via.pl{--x:-28px;--y:40%}.posts>.via.pr{--x:calc(100% + 28px);--y:40%}
+.post .gone{position:absolute;inset:10px 10px auto;aspect-ratio:4/3;border-radius:10px;background:#E9E8E2;display:grid;place-items:center;text-align:center;padding:10px;color:var(--mute);font:500 12px/1.35 var(--sans);opacity:0;transition:opacity .6s}
+.post .gone svg{width:22px;height:22px;margin:0 auto 6px;display:block;opacity:.7}
+.post.lost .gone{opacity:1}
+.post.lost .th{filter:grayscale(1) blur(2px);opacity:.4}
+.posts .note{grid-column:1/-1;margin-top:6px;color:var(--mute);font-size:13.5px}
+@media (max-width:900px){.why{grid-template-columns:1fr;gap:20px}}
+@media (max-width:759px){.posts{gap:7px}.post{padding:5px 5px 8px;border-radius:11px}.post .th{border-radius:7px}.post .meta{font-size:9px;margin-top:6px}.post .meta span{display:none}
+ .posts>.via.pl{--x:-29px}.posts>.via.pr{--x:calc(100% + 9px)}.cta .via.cv{--x:calc(100% + 30px)}.post .gone{inset:5px 5px auto;font-size:9px;padding:4px;border-radius:7px}.post .gone svg{width:15px;height:15px;margin-bottom:3px}.why p{font-size:18px}}
+
+/* get */
+#get{text-align:center}
+#get .kick{justify-content:center}
+#get .sub{margin:18px auto 0}
+.cta{position:relative;margin-top:40px;height:72px;padding:0 24px 0 34px;font-size:19px;gap:14px}
+.cta .slot{width:22px;height:26px;display:grid;place-items:center;margin-left:6px}
+.cta .slot svg{width:18px;height:22px;opacity:0;transition:opacity .35s}
+.cta.docked .slot svg,.nogl .cta .slot svg{opacity:1}
+.builds{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:44px auto 0;max-width:860px}
+.builds a{display:inline-flex;align-items:center;gap:10px;height:40px;padding:0 16px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);background:var(--card);font:520 14px var(--sans);text-decoration:none;color:var(--ink2)}
+.builds a em{font:500 11.5px var(--mono);font-style:normal;color:var(--mute)}
+.builds a.me{box-shadow:inset 0 0 0 1.5px var(--ink);color:var(--ink)}
+.fine{margin-top:22px;color:var(--mute)}
+@media (max-width:759px){#get{text-align:left}#get .kick{justify-content:flex-start}#get .sub{margin-left:0}.cta{height:62px;font-size:16.5px;padding:0 18px 0 22px;margin-top:28px}.builds{justify-content:flex-start;margin-top:28px}.builds a{height:36px;font-size:13px;padding:0 12px}}
+
+/* questions */
+.qs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px;margin-top:40px}
+details{border-top:1px solid var(--line);padding:18px 0}
+summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:20px;font:600 18px/1.35 var(--sans);font-stretch:104%}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font:400 22px/1 var(--mono);color:var(--mute);transition:transform .25s}
+details[open] summary::after{transform:rotate(45deg)}
+details p{margin-top:10px;color:var(--ink2);max-width:520px}
+@media (max-width:860px){.qs{grid-template-columns:1fr}}
+
+/* footer: the mark in type */
+footer{position:relative;z-index:1;margin-top:0;background:#0F0F0E;color:#EDEDE8;overflow:hidden}
+#ascii{display:block;width:100%;height:clamp(260px,34vw,460px)}
+.fl{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:22px var(--gut) 30px;color:#8C8C85;border-top:1px solid #2A2A27}
+.fl b{color:#EDEDE8;font-weight:600;letter-spacing:0;text-transform:none;font:600 15px var(--sans)}
+
+#stash-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);z-index:40;background:var(--ink);color:var(--paper);padding:13px 18px;border-radius:14px;font:500 14px var(--sans);opacity:0;pointer-events:none;transition:.3s var(--ease)}
+#stash-toast.on{opacity:1;transform:translate(-50%,0)}
+[data-reveal]{opacity:0;transform:translateY(14px);transition:opacity .8s var(--ease),transform .8s var(--ease)}
+[data-reveal].in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){[data-reveal]{opacity:1;transform:none;transition:none}}
+
+section{padding:0}section>.rails>.wrap{padding-top:clamp(70px,8vw,112px);padding-bottom:clamp(70px,8vw,112px)}
+.wrap{max-width:none}
+.tiles.hl::before,.tiles.hl::after{display:none}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<canvas id="tback" aria-hidden="true"></canvas>
+<canvas id="tfront" aria-hidden="true"></canvas>
+<canvas id="arrow" aria-hidden="true"></canvas>
+<nav class="top" aria-label="Main"><div class="rails">
+ <a class="brand" href="#top" aria-label="stash home"><span class="mark" id="navmark" data-mark></span>stash</a>
+ <ul><li><a href="#before">Why</a></li><li><a href="#how">How</a></li><li><a href="#vault">Vault</a></li><li><a href="#get">Get it</a></li></ul>
+ <a class="btn ink sm" href="#get">Get stash</a>
+</div></nav>
+<div class="page" id="top">
+<header class="hero rails" aria-labelledby="h1">
+ <div class="vis">
+  <div class="giant" aria-hidden="true">stash</div>
+  <figure class="mo" data-m="0" data-pin data-at=".5,.3" style="--x:8%;--y:15%;--r:-1.5deg"><div class="m" style="width:220px;height:124px"><img src="img/ocean.webp" alt=""><span class="tc">00:06</span></div><figcaption><b>A green screen clip</b>for an edit · youtube.com</figcaption></figure>
+  <figure class="mo" data-m="1" data-pin data-at=".5,.3" style="--x:74%;--y:9%;--r:1deg"><div class="m meme" style="width:190px;height:126px"><small>GIF</small>when it finally works</div><figcaption><b>The meme</b>for the group chat · x.com</figcaption></figure>
+  <figure class="mo" data-m="2" data-pin data-at=".5,.3" style="--x:83%;--y:36%;--r:-2.5deg"><div class="m" style="width:124px;height:156px"><img src="img/forest.webp" alt=""></div><figcaption><b>A reference photo</b>pinterest.com</figcaption></figure>
+  <figure class="mo m4" data-m="3" data-pin data-only="dk" data-at=".5,.3" style="--x:66%;--y:60%;--r:2deg"><div class="m" style="width:118px;height:118px"><img src="img/aurora.webp" alt=""></div><figcaption><b>A song</b>you're free to use · soundcloud.com</figcaption></figure>
+  <div class="fold" id="fold-hero" aria-hidden="true"><i class="fpin" id="fmouth" data-pin="via" style="left:50%;top:24%"></i><i class="fpin" id="fbot" data-pin="via" style="left:50%;top:96%"></i></div>
+  <i class="via" data-pin="via" data-only="dk" style="position:absolute;left:62%;top:99.4%"></i>
+ </div>
+ <div class="corner c-tl mono fig" aria-hidden="true"><span>Fig. 01</span><span>The Vault</span></div>
+ <div class="corner c-tr mono" style="color:var(--t3)" aria-hidden="true">100+ sites · 0 accounts · 1 place</div>
+ <div class="corner c-bl">
+  <i class="via" data-pin="via" data-only="ph" style="position:absolute;left:11px;top:20px"></i>
+  <h1 id="h1">Everything you keep, <em>on one thread.</em></h1>
+  <p>The clip for your edit, a song you're free to use, the meme for the group chat. stash saves them from more than a hundred sites, into one place on your own device.</p>
+  <div class="ctas"><a class="btn ink" href="#get"><span data-cta-label>Get stash</span><span class="sz" data-cta-size></span></a><a class="btn line" href="#before">Why one thread</a></div>
+  <i class="via" data-pin="via" data-only="ph" style="position:absolute;left:11px;bottom:-10px"></i>
+ </div>
+ <div class="corner c-br">
+  <div class="now" id="now" aria-live="polite"><i></i>Waiting for a link</div>
+  <span class="count">Filed while you've been here: <b id="count">0</b></span>
+  <div class="tools"><button class="chip" id="sound" type="button" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3l4-3v10L5 10H2z" fill="currentColor"/></svg><span>Sound off</span></button></div>
+ </div>
+ <p class="sr">Animation: the stash arrow, ten small glossy squares, lifts off the logo and sews a red thread through four things people keep: a clip, a song, a meme and a photo. The thread goes into a black folder in the middle of the page, and each thing appears inside it.</p>
+</header>
+<main id="main">
+<section id="before" aria-labelledby="before-h"><div class="rails rs"><div class="wrap">
+ <i class="via" data-pin="via" data-only="dk" style="--x:calc(100% - 10px);--y:-40px"></i><i class="via" data-pin="via" data-only="ph" style="--x:11px;--y:0px"></i>
+ <span class="kick mono">Why it exists</span>
+ <h2 id="before-h">It used to take a different site for every site.</h2>
+ <p class="lead" data-why-pain></p>
+ <div class="sites" aria-hidden="true">
+  <i class="via" data-pin="via" data-only="ph" style="--x:-29px;--y:-16px"></i>
+  <i class="via" data-pin="via" data-only="dk" style="--x:calc(100% - 10px);--y:0px"></i>
+  <div class="dl" data-pin="hole" data-at=".5,.32" style="left:72%;top:20px;transform:rotate(-1deg)"><div class="dots"><i></i><i></i><i></i></div><b>a Pinterest downloader</b><div class="fk"><span class="warn">HD</span><span>Download</span><span class="hot">Save</span></div></div>
+  <div class="dl" data-pin="hole" data-at=".5,.32" style="left:38%;top:150px;transform:rotate(1.5deg)"><div class="dots"><i></i><i></i><i></i></div><b>an X video saver</b><div class="fk"><span>Paste</span><span class="hot">Get video</span></div></div>
+  <div class="dl" data-pin="hole" data-at=".5,.32" style="left:2%;top:40px;transform:rotate(-2deg)"><div class="dots"><i></i><i></i><i></i></div><b>a YouTube downloader</b><div class="fk"><span class="hot">Download</span><span>Download</span><span class="warn">Start</span></div></div>
+  <i class="via" data-pin="via" data-only="dk" style="--x:-30px;--y:100%"></i>
+ </div>
+ <div class="after"><i class="via" data-pin="via" data-only="dk" style="--x:-30px;--y:calc(100% + 40px)"></i><i class="via" data-pin="via" data-only="ph" style="--x:-29px;--y:-24px"></i><i class="via" data-pin="via" data-only="ph" style="--x:-29px;--y:calc(100% + 30px)"></i><h3>stash pulls it into <em>one line.</em></h3><p data-why-turn></p></div>
+</div></div></section>
+<section id="how" aria-labelledby="how-h"><div class="rails rs"><div class="wrap">
+ <i class="via" data-pin="via" data-only="ph" style="--x:11px;--y:0px"></i>
+ <div class="sh">
+  <i class="via" data-pin="via" data-only="dk" style="--x:-30px;--y:-30px"></i><i class="via" data-pin="via" data-only="dk" style="--x:-30px;--y:calc(100% + 30px)"></i>
+  <div class="paper"><span class="kick mono">How it works</span><h2 id="how-h">One move, on every device.</h2></div>
+  <p class="sub paper">Share it, paste it or right-click it. stash works out the site, saves the file and puts it in the right folder.</p>
+ </div>
+ <div class="tiles">
+  <figure class="tile">
+   <div class="stage">
+    <div class="sheet"><div class="grab"></div><div class="ttl">Share</div>
+     <div class="apps"><span class="app st"><i data-pin="" data-only="dk" data-at=".5,.5"><svg data-mark-w viewBox="0 0 20 24"></svg></i>stash</span><span class="app"><i></i>Notes</span><span class="app"><i></i>Mail</span><span class="app"><i></i>More</span></div>
+     <div class="rows"><div>Copy link<i></i></div><div>Open in browser<i></i></div></div></div>
+   </div>
+   <figcaption><b>On your phone</b><span>Tap Share in any app and pick stash.</span><span class="mono">Android</span></figcaption>
+  </figure>
+  <figure class="tile term">
+   <div class="stage"><div class="tty" aria-label="A terminal saving a link"><span class="p">›</span> <span class="cmd" data-pin="" data-only="dk" data-at=".5,.55">download</span> <span class="k">"youtu.be/…"</span>
+<span class="d">  youtube.com, 1080p, to ~/Videos</span>
+
+<span class="bar">  ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿</span> 100%
+
+<span class="p">  ✓</span> <span class="k">saved</span> <span class="d">in 0:02</span></div></div>
+   <figcaption><b>On your computer</b><span>Paste the link into the app, or type it after <code style="font:500 14px var(--mono)">download</code>.</span><span class="mono">Linux desktop · Linux and Windows terminal</span></figcaption>
+  </figure>
+  <figure class="tile">
+   <div class="stage"><div class="win"><div class="tb"><i></i><i></i><i></i><b></b></div><div class="pic"></div><div class="ln" style="top:172px;width:70%"></div><div class="ln" style="top:188px;width:48%"></div>
+    <div class="menu"><div>Open link in new tab</div><div>Copy link address</div><hr><div class="go" data-pin="" data-only="dk" data-at=".14,.5"><svg data-mark-w viewBox="0 0 20 24"></svg>Send to stash</div></div></div></div>
+   <figcaption><b>In your browser</b><span>Right-click a page, a video or a link and send it to stash.</span><span class="mono">Chrome and Firefox</span></figcaption>
+  </figure>
+  <i class="via" data-pin="via" data-only="dk" style="--x:calc(100% + 28px);--y:62%"></i>
+ </div>
+ <p class="ios mono paper" style="display:inline-block">On an iPhone, a Shortcut hands the link to your computer, which saves it.</p>
+</div></div></section>
+
+<section id="vault" aria-labelledby="vault-h"><div class="rails rs"><div class="wrap vault">
+ <i class="via" data-pin="via" data-only="dk" style="--x:calc(100% - 10px);--y:34px"></i><i class="via" data-pin="via" data-only="dk" style="--x:10px;--y:34px"></i>
+ <div style="position:relative"><i class="via" data-pin="via" data-only="dk" style="--x:-28px;--y:-20px"></i><i class="via" data-pin="via" data-only="ph" style="--x:-29px;--y:-20px"></i>
+  <span class="kick mono">Where it lands</span>
+  <h2 id="vault-h">It files itself, in one Vault.</h2>
+  <p class="lead">Plain folders under Downloads/Stash. Name a folder after a site or a kind of file, and it fills itself.</p>
+  <div class="book" aria-label="Your Vault"><i class="via" data-pin="via" data-only="dk" style="--x:-28px;--y:-30px"></i><i class="via" data-pin="via" data-only="ph" style="--x:-29px;--y:-14px"></i>
+   <div class="row"><i class="hole" data-pin="hole" data-at=".5,.5"></i><div><b>YouTube</b><span>green screen clip.mp4</span></div></div>
+   <div class="row"><i class="hole" data-pin="hole" data-at=".5,.5"></i><div><b>Music</b><span>free to use.mp3</span></div></div>
+   <div class="row"><i class="hole" data-pin="hole" data-at=".5,.5"></i><div><b>X</b><span>the meme.mp4</span></div></div>
+   <div class="row"><i class="hole" data-pin="hole" data-at=".5,.5"></i><div><b>Pinterest</b><span>reference.jpg</span></div></div>
+   <div class="row"><i class="hole" data-pin="hole" data-at=".5,.5"></i><div><b>Instagram</b><span>recipe.mp4</span></div></div>
+  </div>
+ </div>
+ <div class="fold" id="fold-vault" aria-hidden="true"></div>
+</div></div></section>
+<section id="why" aria-labelledby="why-h"><div class="rails rs"><div class="wrap">
+ <h2 id="why-h" class="sr">Posts disappear</h2>
+ <div class="why">
+  <div class="big paper" data-reveal>1<small>in</small>5</div>
+  <div class="paper" data-reveal>
+   <span class="kick mono">Why now</span>
+   <p>posts on X were no longer publicly visible a few months after they went up. The ones you saved are still yours.</p>
+   <p class="src">Pew Research Center, <a href="https://www.pewresearch.org/data-labs/2024/05/17/when-online-content-disappears/" target="_blank" rel="noopener">When Online Content Disappears</a>, May 2024</p>
+  </div>
+ </div>
+ <i class="via" data-pin="via" data-only="dk" style="--x:28px;--y:-30px"></i>
+ <i class="via" data-pin="via" data-only="ph" style="--x:11px;--y:0px"></i>
+ <div class="posts" id="posts"></div>
+</div></div></section>
+
+<section class="end" id="get" aria-labelledby="get-h">
+ <div class="giant" aria-hidden="true">stash</div>
+ <div class="wrap">
+  <i class="via" data-pin="via" data-only="ph" style="--x:11px;--y:-30px"></i>
+  <div class="fold" id="fold-end"><i class="fpin" data-pin="via" style="left:50%;top:6%"></i><i id="dock" data-pin="end" data-at=".5,.5"></i></div>
+  <span class="kick mono" style="justify-content:center" data-dev-tick>For this device</span>
+  <h2 id="get-h">Keep everything on one thread.</h2>
+  <p class="lead" data-dev-note>Free, no account, and your files stay on your device.</p>
+  <div class="ctarow"><a class="btn ink" href="#" data-get id="cta2"><span data-cta-label>Get stash</span><span class="sz" data-cta-size></span></a></div>
+  <div class="builds" id="builds" aria-label="Every build"></div>
+  <p class="fine mono">Private test builds, 0.2.0. Sizes are from those builds.</p>
+ </div>
+</section>
+<section aria-labelledby="q-h"><div class="rails rs"><div class="wrap">
+ <span class="kick mono">Questions</span>
+ <h2 id="q-h">Asked before you are.</h2>
+ <div class="qs" id="qs"></div>
+</div></div></section>
+</main>
+</div>
+
+<footer>
+ <canvas id="ascii" aria-hidden="true"></canvas>
+ <div class="fl mono"><b>stash</b><span>One button for everything you save</span><span>The download links open with the first public release</span></div>
+</footer>
+</div>
+<script src="base.js"></script>
+<script>
+(()=>{const S=STASH;const d=S.device();
+// the real mark: ten squares, the three tips a little dimmer
+const ARW=[[2,0,.82],[2,1,1],[2,2,1],[0,3,.85],[2,3,1],[4,3,.85],[1,4,1],[2,4,1],[3,4,1],[2,5,1]];
+S.MARK=ARW;
+S.markRects=(fill)=>ARW.map(([x,y,a])=>`<rect x="${x*4+.3}" y="${y*4+.3}" width="3.4" height="3.4" rx=".5" fill="${fill}" opacity="${a}"/>`).join('');
+document.querySelectorAll('[data-mark]').forEach(m=>m.innerHTML=`<svg viewBox="0 0 20 24" class="mark" aria-hidden="true">${S.markRects('#141414')}</svg>`);
+document.querySelectorAll('[data-mark-w]').forEach(m=>m.innerHTML=S.markRects('currentColor'));
+document.querySelectorAll('[data-cta-label]').forEach(e=>e.textContent=S.ctaLabel());
+document.querySelectorAll('[data-cta-size]').forEach(e=>{const s=S.ctaSize();e.textContent=s;e.hidden=!s});
+if(d.note){const dn=document.querySelector('[data-dev-note]');if(dn)dn.textContent=d.note}
+{const dt=document.querySelector('[data-dev-tick]');if(dt)dt.textContent='For your '+d.label}
+document.getElementById('builds').innerHTML=S.BUILDS.map(b=>`<a href="#" data-get class="${b.id===d.build?'me':''}">${b.name}<em>${b.size||b.file}</em></a>`).join('');
+const Q=S.FAQ.slice();document.getElementById('qs').innerHTML=Q.map(([q,a],i)=>`<details ${i<2?'open':''}><summary>${q}</summary><p>${a}</p></details>`).join('');
+// five posts; the fourth is gone a few months later
+const P=[['a green screen clip','youtube.com','0:06','radial-gradient(circle at 30% 40%,#000 0 30%,transparent 60%)'],['the meme','x.com','gif','linear-gradient(120deg,#000,transparent 70%)'],['a reference photo','pinterest.com','jpg','radial-gradient(ellipse at 70% 80%,#000 0 25%,transparent 65%)'],['a dance tutorial','x.com','1:12','radial-gradient(circle at 50% 30%,#000 0 20%,transparent 55%)'],['a song you can use','soundcloud.com','mp3','linear-gradient(0deg,#000 0 30%,transparent 80%)']];
+document.getElementById('posts').innerHTML='<i class="via pl" data-pin="via"></i>'+P.map(([t,s,k,m],i)=>`<div class="post" ${i===3?'id="lost"':''}><div class="th" style="--m:${m}" ${i===3?'':'data-pin="hole" data-at=".5,.5"'}>${i===3?'<i class="via" data-pin="via" style="--x:50%;--y:50%"></i>':''}</div><div class="meta"><b>${t}</b><span>${s}</span></div>${i===3?'<div class="gone"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 5l18 14"/></svg>This post is unavailable</div></div>':''}</div>`).join('')+'<i class="via pr" data-pin="via"></i><p class="note">Examples of things people save, not real posts.</p>';
+S.wireGets();S.reveal();
+
+})();
+
+document.querySelectorAll('[data-why-pain]').forEach(e=>e.textContent=STASH.WHY.pain);document.querySelectorAll('[data-why-turn]').forEach(e=>e.textContent=STASH.WHY.turn);
+
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
