@@ -1168,6 +1168,7 @@ class ShareActivity : Activity() {
         if (isLandscape) {
             flow.page = Page.PART
             render()
+            landscapeT4?.post { applyVisualState(syncAlpha = false) }
         } else {
             showDetail(Page.PART, animate = false)
         }
@@ -1179,6 +1180,7 @@ class ShareActivity : Activity() {
         if (isLandscape) {
             flow.page = Page.STOP_AFTER
             render()
+            landscapeT4?.post { applyVisualState(syncAlpha = false) }
         } else {
             showDetail(Page.STOP_AFTER, animate = false)
         }
@@ -1456,6 +1458,7 @@ class ShareActivity : Activity() {
                 partView = null
                 stopAfterView = null
                 render()
+                landscapeT4?.post { applyVisualState(syncAlpha = false) }
             }
             else -> closeDetail()
         }
