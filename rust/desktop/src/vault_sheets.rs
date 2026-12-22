@@ -32,6 +32,11 @@ pub struct Over {
 }
 
 impl Over {
+    /// Whether a menu, sort menu or search sits over the page.
+    pub fn has_overlay(&self) -> bool {
+        self.menu.is_some() || self.sort.is_some() || self.search.is_some()
+    }
+
     pub fn clear(&mut self) {
         self.menu = None;
         self.sort = None;
@@ -394,9 +399,11 @@ impl StashApp {
             self.close_ask(cx);
         } else if self.vault.over.dialog.is_some() {
             self.close_dialog(cx);
-        } else {
+        } else if self.vault.over.has_overlay() || self.queue.menu.is_some() {
             self.vault.close_overlays();
             self.queue.menu = None;
+        } else {
+            return;
         }
         self.focus.focus(window, cx);
         cx.notify();
@@ -1023,5 +1030,15 @@ mod tests {
         let (dir, song) = (f("Coast", true, ""), f("coastline.m4a", false, "m4a"));
         assert!(hit(&dir, "All", "coast") && hit(&song, "Audio", "coast") && hit(&song, "Audio", ""));
         assert!(!hit(&dir, "Audio", "coast") && !hit(&song, "Folders", "") && !hit(&song, "All", ""));
+    }
+
+    #[test]
+    fn has_overlay_only_tracks_open_overlays() {
+        let mut over = Over::default();
+        assert!(!over.has_overlay());
+        over.sort = Some((0., Instant::now()));
+        assert!(over.has_overlay());
+        over.clear();
+        assert!(!over.has_overlay());
     }
 }
