@@ -9,10 +9,10 @@ import assert from 'node:assert/strict';
 const RATE = 44100, OUT = fileURLToPath(new URL('../../web/app/assets/sounds/', import.meta.url));
 // One voice for all of them: a soft, damped tap. at = start (s), from/to = pitch (Hz), fall = decay time (s), vol = level against the loudest tap.
 const SOUNDS = {
-  stash: { len: .14, peak: -14, taps: [{ at: 0, from: 520, to: 390, fall: .030, vol: 1 }] },
-  done: { len: .26, peak: -14, taps: [{ at: 0, from: 392, to: 384, fall: .034, vol: .75 }, { at: .095, from: 523, to: 515, fall: .042, vol: 1 }] },
-  'all-done': { len: .36, peak: -14, taps: [{ at: 0, from: 392, to: 384, fall: .034, vol: .7 }, { at: .095, from: 523, to: 515, fall: .038, vol: .85 }, { at: .19, from: 392, to: 386, fall: .046, vol: 1 }] },
-  fail: { len: .28, peak: -14, taps: [{ at: 0, from: 311, to: 302, fall: .036, vol: 1 }, { at: .12, from: 262, to: 247, fall: .044, vol: .9 }] },
+  stash: { len: .14, peak: -9, taps: [{ at: 0, from: 520, to: 390, fall: .030, vol: 1 }] },
+  done: { len: .26, peak: -9, taps: [{ at: 0, from: 392, to: 384, fall: .034, vol: .75 }, { at: .095, from: 523, to: 515, fall: .042, vol: 1 }] },
+  'all-done': { len: .36, peak: -9, taps: [{ at: 0, from: 392, to: 384, fall: .034, vol: .7 }, { at: .095, from: 523, to: 515, fall: .038, vol: .85 }, { at: .19, from: 392, to: 386, fall: .046, vol: 1 }] },
+  fail: { len: .28, peak: -9, taps: [{ at: 0, from: 311, to: 302, fall: .036, vol: 1 }, { at: .12, from: 262, to: 247, fall: .044, vol: .9 }] },
 };
 const LIMITS = { len: .4, peak: -9, edge: 2, centroid: [200, 900] }; // s, dBFS, 16-bit steps at the first and last sample, Hz
 

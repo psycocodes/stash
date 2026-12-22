@@ -458,7 +458,7 @@ other audio.
 
 | Platform | Rules |
 | --- | --- |
-| Android, stash on screen | Play natively with `SoundPool`, usage `ASSISTANCE_SONIFICATION`, [which is the system stream](https://source.android.com/docs/core/audio/attributes). Only when `ringerMode` is normal. Do not ask for audio focus. Do not play from the page: the WebView uses the media stream and ignores silent mode. The host already sees every event above, so this needs no new bridge method |
+| Android, stash on screen | Play natively with `SoundPool`, usage `MEDIA`, [the media stream](https://source.android.com/docs/core/audio/attributes), so the media volume sets it and a silent ringer does not mute it. Do not ask for audio focus. Do not play from the page: the host already owns sound. The host already sees every event above, so this needs no new bridge method |
 | Android, stash not on screen | The notification makes the sound, through its channel, so silent mode, Do not disturb and the person's own channel settings hold. Two new channels, "Finished" (`done.wav`) and "Needs you" (`fail.wav`), normal importance. A channel's sound [cannot be changed after it is made](https://developer.android.com/develop/ui/views/notifications/channels), so use new ids and delete `download_alerts`. Progress stays on its silent channel. Group them so only the summary alerts |
 | Android, both | If stash is on screen, post the notification silently. One event never makes two sounds. With the Sounds switch off, post on silent notifications too |
 | Web app | One `AudioContext`, made or resumed on the first click or key, as [browsers require](https://developer.chrome.com/blog/autoplay). If it is not `running` when an event comes, drop the sound. Silent while the tab is hidden. Set `navigator.audioSession.type = 'ambient'` where it exists |
@@ -472,7 +472,7 @@ Run `node design/sound/make.mjs` to make and check them, or add `--check` to onl
 all peak at -14.0 dBFS and start and end on a zero sample. Length, spectral centroid and size: `stash` 140 ms, 543 Hz, 12 kB. `done` 260 ms,
 536 Hz, 23 kB. `all-done` 360 ms, 511 Hz, 32 kB. `fail` 280 ms, 334 Hz, 25 kB.
 
-**Check:** finish 5 downloads within a second: one sound. Phone on vibrate, then on silent: none, on screen or not. Play music: it does not dip.
+**Check:** finish 5 downloads within a second: one sound. Phone on silent with the media volume up: sounds on screen, none from notifications. Play music: it does not dip.
 Load the web app and let something finish without touching the page: no sound and no console error. Someone listens on a phone speaker.
 
 ## 7. Errors and empty states

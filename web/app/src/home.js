@@ -6,12 +6,15 @@ import { goLabel, videoInList, shortLink } from './logic.js';
 
 // The bar's text outlives the page, so turning the phone or a look at the Queue never loses a pasted link.
 let raw = '', found = null, choice = 'one', info = null;
-let root, ctx, from = null, copied = null, used = '', busy = false, seq = 0, timer = 0;
+// First time only: three public posts to try the app with.
+const TRIES = [['YouTube video', 'https://www.youtube.com/watch?v=jNQXAC9IVRw'], ['Instagram post', 'https://www.instagram.com/p/BQ0eAlwhDrw/'], ['X post', 'https://x.com/SpaceX/status/1732824684683784516']];
+let root, ctx, from = null, busy = false, seq = 0, timer = 0, pend = null;
+const LOGO = `<svg aria-hidden="true" viewBox="0 0 84 102"><rect x="34.4" y="0.4" width="15.2" height="15.2" fill-opacity="0.85" style="--r:0"/><rect x="34.4" y="17.6" width="15.2" height="15.2" fill-opacity="1" style="--r:1"/><rect x="34.4" y="34.8" width="15.2" height="15.2" fill-opacity="1" style="--r:2"/><rect x="0.0" y="52.0" width="15.2" height="15.2" fill-opacity="0.88" style="--r:3"/><rect x="34.4" y="52.0" width="15.2" height="15.2" fill-opacity="1" style="--r:3"/><rect x="68.8" y="52.0" width="15.2" height="15.2" fill-opacity="0.88" style="--r:3"/><rect x="17.2" y="69.2" width="15.2" height="15.2" fill-opacity="1" style="--r:4"/><rect x="34.4" y="69.2" width="15.2" height="15.2" fill-opacity="1" style="--r:4"/><rect x="51.6" y="69.2" width="15.2" height="15.2" fill-opacity="1" style="--r:4"/><rect x="34.4" y="86.4" width="15.2" height="15.2" fill-opacity="1" style="--r:5"/></svg>`;
 
 export function mount(el, arg, c, came) {
-  root = el; ctx = c; busy = false; copied = null; from = c.from; c.from = null;
+  root = el; ctx = c; busy = false; from = c.from; c.from = null;
   el.classList.add('s-home');
-  el.innerHTML = `<canvas aria-hidden="true"></canvas><div class="dock"><form class="hbar" autocomplete="off" novalidate><span class="slot"></span><input type="text" inputmode="url" enterkeyhint="go" aria-label="Paste a link" spellcheck="false" autocapitalize="off"><button class="go" type="submit">stash</button></form><div class="pv" hidden></div><p class="hnote" role="status"></p></div>`;
+  el.innerHTML = `<canvas aria-hidden="true"></canvas><div class="dock"><div class="tries" hidden><span>Try one</span>${TRIES.map(([l], i) => `<button type="button" data-t="${i}">${l}</button>`).join('')}</div><form class="hbar" autocomplete="off" novalidate><input type="text" inputmode="url" enterkeyhint="go" aria-label="Paste a link" placeholder="Paste a link" spellcheck="false" autocapitalize="off"><button class="go" type="submit">Paste</button></form><div class="pv" hidden></div><p class="hnote" role="status"></p></div>`;
   const cv = $('canvas', el);
   if (from) { const b = cv.getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); from = { ...from, x: from.x - (b.left - a.left), y: from.y - (b.top - a.top) } }
   paint(cv, dots);
@@ -26,18 +29,19 @@ export function mount(el, arg, c, came) {
     set(v.slice(0, a) + t + v.slice(b), true);
   };
   inp.onkeydown = e => { if (e.key === 'Escape' && raw) { e.preventDefault(); clear() } };
+  $('.tries', el).onclick = e => { const b = e.target.closest('[data-t]'); if (b) set(TRIES[+b.dataset.t][1], true) };
   $('form', el).onsubmit = e => { e.preventDefault(); submit() };
-  $('.slot', el).onclick = e => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'copied') submit(); else if (a === 'clear') clear() };
   $('.pv', el).onclick = e => { const v = e.target.closest('[data-v]')?.dataset.v; if (v) { choice = v; preview(); $(`.pv [data-v="${v}"]`, root)?.focus() } };
   draw(); if (raw) lookup(0);
-  readClip(); addEventListener('focus', readClip);
   // Home's bar opens only on the way from the Vault; after first run it rises in once.
   const dock = $('.dock', el);
   if (from) anim(dock, [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: 560, easing: EASE_IN, fill: 'backwards' });
   else if (came === 'vault') anim($('.hbar', el), [{ clipPath: 'inset(0 0 0 82% round 31px)' }, { clipPath: 'inset(0 0 0 0 round 31px)' }], { duration: 380, easing: EASE_IN });
 }
-export function unmount() { removeEventListener('focus', readClip); clearTimeout(timer); seq++ }
+export function unmount() { clearTimeout(timer); seq++ }
 export function relayout() { }
+/** The popup took the links: the bar is free again. */
+export function jobs() { if ($('.tries', root) && !firstTime()) $('.tries', root).hidden = true; if (pend && store.top().some(j => !pend.has(j.id))) { pend = null; set('', true) } }
 export function back() { if (!raw) return false; clear(); return true }
 
 function dots(x, W, H, t) {
@@ -62,37 +66,27 @@ function lookup(wait) {
     try { const r = await ctx.host.links(text); if (my !== seq) return; found = r.links || []; draw() } catch (e) { if (my === seq) note(e.message) }
   }, wait);
 }
-async function readClip() {
-  let t = '';
-  try { t = ((await ctx.host.clipboard()) || '').trim() } catch { }
-  let next = null;
-  if (t && t !== used) { try { const l = (await ctx.host.links(t)).links; if (l?.length) next = { text: t, links: l } } catch { } }
-  if (!root.isConnected) return;
-  copied = next; draw();
-}
-
-/** The bar: a chip for a copied link or for several pasted ones, and the button's words. */
+/** The bar's button: the word Paste while it is empty, then the logo. */
 function draw() {
   if (!root.isConnected) return;
-  const slot = $('.slot', root), inp = $('input', root), n = raw ? found?.length || 0 : copied?.links.length || 0;
-  const many = !!raw && n > 1, chip = many ? 'many:' + n : !raw && copied ? 'copied:' + copied.text : '';
-  if (slot.dataset.k !== chip) {
-    slot.dataset.k = chip;
-    slot.innerHTML = many ? `<span class="inl multi"><span>${n} links</span><button type="button" data-a="clear" aria-label="Clear">${IC.x}</button></span>`
-      : chip ? `<button type="button" class="inl" data-a="copied">${IC.link}<span>${n > 1 ? n + ' copied links' : esc(shortLink(copied.links[0].url))}</span></button>` : '';
-  }
-  const typing = document.activeElement === inp;
-  inp.hidden = many;
-  if (many && typing) $('.go', root).focus({ preventScroll: true }); // Enter still stashes
-  inp.placeholder = !raw && copied ? 'or type a link' : 'Paste a link';
-  $('.go', root).textContent = goLabel(n);
+  const go = $('.go', root), n = found?.length || 0;
+  $('.tries', root).hidden = !!raw || !firstTime();
+  go.classList.toggle('arrow', !!raw);
+  go.innerHTML = raw ? LOGO : 'Paste';
+  go.setAttribute('aria-label', raw ? goLabel(n) : 'Paste');
+  note(n > 1 ? n + ' links' : '');
   preview();
 }
-function note(t) { const n = $('.hnote', root); if (n) n.textContent = t }
+/** Nothing stashed yet, ever. Once something is, the suggestions never come back. */
+function firstTime() {
+  if (ctx.settings?.saves || store.top().length) { try { localStorage.setItem('stash.tried', '1') } catch { } return false }
+  try { return !localStorage.getItem('stash.tried') } catch { return true }
+}
+function note(t) { const e = $('.hnote', root); if (e) e.textContent = t }
 
 /** A tray above the bar, never over it: what is about to be stashed and where it goes. */
 function preview() {
-  const pv = $('.pv', root), l = raw && found?.length ? found : null;
+  const pv = $('.pv', root), l = ctx.host.kind !== 'android' && raw && found?.length ? found : null;
   if (!l) { pv.hidden = true; return }
   pv.hidden = false;
   if (l.length > 1) { pv.innerHTML = `<b>${l.length} links</b><ul>${l.map(x => `<li><b>${esc(site(x.url))}</b><span>${esc(shortLink(x.url))}</span></li>`).join('')}</ul>`; return }
@@ -116,20 +110,23 @@ async function look(mine) {
 async function submit() {
   if (busy) return;
   const go = $('.go', root), inp = $('input', root);
-  if (!raw.trim() && !copied) return inp.focus();
+  if (!raw.trim()) {
+    let t = '';
+    try { t = ((await ctx.host.clipboard()) || '').trim() } catch { }
+    if (t) return set(t, true);
+    inp.focus(); return note('Nothing to paste. Type a link.');
+  }
   busy = true; go.classList.add('wait'); go.setAttribute('aria-disabled', 'true'); note('');
   try {
-    let body;
-    if (raw.trim()) {
-      if (!found) found = (await ctx.host.links(raw)).links || [];
-      if (!found.length) { draw(); return note('There is no link in that text.') }
-      body = found.length > 1 ? { text: raw } : { url: found[0].url };
-      if (found.length === 1 && videoInList(found[0].url)) body.playlist = choice === 'all';
-    } else body = copied.links.length > 1 ? { text: copied.text } : { url: copied.links[0].url };
+    if (!found) found = (await ctx.host.links(raw)).links || [];
+    if (!found.length) { draw(); return note('There is no link in that text.') }
+    if (ctx.host.kind === 'android') { pend = new Set(store.top().map(j => j.id)); await ctx.host.sheet(raw); return }
+    const body = found.length > 1 ? { text: raw } : { url: found[0].url };
+    if (found.length === 1 && videoInList(found[0].url)) body.playlist = choice === 'all';
     const r = await ctx.host.submit(body), jobs = r.jobs || (r.job ? [r.job] : []), skipped = r.skipped || [];
     if (!jobs.length) return note(skipped.length > 1 ? 'stash does not support these links.' : 'stash does not support this link.');
     for (const j of jobs) store.put(j);
-    used = copied?.text || raw.trim(); raw = ''; found = null; copied = null; info = null;
+    raw = ''; found = null; info = null;
     ctx.note = skipped.length ? skipped : null;
     ctx.sound('stash');
     ctx.say(jobs.length + skipped.length > 1 ? `Stashed ${jobs.length} links${skipped.length ? `, ${skipped.length} ${skipped.length > 1 ? 'links' : 'link'} skipped` : ''}` : 'Stashed');

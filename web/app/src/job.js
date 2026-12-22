@@ -11,6 +11,7 @@ const GLYPH = { video: '<rect x="3.5" y="5.5" width="17" height="13" rx="3"/><pa
 const COPY = sv('<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15"/>', 1.8, 14);
 let root, ctx, id, mode = '', raf = 0, T = 0, last = 0, ask = null, lastState = '', thumbUrl = null, alive = false, first = true, hue = 0;
 
+const replay = () => { if (document.hidden || !alive) return; root.classList.remove('in15-slide'); void root.offsetWidth; root.classList.add('in15-slide') };
 export function mount(el, arg, c) {
   root = el; ctx = c; id = +arg; mode = ''; lastState = ''; ask = null; alive = true; first = true; hue = 0;
   el.classList.add('s-dp', 'in15-slide');
@@ -21,10 +22,11 @@ export function mount(el, arg, c) {
     const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b);
   };
   draw();
+  document.addEventListener('visibilitychange', replay);
   raf = requestAnimationFrame(frame);
 }
-export function unmount() { alive = false; cancelAnimationFrame(raf); if (thumbUrl) URL.revokeObjectURL(thumbUrl); thumbUrl = null }
-export function update(arg) { if (+arg !== id) { unmount(); mount(root, arg, ctx) } }
+export function unmount() { alive = false; document.removeEventListener('visibilitychange', replay); cancelAnimationFrame(raf); if (thumbUrl) URL.revokeObjectURL(thumbUrl); thumbUrl = null }
+export function update(arg) { if (+arg === id) return replay(); unmount(); mount(root, arg, ctx) }
 export function jobs() { draw() }
 export function back() { return false }
 
@@ -160,7 +162,7 @@ function listKids(kids, over) {
 }
 
 /* ---- the result: Notched ticket ---- */
-function mediaOf(j) { const p = (j.paths || [])[0] || (j.files || [])[0] || '', e = p.split('.').pop().toLowerCase(); return j.kind === 'playlist' ? 'playlist' : /^(mp3|m4a|aac|opus|ogg|flac|wav)$/.test(e) ? 'audio' : /^(jpg|jpeg|png|webp|avif|heic)$/.test(e) ? 'photo' : e === 'gif' ? 'gif' : /^(srt|vtt|ass)$/.test(e) ? 'captions' : 'video' }
+export function mediaOf(j) { const p = (j.paths || [])[0] || (j.files || [])[0] || '', e = p.split('.').pop().toLowerCase(); return j.kind === 'playlist' ? 'playlist' : /^(mp3|m4a|aac|opus|ogg|flac|wav)$/.test(e) ? 'audio' : /^(jpg|jpeg|png|webp|avif|heic)$/.test(e) ? 'photo' : e === 'gif' ? 'gif' : /^(srt|vtt|ass)$/.test(e) ? 'captions' : 'video' }
 function renderResult(o) {
   const pg = $('#pg', root), j = o.j, kind = mediaOf(j), col = TYPE_COLOUR[kind];
   const ext = o.pl ? '' : ((j.paths || [])[0] || '').split('.').pop().toUpperCase();

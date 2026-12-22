@@ -333,6 +333,11 @@ class HostActivity : Activity() {
 
     fun versionName(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
 
+    /** Home's arrow: the same popup that sharing a link opens. */
+    fun openSheet(text: String) = startActivity(
+        Intent(this, ShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
+    )
+
     fun openFile(uri: Uri, rel: String) {
         val ext = rel.substringAfterLast('.', "")
         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, Saf.mimeFor(ext))

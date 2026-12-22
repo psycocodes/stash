@@ -50,7 +50,7 @@ without losing the page, the pasted link or the scroll position.
 
 ### N5. Sound (P1)
 
-A small set of short interface sounds, made for stash, the same on every client. Off when the phone is silent, and one switch
+A small set of short interface sounds, made for stash, the same on every client. They play on the media stream, so the media volume sets them, and one switch
 in Settings turns them off. Sound never plays for something the person cannot see a reason for.
 
 ### N6. CLI (P1)
@@ -136,7 +136,13 @@ this section says nothing, the app's current design stays.
 
 ### Splash
 
-The logo with the name, nothing else. Speed `spSpeed=1.35`.
+The logo only, no text. Speed `spSpeed=1.35`.
+
+### Home and opening files
+
+- The bar's button says Paste. With text in the bar it is the logo arrow, which on Android opens the same popup as sharing.
+- The first time only, three public posts are offered to try: YouTube, Instagram and X.
+- stash has no viewer. A notification opens the download's result page; its "Open" action uses the phone's own apps.
 
 ### Onboarding
 
@@ -194,8 +200,9 @@ The logo with the name, nothing else. Speed `spSpeed=1.35`.
 ### Vault, Rules, Settings
 
 - Folders and files keep the original design. Add thumbnails to files that have one. Only the New folder section changes.
-- Search opens from a button, with the plus above it. Header buttons are icons: new folder, rules, sort, search. Side 14, gap
-  12, corners 14, tile height 104.
+- Search opens from a button, with the plus above it. Header buttons are icons: rules and sort. New folder and search are only the two floating buttons. Search is a bar at
+  the bottom, above the keyboard. Folder and file tiles are the same size. Side 14, gap
+  12, corners 14.
 - Rules is a full page, and **each rule is a sentence**: "If it's **video** from **youtube.com**, save it to **YouTube**."
   Adding one means filling in that sentence: "If it's ... from ..., save it to ...", where each blank opens its choices. This is
   the Sentence design from the "Vault (Glass and Matte)" artifact. It replaces the plain rule rows in the desktop artifact.
@@ -204,8 +211,9 @@ The logo with the name, nothing else. Speed `spSpeed=1.35`.
 
 ### Nav bar
 
-- **Floating:** glass with a blurred background and a faint glass border. Height 64, width 89%, 8 from the bottom, corners 40.
-- **Flush:** solid, height 62, with the blur above it.
+- **Floating:** on Android, frosted glass with a faint glass border and no fade under it. On desktop and the web, solid,
+  with a white pill. Height 64, width 89%, 8 from the bottom, corners 40.
+- **Flush:** solid, height 62, with the blur above it and no line on top. On desktop and the web it is the page colour.
 - Icons 23, pill 74 by 42, no labels. New folder and nut icons. The fade above the bar is 169 high, 100% strong, blur 24.
 - Landscape keeps the current side rail.
 
@@ -214,13 +222,12 @@ The logo with the name, nothing else. Speed `spSpeed=1.35`.
 From the owner's recording. This replaces the earlier "trace" motion. One number, the finger's place along the bar in tabs
 (0 to 3), drives every part, so nothing can drift apart.
 
-1. **Press:** the pill squashes to about 0.86 and a white chip with the tab's name rises out of it above the bar.
+1. **Press:** the pill squashes to about 0.86. No names are shown.
 2. **Drag:** the pill follows the finger. It stretches along the bar and thins with speed. Icons fill in as it passes and
    empty after it. The tab that was open keeps a faint pill.
-3. The chip follows a little later than the pill. Its word changes at the halfway point and its width follows.
-4. The page slides slightly and fades out, and Home's bar fades with it. A large dim icon of the nearest tab moves through the
+3. The page slides slightly and fades out, and Home's bar fades with it. A large dim icon of the nearest tab moves through the
    middle of the page with the finger.
-5. **Release:** the nearest tab opens. The chip drops back into the bar and fades.
+4. **Release:** the nearest tab opens.
 
 A tap still opens a tab at once. A cancelled touch returns to the open tab. With animations off, the pill jumps and the page
 only fades.
@@ -403,7 +410,7 @@ place, size and colour of the button's arrow. The motion is picked: the coin ope
    Landscape and desktop differ: see [Onboarding](#onboarding).
 4. Finish: the same arrow takes the accent colour and becomes the logo on Home, with the dots around it.
 
-The wordmark is Bricolage Grotesque, lowercase, on the splash and on Welcome. Home has no name. The look is flat: no glass,
+The wordmark is Bricolage Grotesque, lowercase, on Welcome. The splash has no text. Home has no name. The look is flat: no glass,
 no card shadows, no blurred pictures behind text.
 
 **Done when:** a 60 fps recording in portrait and landscape shows no strip, no jump and no colour change.

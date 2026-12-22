@@ -279,7 +279,10 @@
 .s-v .em{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-height:calc(100% - 120px)}
 .s-v .em b{font-size:16px;font-weight:600}
 .s-v .em span{font-size:14px;color:var(--t3)}
-.s-v .srw{max-width:588px;margin:0 auto;padding-bottom:var(--under)}
+.s-v .srw{max-width:588px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;padding-bottom:calc(var(--sab) + 8px)}
+.s-v .srw #sbd{flex:1;min-height:0;overflow:auto}
+.s-v .srw .sf{margin:8px 0;overflow-x:auto;scrollbar-width:none;flex:none}
+.s-v .srw .sbar{margin:0;flex:none}
 .s-v .vfab{position:absolute;z-index:45;right:calc(16px + var(--sar));bottom:var(--under);display:flex;flex-direction:column;gap:10px}
 .s-v .vfab button{width:52px;height:52px;padding:0;border:0;border-radius:26px;display:grid;place-items:center;background:var(--s2)}
 .s-v .vfab svg{width:20px;height:20px}

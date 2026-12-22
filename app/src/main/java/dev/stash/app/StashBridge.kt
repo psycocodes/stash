@@ -40,7 +40,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
         }
         when (name) {
             // Main-thread calls: clipboard access and anything that starts another screen.
-            "clipboard", "requestPermission", "chooseFolder", "open", "openSystem", "shareFile", "compose" -> main.post { guard(id) { onMain(id, name, BridgeJson.args(argsJson)) } }
+            "clipboard", "requestPermission", "chooseFolder", "open", "openSystem", "shareFile", "compose", "sheet" -> main.post { guard(id) { onMain(id, name, BridgeJson.args(argsJson)) } }
             else -> (if (name == "thumb") pictures else io).execute { guard(id) { done(id, invoke(name, BridgeJson.args(argsJson))) } }
         }
     }
@@ -225,6 +225,10 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
                     }
                 }
             }
+            "sheet" -> {
+                host.openSheet(a.requireString(0, "text"))
+                done(id, JSONObject())
+            }
             "requestPermission" -> {
                 val kind = a.requireString(0, "kind")
                 if (pendingPermission != null) throw CoreError("Already asking")
@@ -272,7 +276,7 @@ class StashBridge(private val host: HostActivity, private val web: WebView) {
     companion object {
         val METHODS = setOf(
             "info", "launch", "submit", "links", "probe", "route", "rules", "restoreFolder", "thumb", "control", "changes", "vault", "open", "folders", "createFolder", "editFolder",
-            "removeFolder", "prefs", "setPrefs", "clipboard", "permission", "requestPermission", "chooseFolder",
+            "removeFolder", "prefs", "setPrefs", "sheet", "clipboard", "permission", "requestPermission", "chooseFolder",
             "settings", "setSettings", "openSystem", "shareFile", "compose",
         )
     }

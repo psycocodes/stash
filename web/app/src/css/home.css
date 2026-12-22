@@ -40,3 +40,8 @@
 .seg2 button[aria-pressed=true]{background:var(--s3);color:var(--tx)}
 .hnote{order:2;margin:0;text-align:center;color:var(--t2);font-size:13px}
 .hnote:empty{display:none}
+.s-home .hbar .go.arrow{width:46px;min-width:46px;flex:none;padding:0;border-radius:50%;display:grid;place-items:center}
+.s-home .hbar .go.arrow svg{width:19px;height:23px;fill:currentColor}
+.s-home .tries{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;margin:0 0 14px}
+.s-home .tries span{width:100%;text-align:center;font-size:12.5px;color:var(--t3)}
+.s-home .tries button{min-height:40px;padding:0 14px;border-radius:20px;background:var(--s2);font-size:13px}

@@ -35,7 +35,6 @@ internal object Feedback : Application.ActivityLifecycleCallbacks {
 
     private var pool: SoundPool? = null
     private val clips = HashMap<String, Int>()
-    private var audio: AudioManager? = null
     private var app: Context? = null
     private val sounder = Sounder(::play, { task, delay -> main.postDelayed(task, delay) }, SystemClock::uptimeMillis)
 
@@ -43,10 +42,9 @@ internal object Feedback : Application.ActivityLifecycleCallbacks {
 
     fun load(ctx: Context) {
         app = ctx.applicationContext
-        audio = ctx.getSystemService(AudioManager::class.java)
         val sounds = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(
-            // The system stream: silent and vibrate mute it, and it never takes audio focus.
-            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            // The media stream: the media volume sets it, a silent ringer does not mute it, and no audio focus is taken.
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
         ).build()
         for ((name, res) in listOf("stash" to R.raw.stash, "done" to R.raw.done, "all-done" to R.raw.all_done, "fail" to R.raw.fail)) {
@@ -57,7 +55,7 @@ internal object Feedback : Application.ActivityLifecycleCallbacks {
 
     private fun play(name: String) {
         val ctx = app ?: return
-        if (!onScreen || audio?.ringerMode != AudioManager.RINGER_MODE_NORMAL || !AppSettings.read(ctx).sounds) return
+        if (!onScreen || !AppSettings.read(ctx).sounds) return
         clips[name]?.let { pool?.play(it, 1f, 1f, 1, 0, 1f) }
     }
 
@@ -88,6 +86,7 @@ internal object Feedback : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityResumed(activity: Activity) {
         resumed = WeakReference(activity)
+        activity.volumeControlStream = AudioManager.STREAM_MUSIC
     }
 
     override fun onActivityPaused(activity: Activity) {

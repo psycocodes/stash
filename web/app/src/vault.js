@@ -8,7 +8,7 @@ import { sentence, chooseType, chooseSite } from './rules.js';
 
 const O = { shape: 'classic', label: 'album', card: 'poster', fin: 'solid', cols: 2 };
 const P = { gr: .8, fl: 3, r: 30, ft: .28, st: .19, tw: .7, ow: 0, oo: 0, edge: 0, gs: 1.05, gl: 0, lean: 1, fb: 20, fo: .75, dp: 7, mh: 14, gap: 12 };
-const TILE = 104;
+const tall = W => Math.round(W * .7); // folders and files are the same size
 const KC = { video: '#ff6b5e', audio: '#5fd39a', captions: '#d8d2c4', photo: '#7fa8ff', gif: '#ffc466', playlist: '#b08cff' }, KN = { video: 'Video', audio: 'Audio', captions: 'Captions', photo: 'Photo', gif: 'GIF', playlist: 'Playlist' };
 const GL = { video: '<rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="M10.5 9.5v5l4-2.5z" fill="currentColor"/>', audio: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', captions: '<rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="M7 11h4M13 11h4M7 14.5h7"/>', photo: '<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17.5l5-5 4 4 2.5-2.5 4.5 4.5"/>', gif: '<rect x="3.5" y="5.5" width="17" height="13" rx="3"/><text x="12" y="14.4" font-size="6.4" text-anchor="middle" fill="currentColor" stroke="none" font-family="Geist" font-weight="600">GIF</text>', playlist: '<path d="M4 7h11M4 12h11M4 17h7"/><path d="M16.5 14.5v5l4.5-2.5z" fill="currentColor"/>', file: '<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/>' };
 const gly = (k, s, c) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:${c}" aria-hidden="true">${GL[k] || GL.file}</svg>`;
@@ -56,7 +56,7 @@ function badge(f, W, H, k) {
   return `<span class="rb3" style="right:${9 * k}px;top:${top + 9 * k}px;height:${16 * k}px;padding:0 ${6 * k}px;gap:${3 * k}px;border-radius:${8 * k}px;background:#ffffff10;font:500 ${(8.5 * k).toFixed(1)}px 'Geist Mono';color:#b5b5b0;max-width:${W * .34}px">${ic}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(txt)}</span></span>`;
 }
 function folder(f, W) {
-  const H = Math.round(W * .86), k = W / 155;
+  const H = tall(W), k = W / 155;
   return `<div class="fo c-${O.card} s-none f-${O.fin} sh-${O.shape}" style="--t:#888;width:${W}px;height:${H}px;--r:${(P.r * k).toFixed(1)}px;--ow:${P.ow}px;--oo:${P.oo};--gs:${P.gs};--gl:${P.gl};--ln2:${P.lean}deg;--k:${k};--gr:${P.gr};--dur:${(16 / P.fl).toFixed(1)}s;--dl:${hsh(f.n) % 16};${pal(f)};--a:${hsh(f.n) % 360}deg;--ox:${10 + hsh(f.n + 'x') % 28}%;--dp3:0"><i class="cd" style="clip-path:path('${sleeve(W, H, k)}')"></i>
  <div class="ff">${skin(W, H, k)}${texts(f, W, H, k)}${badge(f, W, H, k)}</div></div>`;
 }
@@ -101,7 +101,7 @@ export function relayout() {
 }
 const newFolder = () => { SA = 1; NF = { n: '', g: rnd1(), mode: 'random', parent: idOf(panes[panes.length - 1].path || ''), type: null, site: null }; drawAll(); setTimeout(() => $('#nfn')?.focus(), 60) };
 const openSearch = () => { SQ = { q: '', f: 'All', items: null }; drawAll(); runSearch() };
-export function unmount() { clearInterval(tid); for (const u of thumbs.values()) if (u) URL.revokeObjectURL(u); thumbs.clear() }
+export function unmount() { root.closest('#app')?.classList.remove('searching'); clearInterval(tid); for (const u of thumbs.values()) if (u) URL.revokeObjectURL(u); thumbs.clear() }
 export function update(arg) {
   const p = panes[panes.length - 1], to = arg || '';
   if (ctx.wide()) { if (p.path !== to) { p.path = to || null; p.open = 1; load(p) } return }
@@ -166,7 +166,8 @@ function drawOv() {
   const was = !!ov.firstChild, a = document.activeElement, inside = ov.contains(a) ? selOf(a) : null;
   if (!was) opener = selOf(a);
   ov.innerHTML = overlays(); const open = !!ov.firstChild;
-  ov.classList.toggle('on', open); $('.vfab', root).hidden = open; panes.forEach(p => p.el.inert = open);
+  ov.classList.toggle('on', open); root.closest('#app')?.classList.toggle('searching', !!SQ); // the search bar takes the nav bar's place
+ $('.vfab', root).hidden = open; panes.forEach(p => p.el.inert = open);
   wireMenu(ov); wireRS(ov); wireNF(ov); wireSearch(ov); SA = 0;
   // Focus goes into what opened, stays on the same control through a redraw, and returns on closing.
   const to = open ? (inside && $(inside, ov)) || ((!was || inside) && $('.mn button,.shw button,.shw [role=button]', ov)) : was && opener && $(opener, root);
@@ -198,17 +199,17 @@ function draw(p, quiet) {
   const chips = `<div class="chips" role="tablist">${CH.map(n => `<span class="${n === ch ? 'on' : ''}" data-chip="${n}" role="tab" tabindex="0" aria-selected="${n === ch}">${n}</span>`).join('')}</div>`;
   const nItems = fs.reduce((s, f) => s + f.c, 0) + xs.length, bytes = fs.reduce((s, f) => s + f.z, 0) + xs.reduce((s, x) => s + x.size, 0);
   const count = `${size(bytes)}, ${nItems} item${nItems === 1 ? '' : 's'}`;
-  const cells = list.map((n, i) => `<div class="cell${MENU && MENU.n.path === n.path ? ' held' : ''}" data-p="${esc(n.path)}" data-f="${n.isF}" style="--i:${Math.min(i, 6)}" role="button" tabindex="0" aria-label="${esc(n.n)}${n.isF ? ', folder, ' + n.c + ' items' : ''}">${n.isF ? folder(n, W) : fileTile(n, W, TILE, k)}</div>`).join('');
+  const cells = list.map((n, i) => `<div class="cell${MENU && MENU.n.path === n.path ? ' held' : ''}" data-p="${esc(n.path)}" data-f="${n.isF}" style="--i:${Math.min(i, 6)}" role="button" tabindex="0" aria-label="${esc(n.n)}${n.isF ? ', folder, ' + n.c + ' items' : ''}">${n.isF ? folder(n, W) : fileTile(n, W, tall(W), k)}</div>`).join('');
   const so = `<small class="so">Sorted by ${SOK[SO.k]}</small>`;
   const grid = list.length ? `<div class="grid" style="${gs}">${cells}</div>` : `<p class="none">${NONE[ch] || 'This folder is empty.'}</p>`;
   let body;
   if (isRoot) {
-    body = `${header({ title: 'Vault', count: emp ? '' : count, buttons: [btn('new', 'New folder', IC.plus), btn('rules', 'Rules', IC.rules), ...(emp ? [] : [btn('sort', 'Sort', IC.sort)]), btn('search', 'Search', IC.search)] })}
+    body = `${header({ title: 'Vault', count: emp ? '' : count, buttons: [btn('rules', 'Rules', IC.rules), ...(emp ? [] : [btn('sort', 'Sort', IC.sort)])] })}
     ${emp ? `<div class="em">${emptyHTML('vault')}</div>` : `<div class="hs">${so}</div>${chips}${grid}`}`;
   } else {
     const name = p.path.split('/').pop();
     const me = tree.folders.find(x => x.id === idOf(p.path)), r = me && me.rule ? ruleOf(me) : null;
-    body = `${header({ title: name, count, back: true, buttons: [btn('more', 'Edit folder', IC.more), btn('sort', 'Sort', IC.sort), btn('search', 'Search', IC.search)] })}
+    body = `${header({ title: name, count, back: true, buttons: [btn('more', 'Edit folder', IC.more), btn('sort', 'Sort', IC.sort)] })}
     <div class="hs"><small>${r ? 'auto · ' + (r.k === 'site' ? esc(r.v) : 'every ' + esc(r.v)) : 'moved by hand'}</small>${so}</div>
     ${fs.length || xs.length ? chips + grid : grid}`;
   }
@@ -274,7 +275,7 @@ function nfsheet() {
  <span class="fl">COLOUR</span><div class="cm">${[['random', 'Random'], ['file', 'From a file'], ['pick', 'Pick']].map(([k, l]) => `<button data-m="${k}" class="${f.mode == k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}${f.err ? `<p class="fn" style="color:#ff8a80">${esc(f.err)}</p>` : ''}</div></div>`;
 }
 function search() {
-  return `<div class="lay sr op-fade" id="vp3"><div class="vw srw"><div class="sbar"><label class="sin">${IC.search}<input id="sq" value="${esc(SQ.q)}" placeholder="Search Vault" autocomplete="off" spellcheck="false" enterkeyhint="search"><button class="cx" id="scl" aria-label="Clear" style="${SQ.q ? '' : 'visibility:hidden'}">${IC.x}</button></label><button class="cn" id="scn">Cancel</button></div><div class="chips sf">${['All', 'Folders', 'Video', 'Audio', 'Photo', 'GIF'].map(x => `<span class="${SQ.f == x ? 'on' : ''}" data-sf="${x}" role="button" tabindex="0">${x}</span>`).join('')}</div><div id="sbd"></div></div></div>`;
+  return `<div class="lay sr op-fade" id="vp3"><div class="vw srw"><div id="sbd"></div><div class="chips sf">${['All', 'Folders', 'Video', 'Audio', 'Photo', 'GIF'].map(x => `<span class="${SQ.f == x ? 'on' : ''}" data-sf="${x}" role="button" tabindex="0">${x}</span>`).join('')}</div><div class="sbar"><label class="sin">${IC.search}<input id="sq" value="${esc(SQ.q)}" placeholder="Search Vault" autocomplete="off" spellcheck="false" enterkeyhint="search"><button class="cx" id="scl" aria-label="Clear" style="${SQ.q ? '' : 'visibility:hidden'}">${IC.x}</button></label><button class="cn" id="scn">Cancel</button></div></div></div>`;
 }
 
 /* ---- wiring ---- */
@@ -290,9 +291,7 @@ function wire(p) {
   });
   $$('[data-chip]', el).forEach(c => on(c, () => { p.chip = c.dataset.chip; draw(p, true) }));
   const head = (a, fn) => { const b = $(`[data-h=${a}]`, el); if (b) b.onclick = () => fn(b) };
-  head('new', newFolder);
   head('rules', () => ctx.go('rules'));
-  head('search', openSearch);
   head('sort', b => { const r = b.getBoundingClientRect(), base = root.getBoundingClientRect(); SA = 1; SM = 1; SMX = r.right - base.left; SMY = r.bottom - base.top + 6; drawAll() });
   head('back', () => { const up = p.path.split('/').slice(0, -1).join('/'); if (ctx.wide() && !up) { p.path = null; draw(p); history.replaceState(null, '', '#/vault'); return } if (ctx.wide()) { p.path = up; p.open = -1; history.replaceState(null, '', '#/vault/' + up); load(p); return } ctx.go('vault' + (up ? '/' + up : ''), true) });
   head('more', () => { const f = (panes[0].data?.folders || []).concat(p.data?.folders || []).find(x => x.path === p.path) || { name: p.path.split('/').pop(), path: p.path, items: p.data.files.length, size: 0 }; editFolder({ ...node(f), isF: 1 }) });

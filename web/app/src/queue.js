@@ -126,7 +126,7 @@ function lane(o) {
 /* ---- rows ---- */
 function row(o, g) {
   let e = nodes.get(o.id);
-  if (!e || !e.classList.contains('row')) { if (e) fold(e); e = make('row', '<div class="hd" role="button" tabindex="0"><span class="th cv"><span class="ok">' + OK + '</span></span><span class="tx"></span><span class="bigp mono"></span></div><div class="acts"></div>'); e.dataset.id = o.id; nodes.set(o.id, e); e._new = true }
+  if (!e || !e.classList.contains('row')) { if (e) fold(e); e = make('row', '<div class="hd" role="button" tabindex="0"><span class="th cv"><span class="ok">' + OK + '</span></span><span class="tx"></span><span class="bigp mono"></span><span class="chev" aria-hidden="true">›</span></div><div class="acts"></div>'); e.dataset.id = o.id; nodes.set(o.id, e); e._new = true }
   let m, num = '', acts = '', kind = 'wait';
   const remove = btn(o, 'remove', `Remove ${o.t}`, IC.x);
   if (g === 'needs') {

@@ -115,7 +115,7 @@ function announce() {
   if (done.length) save({ saves: (ctx.settings.saves || 0) + done.length }).catch(() => { });
   const m = messageFor(done, failed, folderName, host.kind === 'web');
   const here = parse(), watching = here.name === 'job' && [...done, ...failed].some(j => j.id === +here.arg);
-  if (m && !watching) toast(m.title, { sub: m.sub, open: () => go(m.to) });
+  if (m && !watching && failed.length) toast(m.title, { sub: m.sub, open: () => go(m.to) });
 }
 
 /* ---- Android back: close a sheet, go up a level, else let the system handle it ---- */
@@ -152,6 +152,7 @@ async function boot() {
     if (host.kind !== 'web') console.error(e);
     else return host.paired() ? showAway() : showPair(e.message);
   }
+  app.classList.toggle('solid', host.kind !== 'android');
   ctx.settings = await host.settings(); apply();
   initSound(() => host.kind !== 'android' && ctx.settings.sounds !== false);
   nav ||= createNav(app, k => go(k));

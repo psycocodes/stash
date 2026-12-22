@@ -611,11 +611,11 @@ internal object StashNotifications {
         fun activity(code: Int, intent: Intent) = PendingIntent.getActivity(
             ctx, notifyId * 10 + code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // A file opens itself; a playlist its page; several failures the Queue at Needs you.
+        // A download or playlist opens its page; several failures the Queue at Needs you.
         val body = when {
             needs && list.size > 1 -> ShareProbe.queueIntent(ctx).putExtra(HostActivity.EXTRA_SECTION, "needs")
             needs || first.items != null -> ShareProbe.queueIntent(ctx, first.id)
-            else -> openResultIntent(ctx, uri, first.id)
+            else -> ShareProbe.queueIntent(ctx, first.id)
         }
         val builder = Notification.Builder(ctx, if (needs) NEEDS_CHANNEL else FINISHED_CHANNEL)
             .quietIf(!alert, if (needs) "needs" else "done")
@@ -642,7 +642,7 @@ internal object StashNotifications {
                 action("Choose folder", activity(1, body))
             }
         } else if (list.size == 1 && first.items == null && uri != null) {
-            action("Open", activity(1, body))
+            action("Open", activity(4, openResultIntent(ctx, uri, first.id)))
             action("Show in folder", activity(3, showInFolderIntent(ctx, Store.folder(ctx))))
         }
         return builder.build()
@@ -653,12 +653,6 @@ internal object StashNotifications {
     private fun openResultIntent(ctx: Context, uri: Uri?, jobId: Long?): Intent {
         if (uri != null) {
             val mime = runCatching { ctx.contentResolver.getType(uri) }.getOrNull()
-            val name = Viewers.name(ctx, uri)
-            if (Viewers.kind(mime, name) != null) {
-                return Intent(ctx, ViewerActivity::class.java)
-                    .setDataAndType(uri, mime)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
             return Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, mime ?: "*/*")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

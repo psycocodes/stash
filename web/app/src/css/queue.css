@@ -663,3 +663,5 @@
 #app.cols .s-q .ol.tone .ball{width:32px;height:32px}
 #app.cols .s-q .ol.tone{gap:8px;padding-right:8px}
 .s-q .spot2 .lead .tags{max-width:calc(100% - 7em)}
+.s-q .row .chev{flex:none;color:var(--t3);font-size:22px;line-height:1;padding-right:2px}
+.s-q .qlC .row .chev{display:none}

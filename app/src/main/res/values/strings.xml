@@ -2,5 +2,4 @@
 <resources>
     <string name="app_name">stash</string>
     <string name="share_label">stash</string>
-    <string name="viewer_label">stash viewer</string>
 </resources>

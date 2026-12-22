@@ -179,7 +179,7 @@ impl StashApp {
         let buttons = TABS.iter().enumerate().map(|(i, (tab, label, name))| {
             let tab = *tab;
             let k = (1. - (r.pos - i as f32).abs() * 1.25).clamp(0., 1.);
-            let c = mix3(hex3(0x8a8a87), hex3(TEXT), k);
+            let c = mix3(hex3(0x8a8a87), hex3(0x111111), k);
             let c = (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32;
             let n = if tab == Tab::Queue { badge } else { 0 };
             let aria = if n > 0 { format!("{label}, {n} downloading") } else { label.to_string() };
@@ -198,7 +198,7 @@ impl StashApp {
                 .items_center()
                 .justify_center()
                 .focus_visible(|s| s.border_2().border_color(rgb(TEXT)))
-                .child(glyph(name, 22., c, k * if drag { 1. } else { 0.18 }, if drag { 0x383838 } else { c }))
+                .child(glyph(name, 22., c, k * if drag { 1. } else { 0.18 }, if drag { 0xd8d8d6 } else { c }))
                 .when(n > 0, |d| {
                     d.child(
                         div()
@@ -226,24 +226,6 @@ impl StashApp {
                     }
                 }))
         });
-        let chip = (r.chip > 0.004).then(|| {
-            div()
-                .absolute()
-                .left(px(66. - 14. * (1. - r.chip)))
-                .top(px(12. + r.chip_y * STEP))
-                .h(px(32.))
-                .px(px(14.))
-                .rounded(px(16.))
-                .bg(rgb(TEXT))
-                .text_color(rgb(0x111111))
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(13.5))
-                .whitespace_nowrap()
-                .flex()
-                .items_center()
-                .opacity(r.chip)
-                .child(TABS[r.chip_tab].1)
-        });
         div()
             .absolute()
             .left(px(8.))
@@ -255,12 +237,12 @@ impl StashApp {
                     .id("rail")
                     .size_full()
                     .rounded(px(28.))
-                    .bg(rgb(S2))
-                    .shadow(vec![hairline(rgba_a(0xffffff, 0.05))])
+                    .bg(rgb(0x161616))
+                    .shadow(vec![hairline(rgba_a(0xffffff, 0.09))])
                     .cursor_pointer()
                     .relative()
                     .when(r.dim > 0.004, |d| d.child(pill(BTN, BTN, self.open_index() as f32, 0x202020).opacity(r.dim)))
-                    .child(pill(pw, ph, r.pos, if drag { 0x383838 } else { 0x2b2b2b }))
+                    .child(pill(pw, ph, r.pos, if drag { 0xd8d8d6 } else { TEXT }))
                     .children(buttons)
                     .on_mouse_down(
                         MouseButton::Left,
@@ -283,7 +265,6 @@ impl StashApp {
                         }
                     })),
             )
-            .children(chip)
     }
 }
 
