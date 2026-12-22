@@ -375,7 +375,7 @@ pub(crate) fn encode_path(s: &str) -> String {
 /// Per-site support status shown in the app. Keep in step with docs/COMPATIBILITY.md.
 pub const SITES: &[(&str, &str)] = &[
     ("YouTube / YouTube Music", "Videos, Shorts, playlists, audio-only, existing captions, live streams (recorded from the live edge until they end or Ctrl-C; verified 2026-12-16). No sign-in; 'made for kids' and age-restricted videos fail, and YouTube sometimes asks for sign-in on live streams."),
-    ("X / Twitter", "Public posts with video, GIF or photos via the public embed endpoint. No sign-in."),
+    ("X / Twitter", "Public posts with video, GIF or photos, a video in a post's card, captions, and broadcasts (x.com/i/broadcasts/<id> or a post with one). No sign-in. Verified 2026-12-22. Spaces, and videos of a quoted post beside the post's own, are not handled."),
     ("Vimeo", "Mostly blocked: Vimeo now streams logged-out plays with DRM (FairPlay/Widevine/PlayReady); those fail with a plain DRM error. Only DRM-free videos download."),
     ("Dailymotion", "Videos via the player metadata API (HLS)."),
     ("Instagram", "Public posts and reels (video, photos, carousels) without sign-in; Instagram rate-limits logged-out viewers, which shows as a login redirect."),

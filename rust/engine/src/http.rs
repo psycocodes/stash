@@ -127,6 +127,9 @@ impl Http {
             // keep their connections alive instead of the default 3 per host (a TLS handshake per request).
             .max_idle_connections(64)
             .max_idle_connections_per_host(32)
+            // Each connection, idle ones too, keeps both buffers. The input one must hold a whole response header (64 KiB).
+            .input_buffer_size(64 * 1024)
+            .output_buffer_size(32 * 1024)
             .build()
             .into();
         Self { agent, cache: Arc::default(), redirects: Arc::default(), offline: false }

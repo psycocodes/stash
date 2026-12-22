@@ -34,6 +34,13 @@ Update this table in the same commit as the work. "Tested" names what was run, a
 | Screens (`web/app`): decided look and motion, the page's part of A1 to A14, N2 to N4, E5 | Built. A first pass: the native parts listed in [web/app/HOST.md](../web/app/HOST.md) are open | Headless Chrome at five sizes against `web/dev/fake-host.js`, and the main flows against `download serve`; `node --test` in `web/`. Not on a phone or in an Android WebView, Firefox or Safari; no screen reader; sounds not heard |
 | N8 Browser extension | Built: popup, menus, several links, whole playlist, options. `node web/extension/build.mjs <dir>` makes the packages. Not signed or in a store | Headless Chromium 160 and Firefox 162 against `download serve`; `node --test web/extension`. Not in a normal window, branded Chrome or Firefox 115; no screen reader |
 | N9 Timing | Not started. The Android sheet's "Stop after" row has one choice and does nothing | |
+| R1 | Done in the engine. A save of several rows is one line in the log, so a kill keeps all of it or none; a part number cut short is dropped, not read as another part. Open: a kill between the final rename and the record can leave a second copy of a file | `tests/crash.rs`: 200 kills over five runs on Linux, no accepted link lost or doubled, no damaged file. Not a power cut; not on a phone |
+| R3 | Done in the engine: the download stops as "disk full", the saved bytes stay, and the queue still opens on the full disk | `tests/crash.rs`: a full 70 MB disk during a ranged and an HLS download, then retry. Not on a phone |
+| R5, X1 | Done in the engine. A 403 or 410 on a file, playlist, segment or key reads the page again once, with a fresh connection, and keeps the saved segments | `tests/expired.rs` against a local server. No live YouTube refusal was seen |
+| R6 | Peaks on Linux are under the 40 MiB target. Numbers in [BENCHMARK.md](BENCHMARK.md) | CLI process only, live and local. The Android app was not measured |
+| X2 | Done: several videos in a post or card, long videos, captions, ended broadcasts. Left out: Spaces, a quoted post's videos beside the post's own, and posts that need sign-in | Live: three card posts, captions on two, a 341 s video, an 858 s broadcast. A running broadcast was not tried |
+| X6 | The retry of R5 covers it. The refusal itself could not be reproduced | 28 live downloads of one video on 22 December 2026, no 403. The retry by local test only |
+| Site reports: silent X video, Coub, OK.ru, Tumblr | Silent X videos save. Coub takes Coub's own file with sound. OK.ru uses its embed page when the page lacks the player. Tumblr had no engine fault: the error belonged to a Rutube link in the same queue | Live, each file read by `ffprobe`; engine tests |
 | Everything else | Not started, or not recorded here | |
 
 ## Added by the owner on 22 December 2026
@@ -98,7 +105,10 @@ Agreed on 17 December in "Stash: screens, round 3" (F4 and F10), and left out of
   All optional and checked by `Options::validate`. Without `ffmpeg` a cut may begin at the keyframe before the start, and the
   page says so.
 - **Desktop:** the same choices in the card's customize strip.
-- **Open:** where a chosen part shows on the closed sheet, beyond the button's words.
+- **Height (owner, 22 December):** every page of the popup is only as tall as its content: the sheet, Customize, Part and Stop after.
+  The mock-ups leave a large gap above the button; do not copy it. The sheet's height moves smoothly between pages, and only a
+  page too tall for the screen scrolls, with the button pinned.
+- **On the closed sheet:** a chosen part shows next to the length, as "12:30–18:05".
 
 ## Shared data contract
 

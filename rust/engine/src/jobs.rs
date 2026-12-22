@@ -220,6 +220,9 @@ enum Entry {
     Job(Box<Job>),
     Remove { id: u64, rev: u64 },
     Meta { next_id: u64, prefs: Options, rev: u64 },
+    /// One save's changes when there are several, on one line, so a crash keeps all of them or none:
+    /// half of a playlist's items, or items without the next free ID, would be lost or doubled later.
+    Batch(Vec<Entry>),
 }
 
 impl Entry {
@@ -227,6 +230,7 @@ impl Entry {
         match self {
             Entry::Job(j) => j.rev,
             Entry::Remove { rev, .. } | Entry::Meta { rev, .. } => *rev,
+            Entry::Batch(b) => b.iter().map(Entry::rev).max().unwrap_or(0),
         }
     }
 }
@@ -291,37 +295,48 @@ impl Store {
     /// Apply `jobs.log` on top of the snapshot. Returns whether a log existed. A last line cut short
     /// by a crash is ignored; a damaged line anywhere else is an error.
     fn replay(&mut self, dir: &Path) -> Result<bool, String> {
-        let text = match std::fs::read_to_string(Self::log_file(dir)) {
-            Ok(t) => t,
+        // Bytes, not text: a line can be cut inside a character.
+        let log = match std::fs::read(Self::log_file(dir)) {
+            Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(format!("cannot read job store log: {e}")),
         };
         let base = self.rev;
         let mut index: HashMap<u64, usize> = self.jobs.iter().enumerate().map(|(i, j)| (j.id, i)).collect();
         let mut removed = HashSet::new();
-        let mut lines = text.lines().enumerate().peekable();
+        let mut lines = log.strip_suffix(b"\n").unwrap_or(&log).split(|&b| b == b'\n').enumerate().peekable();
         while let Some((n, line)) = lines.next() {
-            let entry = match serde_json::from_str::<Entry>(line) {
+            let entry = match serde_json::from_slice::<Entry>(line) {
                 Ok(e) => e,
                 Err(_) if lines.peek().is_none() => break,
                 Err(e) => return Err(format!("job store log is corrupt at line {}: {e}", n + 1)),
             };
-            if entry.rev() <= base {
-                continue; // already in the snapshot
-            }
-            self.rev = self.rev.max(entry.rev());
-            match entry {
-                Entry::Job(j) => match index.get(&j.id) {
-                    Some(&i) => self.jobs[i] = *j,
-                    None => {
-                        index.insert(j.id, self.jobs.len());
-                        self.jobs.push(*j);
-                    }
-                },
-                Entry::Remove { id, .. } => {
-                    removed.insert(id);
+            let batch = match entry {
+                Entry::Batch(b) => b,
+                one => vec![one],
+            };
+            for entry in batch {
+                if entry.rev() <= base {
+                    continue; // already in the snapshot
                 }
-                Entry::Meta { next_id, prefs, .. } => (self.next_id, self.prefs) = (next_id, prefs),
+                self.rev = self.rev.max(entry.rev());
+                match entry {
+                    Entry::Job(j) => {
+                        self.next_id = self.next_id.max(j.id + 1); // logs from before batches could lose it
+                        match index.get(&j.id) {
+                            Some(&i) => self.jobs[i] = *j,
+                            None => {
+                                index.insert(j.id, self.jobs.len());
+                                self.jobs.push(*j);
+                            }
+                        }
+                    }
+                    Entry::Remove { id, .. } => {
+                        removed.insert(id);
+                    }
+                    Entry::Meta { next_id, prefs, .. } => (self.next_id, self.prefs) = (next_id, prefs),
+                    Entry::Batch(_) => {} // never nested
+                }
             }
         }
         self.jobs.retain(|j| !removed.contains(&j.id));
@@ -462,15 +477,13 @@ impl Store {
     /// log has grown large.
     pub fn save(&mut self, dir: &Path) -> Result<(), String> {
         self.commit();
-        let entries = std::mem::take(&mut self.pending);
+        let mut entries = std::mem::take(&mut self.pending);
         if entries.is_empty() && !self.log_broken {
             return Ok(());
         }
-        let mut buf = Vec::new();
-        for e in &entries {
-            serde_json::to_writer(&mut buf, e).map_err(|e| e.to_string())?;
-            buf.push(b'\n');
-        }
+        let line = if entries.len() == 1 { entries.remove(0) } else { Entry::Batch(entries) };
+        let mut buf = serde_json::to_vec(&line).map_err(|e| e.to_string())?;
+        buf.push(b'\n');
         if self.log_broken || self.log_bytes + buf.len() as u64 > MIN_LOG_BYTES.max(self.snapshot_bytes) {
             return self.compact(dir);
         }
@@ -492,7 +505,11 @@ impl Store {
     fn compact(&mut self, dir: &Path) -> Result<(), String> {
         let tmp = dir.join("jobs.json.tmp");
         let data = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        std::fs::write(&tmp, &data).map_err(|e| format!("cannot write job store: {e}"))?;
+        // Synced before it replaces the old one, so a power cut cannot leave an empty store.
+        std::fs::File::create(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, &data).and_then(|_| f.sync_data())).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp); // a full disk gets its space back
+            format!("cannot write job store: {e}")
+        })?;
         std::fs::rename(&tmp, Self::file(dir)).map_err(|e| format!("cannot replace job store: {e}"))?;
         // A crash before this point leaves a log whose entries all sit at or below the snapshot's revision.
         match std::fs::remove_file(Self::log_file(dir)) {
@@ -699,6 +716,31 @@ mod tests {
         assert_eq!(ids(&Store::load(&dir).unwrap()), vec![(1, State::Queued)]);
         std::fs::write(dir.join("jobs.log"), "not json\n{\"remove\":{\"id\":1,\"rev\":9}}\n").unwrap();
         assert!(Store::load(&dir).err().unwrap().contains("line 1"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The process can die with any part of the last save written.
+    #[test]
+    fn a_save_cut_anywhere_is_kept_whole_or_not_at_all() {
+        let dir = scratch("cut");
+        let mut s = Store::load(&dir).unwrap();
+        s.add(Kind::Download, "https://p".into(), Options::default());
+        s.save(&dir).unwrap();
+        let before = std::fs::read(dir.join("jobs.log")).unwrap().len();
+        s.get(1).unwrap().kind = Kind::Playlist;
+        for i in 0..3 {
+            let c = s.add(Kind::Download, format!("https://p/{i}"), Options::default());
+            (c.parent, c.title) = (Some(1), Some("ひとつ".into())); // a cut can fall inside a character
+        }
+        s.save(&dir).unwrap();
+        let log = std::fs::read(dir.join("jobs.log")).unwrap();
+        let _ = std::fs::remove_file(dir.join("jobs.json"));
+        for cut in before..=log.len() {
+            std::fs::write(dir.join("jobs.log"), &log[..cut]).unwrap();
+            let l = Store::read(&dir).unwrap();
+            let whole = cut >= log.len() - 1; // only the line break may be missing
+            assert_eq!((l.jobs.len(), l.next_id), if whole { (4, 5) } else { (1, 2) }, "cut at {cut} of {}", log.len());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

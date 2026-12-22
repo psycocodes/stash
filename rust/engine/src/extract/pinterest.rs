@@ -10,11 +10,13 @@ use crate::http::Http;
 use crate::model::{Extracted, Format, Media, Options};
 use regex::Regex;
 use serde_json::{Value, json};
+use std::sync::LazyLock;
 
 pub const NAME: &str = "pinterest";
 
 pub fn matches(host: &str) -> bool {
-    host == "pin.it" || Regex::new(r"(?:^|\.)pinterest\.(?:com|co\.uk|com\.au|com\.mx|co\.kr|co\.at|co\.in|co\.nz|[a-z]{2,4})$").unwrap().is_match(host)
+    static HOST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\.)pinterest\.(?:com|co\.uk|com\.au|com\.mx|co\.kr|co\.at|co\.in|co\.nz|[a-z]{2,4})$").unwrap());
+    host == "pin.it" || HOST.is_match(host)
 }
 
 pub fn pin_id(url: &str) -> Option<String> {

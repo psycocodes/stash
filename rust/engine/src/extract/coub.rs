@@ -1,7 +1,9 @@
 //! Coub clips (`coub.com/view/<id>` and `coub.com/embed/<id>`). The public JSON at
-//! `coub.com/api/v2/coubs/<id>.json` lists the looped video (muted) and the audio track as separate
-//! HTML5 renditions, so they become video-only and audio-only formats, as in yt-dlp. The mobile and
-//! iPhone copies are not listed. Remixes, private clips and unknown ids fail with Coub's message.
+//! `coub.com/api/v2/coubs/<id>.json` lists one pass of the loop (muted) and its sound, usually minutes
+//! longer, as separate HTML5 renditions, plus Coub's own file for sharing: the loop repeated with its
+//! sound for 10 to 20 s. A video download takes that file; joining the other two, as yt-dlp does, leaves
+//! a still picture under minutes of sound. Music takes the whole audio track. The mobile and iPhone
+//! copies are not listed. Remixes, private clips and unknown ids fail with Coub's message.
 //!
 //! Independent implementation; yt-dlp's `coub.py` (Unlicense) was read for the endpoint and the
 //! rendition layout. Verified live on 2026-12-15 with yt-dlp's test clip `5u5n1`: the JSON gave the
@@ -39,13 +41,18 @@ fn num(v: &Value) -> Option<u64> {
 pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, String> {
     let id = coub_id(url).ok_or("Unsupported Coub link: expected coub.com/view/<id>")?;
     let c = http.get_json(&format!("https://coub.com/api/v2/coubs/{id}.json"), &[("Accept", "application/json")])?;
+    media(id, &c).map(Extracted::Media)
+}
+
+fn media(id: String, c: &Value) -> Result<Media, String> {
     if let Some(e) = c["error"].as_str() {
         return Err(format!("Coub says: {e}"));
     }
 
-    let mut formats: Vec<Format> = Vec::new();
-    for kind in ["video", "audio"] {
-        for (quality, item) in c["file_versions"]["html5"][kind].as_object().into_iter().flatten() {
+    let shared = c["file_versions"]["share"]["default"].as_str().filter(|u| !u.is_empty());
+    let mut formats: Vec<Format> = shared.map(|u| file_format("share", u, "mp4")).into_iter().collect();
+    for kind in if shared.is_some() { &["audio"][..] } else { &["video", "audio"] } {
+        for (quality, item) in c["file_versions"]["html5"][*kind].as_object().into_iter().flatten() {
             let Some(src) = item["url"].as_str() else { continue };
             // The high and med audio entries share one file; keep it once.
             if formats.iter().any(|f| f.url == src) {
@@ -53,7 +60,7 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
             }
             let mut f = file_format(&format!("html5-{kind}-{quality}"), src, &ytdlp_utils::determine_ext(src, "mp4"));
             f.filesize = num(&item["size"]);
-            if kind == "video" {
+            if *kind == "video" {
                 f.acodec = None;
             } else {
                 f.vcodec = None;
@@ -65,23 +72,37 @@ pub fn extract(http: &Http, url: &str, _opts: &Options) -> Result<Extracted, Str
         return Err("This Coub clip has no downloadable renditions".into());
     }
 
-    Ok(Extracted::Media(Media {
+    Ok(Media {
         id: id.clone(),
         title: c["title"].as_str().unwrap_or(&id).to_string(),
         uploader: c["channel"]["title"].as_str().map(str::to_string),
-        duration: c["duration"].as_f64().map(|d| d.round() as u64),
+        duration: None, // Coub gives one pass of the loop, which is the length of neither file
         extractor: NAME.into(),
         webpage_url: format!("https://coub.com/view/{id}"),
         thumbnail: c["picture"].as_str().map(str::to_string),
         formats,
         subtitles: vec![],
         filename: None, live: false,
-    }))
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::coub_id;
+    use super::{Value, coub_id, media};
+    use serde_json::json;
+
+    /// Trimmed from the live answer for `5u5n1` on 2026-12-22: a 4.6 s loop with 294 s of sound.
+    #[test]
+    fn the_shared_file_replaces_the_silent_loop() {
+        let html5 = json!({"video": {"high": {"url": "https://a.coub.com/muted_big.mp4", "size": 1838688}},
+            "audio": {"high": {"url": "https://a.coub.com/med.mp3", "size": 4706637}, "med": {"url": "https://a.coub.com/med.mp3", "size": 4706637}, "sample_duration": 8.057}});
+        let mut c = json!({"title": "The Matrix Moonwalk", "duration": 4.6, "file_versions": {"html5": html5, "share": {"default": "https://a.coub.com/looped.mp4"}}});
+        let tracks = |c: &Value| media("5u5n1".into(), c).unwrap().formats.into_iter().map(|f| (f.has_video(), f.has_audio(), f.url)).collect::<Vec<_>>();
+        assert_eq!(tracks(&c), [(true, true, "https://a.coub.com/looped.mp4".into()), (false, true, "https://a.coub.com/med.mp3".to_string())]);
+        assert_eq!(media("5u5n1".into(), &c).unwrap().duration, None);
+        c["file_versions"]["share"] = json!({});
+        assert_eq!(tracks(&c), [(true, false, "https://a.coub.com/muted_big.mp4".into()), (false, true, "https://a.coub.com/med.mp3".to_string())]);
+    }
 
     #[test]
     fn links() {
