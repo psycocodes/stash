@@ -1,18 +1,29 @@
-//! The Download page (artifact `download-page`): what one download is doing. While it runs: the
-//! Ripple ring of dots around its ball, the big number, the five stages as a centred timeline, the
-//! speed / time left / size strip, where it saves, Pause and Cancel. When it is saved: the Notched
-//! ticket with the Full frame picture, coming in with Slide up, and four square tiles (Open hands the
-//! file to the system's default app) over the faint still dot grid ("Yours": 2.3 px dots every 20 px
-//! at 7 %). A failure gives one small shake, then the note slides up; Retry glows back.
+//! The Download page: what one download is doing, in one column in the middle. While it runs: the
+//! dot ring round its marble, the big number, the stages, the outlined speed / time left / size
+//! strip, where it saves, its link, and two buttons. A playlist has a dot per item and its items
+//! listed; a live recording has a clock ring. When it is saved: the notched ticket over still dots
+//! that fade out at the edges of the page. Values: docs/BUILD-REQUIREMENTS.md "Finding results,
+//! Download page" and A8, docs/UX-GUIDE.md sections 1, 2 and 7.
 
-use crate::queue::{self, Act};
+use crate::home::host_of;
+use crate::queue::{self, Act, Entry, trouble};
 use crate::theme::*;
 use crate::ui::{StashApp, icon, round};
 use crate::vault_ui;
-use download_engine::{Job, Kind, State};
-use gpui::{Bounds, ClickEvent, Context, Div, FontWeight, ObjectFit, Window, canvas, div, fill, img, point, prelude::*, px, size};
+use download_engine::{ErrorCode, Job, Mode, Stage, State};
+use gpui::{Bounds, ClickEvent, Context, Corners, Div, FontWeight, RenderImage, Stateful, Window, canvas, div, fill, img, linear_color_stop, linear_gradient, point, prelude::*, px, size};
+use std::f32::consts::{FRAC_PI_2, TAU};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// A download that finishes on screen settles this long, then fades before the ticket comes up.
+const SETTLE: f32 = 1.;
+const FADE: f32 = 0.2;
+const SPIN: f32 = 0.7;
+const TURNS: u32 = 36;
+/// "Cancel? Click again" stays this long.
+const ASK: Duration = Duration::from_secs(3);
 
 /// Bytes per second from how fast a job's size grows.
 #[derive(Default)]
@@ -42,51 +53,55 @@ impl Speed {
     }
 }
 
-/// The five stages of a video download, and which one is current (5 = all done). The thresholds
-/// are the artifact's: Details until 4 %, the picture until 72 %, then the sound.
-pub const STAGES: [&str; 5] = ["Details", "Picture", "Sound", "Joining", "Saving"];
-
-pub fn stage(j: &Job) -> usize {
-    match j.state {
-        State::Queued => 0,
-        State::Running | State::Paused | State::Failed | State::Canceled => match j.progress {
-            Some(p) if p >= 0.72 => 2,
-            Some(p) if p >= 0.04 => 1,
-            _ if j.bytes > 0 => 1,
-            _ => 0,
-        },
-        State::Downloaded => 3,
-        State::Done => 5,
+/// The steps a download goes through: sound alone has no picture, and one file has nothing to join.
+pub fn steps(j: &Job) -> &'static [(&'static str, Stage)] {
+    use Stage::{Audio, Details, Joining, Saving, Video};
+    if j.options.mode == Mode::Audio {
+        &[("Details", Details), ("Sound", Audio), ("Saving", Saving)]
+    } else if j.formats.len() == 1 {
+        &[("Details", Details), ("Picture", Video), ("Saving", Saving)]
+    } else {
+        &[("Details", Details), ("Picture", Video), ("Sound", Audio), ("Joining", Joining), ("Saving", Saving)]
     }
 }
 
-pub fn caption(j: &Job) -> &'static str {
-    match (j.state, stage(j)) {
-        (State::Queued, _) if j.priority => "Doing this first",
-        (State::Queued, _) => "Waiting its turn",
-        (State::Paused, _) => "Paused",
-        (State::Failed, _) => "Stopped",
-        (State::Canceled, _) => "Canceled",
-        (State::Downloaded, _) => "Joining picture and sound",
-        (State::Done, _) => "Saved",
-        (_, 0) => "Reading the page",
-        (_, 1) => "Getting the picture",
-        _ => "Getting the sound",
-    }
+/// The engine's stage. A stopped job has none, so it is guessed from how far it got.
+pub fn stage(j: &Job) -> Stage {
+    let started = if j.options.mode == Mode::Audio { Stage::Audio } else { Stage::Video };
+    j.stage.unwrap_or(match j.progress {
+        _ if j.state == State::Downloaded => Stage::Joining,
+        Some(p) if p >= 0.72 => Stage::Audio,
+        Some(p) if p >= 0.04 => started,
+        _ if j.bytes > 0 => started,
+        _ => Stage::Details,
+    })
 }
 
-pub fn state_label(j: &Job) -> &'static str {
-    if j.live && j.state == State::Running {
-        return "Recording";
+/// Which of `steps` is current; past the last one once saved.
+pub fn step(j: &Job) -> usize {
+    let all = steps(j);
+    if j.state == State::Done {
+        return all.len();
     }
+    all.iter().position(|s| s.1 >= stage(j)).unwrap_or(all.len() - 1)
+}
+
+pub fn caption(j: &Job, folder: &str) -> String {
+    let percent = queue::percent(j).unwrap_or(0);
     match j.state {
-        State::Queued => "Waiting",
-        State::Running => "Downloading",
-        State::Paused => "Paused",
-        State::Downloaded => "Saving",
-        State::Done => "Saved",
-        State::Failed => "Stopped",
-        State::Canceled => "Canceled",
+        State::Queued => "Waiting for its turn".into(),
+        State::Paused => format!("Paused at {percent}%"),
+        State::Failed if j.bytes > 0 => format!("Stopped, kept {}", queue::bytes(j.bytes)),
+        State::Failed | State::Canceled => "Stopped".into(),
+        State::Done => format!("Saved to {folder}"),
+        State::Running | State::Downloaded => match stage(j) {
+            Stage::Details => "Reading the page",
+            Stage::Video => "Getting the picture",
+            Stage::Audio => "Getting the sound",
+            Stage::Joining => "Joining picture and sound",
+            Stage::Saving => "Saving",
+        }
+        .into(),
     }
 }
 
@@ -99,137 +114,299 @@ pub fn rate(bps: f64) -> String {
     if bps <= 0. { "—".into() } else { format!("{}/s", queue::bytes(bps as u64)) }
 }
 
+/// "93/212 MB": what is there, in the total's unit, so the strip has room for it.
+fn of_total(done: u64, total: u64) -> String {
+    let all = queue::bytes(total);
+    let unit = match all.split_once(' ') {
+        Some((_, "KB")) => (1e3, 0),
+        Some((_, "MB")) => (1e6, 0),
+        Some((_, "GB")) => (1e9, 1),
+        _ => (1., 0),
+    };
+    format!("{:.*}/{all}", unit.1, done as f64 / unit.0)
+}
+
 /// Type colour of a job, from its file extension (video when unknown).
 pub fn type_colour(j: &Job) -> u32 {
-    let ext = j.output.as_ref().map(|o| o.ext.as_str()).unwrap_or(if j.options.mode == download_engine::Mode::Audio { "m4a" } else { "mp4" });
+    let ext = j.output.as_ref().map(|o| o.ext.as_str()).unwrap_or(if j.options.mode == Mode::Audio { "m4a" } else { "mp4" });
     vault_ui::type_of(ext).1
 }
 
+/// Short windows shrink the ring, the picture and the gaps first, so the buttons stay in view.
+struct Fit {
+    gap: f32,
+    ring: f32,
+    big: f32,
+    pad: f32,
+    button: f32,
+    ticket: f32,
+}
+
+fn fit(h: f32) -> Fit {
+    match h {
+        ..=600. => Fit { gap: 0.5, ring: 0.7, big: 36., pad: 9., button: 42., ticket: 0.78 },
+        ..=700. => Fit { gap: 0.62, ring: 0.9, big: 46., pad: 14., button: 48., ticket: 0.9 },
+        _ => Fit { gap: 0.85, ring: 1., big: 46., pad: 14., button: 48., ticket: 1. },
+    }
+}
+
+/// What the ring draws. Sizes are for its 220 px box.
+enum Ring {
+    /// 48 dots lit up to the progress, in a field that ripples while data comes in.
+    Ripple { p: f32, bps: f64, running: bool, failed: bool },
+    /// A live recording: 60 ticks, one a second.
+    Clock { secs: f32 },
+    /// A playlist: a dot for each item outside, the whole of it inside.
+    Items { p: f32, states: Vec<State>, running: bool },
+}
+
+#[derive(Clone, Copy)]
+enum Button {
+    Main,
+    Plain,
+    Danger,
+    /// Pressed once, waiting for the second press.
+    Ask,
+}
+
+fn button(id: &'static str, label: impl Into<gpui::SharedString>, kind: Button, h: f32) -> Stateful<Div> {
+    let label = label.into();
+    let (bg, fg) = match kind {
+        Button::Main => (TEXT, 0x111111),
+        Button::Plain => (0x1e1e1e, TEXT),
+        Button::Danger => (0x1e1e1e, RED_SOFT),
+        Button::Ask => (0x3a1d1d, 0xffb3ab),
+    };
+    div()
+        .id(id)
+        .role(gpui::Role::Button)
+        .aria_label(label.clone())
+        .tab_index(0)
+        .flex_1()
+        .h(px(h))
+        .rounded(px(h / 2.))
+        .bg(rgb(bg))
+        .text_color(rgb(fg))
+        .text_size(px(14.5))
+        .font_weight(FontWeight::MEDIUM)
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.9))
+        .focus_visible(|s| s.border_2().border_color(rgb(ACCENT)))
+        .child(label)
+}
+
+/// "Saved at 06:40", "Saved yesterday at 06:40" or "Saved Dec 18 at 06:40", in the system's time zone.
+fn when_saved(unix: u64) -> String {
+    let tz = jiff::tz::TimeZone::system();
+    let Ok(t) = jiff::Timestamp::from_second(unix as i64) else { return "Saved".into() };
+    let z = t.to_zoned(tz.clone());
+    let today = jiff::Zoned::now().with_time_zone(tz).date();
+    let at = z.strftime("%H:%M");
+    match (today - z.date()).get_days() {
+        0 => format!("Saved at {at}"),
+        1 => format!("Saved yesterday at {at}"),
+        _ => format!("Saved {} at {at}", z.strftime("%b %-d")),
+    }
+}
+
 impl StashApp {
-    /// The page for job `id` in a column `cw` wide. `back` shows the back button (narrow windows).
-    pub fn job_page(&mut self, id: u64, cw: f32, ph: f32, back: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let Some(j) = self.jobs.entry(id).map(|e| e.job) else {
+    /// The page for job `id` in an area `area` wide on a window `h` high; `split` when the list is
+    /// beside it, which drops the back button.
+    pub fn job_page(&mut self, id: u64, area: f32, h: f32, split: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let Some(e) = self.jobs.entry(id) else {
             return div().size_full().flex().items_center().justify_center().text_color(rgb(T3)).child("This download is no longer in the Queue.");
         };
         let still = self.reduce_motion();
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .min_h(px(44.))
-            .child(if back {
-                round("jp-back", "back", "Back to the Queue", 38.).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+        let fit = fit(h);
+        let cw = (area - if split { 40. } else { 48. }).min(410.);
+        let since = self.queue.result_at.get(&id).map_or(9., |t| t.elapsed().as_secs_f32());
+        let ticket = e.job.state == State::Done && (still || since >= SETTLE + FADE);
+        let settling = e.job.state == State::Done && !ticket;
+        // Only the narrow window's page slides in: 28 px from the right with a fade, 340 ms.
+        let opened = self.queue.opened_at.map_or(9., |t| t.elapsed().as_secs_f32());
+        let (mut alpha, mut x) = (1., 0.);
+        if !still && !split && opened < 0.34 {
+            window.request_animation_frame();
+            (alpha, x) = (ease_out_css(opened / 0.34), 28. * (1. - ease_in(opened / 0.34)));
+        }
+        let body = if ticket {
+            self.result(&e, cw, &fit, split, since - SETTLE - FADE, window, cx)
+        } else {
+            if settling {
+                window.request_animation_frame();
+                alpha *= 1. - leave(prog(since, SETTLE, FADE));
+            }
+            // A failure gives one small shake.
+            let failed = self.queue.failed_at.get(&id).map(|t| t.elapsed().as_secs_f32()).filter(|&t| t < 0.36 && !still);
+            if let Some(t) = failed {
+                window.request_animation_frame();
+                let keys = [0., -7., 6., -3., 0.];
+                let k = t / 0.36 * 4.;
+                let i = (k as usize).min(3);
+                x += lerp(keys[i], keys[i + 1], ease_out_css(k - i as f32));
+            }
+            self.working(&e, &fit, settling.then_some(since), window, cx)
+        };
+        let column = div().flex_none().w(px(cw)).my_auto().relative().left(px(x)).opacity(alpha).child(body);
+        div()
+            .size_full()
+            .relative()
+            .when(ticket, |d| d.child(canvas(|_, _, _| (), |b, _, window, _| paint_still_dots(b, window)).absolute().top_0().left_0().size_full()))
+            .child(div().id(("job-scroll", id)).size_full().overflow_y_scroll().flex().flex_col().items_center().py(px(if h <= 700. { 14. } else { 24. })).child(column))
+            .when(!split, |d| {
+                d.child(round("jp-back", "back", "Back to the Queue", 38.).absolute().left(px(20.)).top(px(22.)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.queue.selected = None;
                     cx.notify();
-                }))
-            } else {
-                div().id("jp-back-space").size(px(38.))
+                })))
             })
-            .child(div().flex_1().text_center().font_weight(FontWeight::SEMIBOLD).text_size(px(14.)).text_color(rgb(if j.live { RED_SOFT } else { TEXT })).child(state_label(&j)))
-            .child(round("jp-more", "more", "More", 38.).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.queue.more_open = !this.queue.more_open;
-                cx.notify();
-            })));
-        let more = self.queue.more_open.then(|| {
-            let url = j.url.clone();
-            div()
-                .absolute()
-                .right(px(0.))
-                .top(px(48.))
-                .w(px(200.))
-                .p(px(6.))
-                .rounded(px(18.))
-                .bg(rgb(0x1b1b1b))
-                .border_1()
-                .border_color(rgb(0x2a2a2a))
-                .shadow(vec![drop_shadow(rgba_a(0, 0.6), 20., 40., 0.)])
-                .child(menu_item("jp-copy", "link", "Copy link").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.clone()));
-                    this.queue.more_open = false;
-                    this.say("Copied the link", false);
-                    cx.notify();
-                })))
-                .child(menu_item("jp-remove", "x", "Remove from the Queue").text_color(rgb(0xff8f84)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.queue.more_open = false;
-                    this.act(id, Act::Remove, cx);
-                    this.queue.selected = None;
-                })))
-        });
-        let body = if j.state == State::Done { self.result(&j, cw, ph, still, window, cx) } else { self.progress_page(&j, cw, still, window, cx) };
-        div().w(px(cw)).h_full().flex().flex_col().relative().child(header).child(body).children(more)
     }
 
-    fn progress_page(&mut self, j: &Job, cw: f32, still: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The marble in the middle of the ring. A tap spins a picture once, or changes a plain
+    /// marble's colour; nothing else on the page answers it.
+    fn marble(&mut self, j: &Job, d: f32, veil: f32, gray: bool, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = j.id;
-        let opened = self.queue.opened_at.map(|t| t.elapsed().as_secs_f32()).unwrap_or(9.);
-        // Every page slides in: 28 px from the right with a fade, 340 ms.
-        let (enter_a, enter_x) = if still { (1., 0.) } else { (ease_out_css((opened / 0.34).min(1.)), 28. * (1. - ease_in((opened / 0.34).min(1.)))) };
-        let p = j.progress.unwrap_or(0.);
-        let st = stage(j);
+        let spinning = self.queue.spin.filter(|s| s.0 == id).map(|s| s.1.elapsed().as_secs_f32());
+        let turning = spinning.filter(|&t| t < SPIN);
+        let picture: Option<(Arc<RenderImage>, usize)> = self.thumbs.get(&j.url).cloned().and_then(|image| {
+            if spinning.is_some() && turning.is_none() {
+                self.queue.spin = None;
+                self.art.stop_marble(&j.url, TURNS);
+            }
+            match turning {
+                Some(at) => {
+                    window.request_animation_frame();
+                    let ix = (ease_in_out(at / SPIN) * TURNS as f32).round() as usize % TURNS as usize;
+                    self.art.marble(&j.url, &image, TURNS).map(|m| (m, ix))
+                }
+                None => self.art.marble(&j.url, &image, 1).map(|m| (m, 0)),
+            }
+        });
+        let base = div().id("jp-marble").size(px(d)).rounded(px(d / 2.)).relative().cursor_pointer();
+        let url = j.url.clone();
+        let base = match picture {
+            Some((image, ix)) => base.child(
+                canvas(|_, _, _| (), move |b, _, window, _| {
+                    let _ = window.paint_image(b, b, Corners::all(b.size.width / 2.), image, ix, gray);
+                })
+                .size_full(),
+            ),
+            None => {
+                let palette = [TYPE_VIDEO, TYPE_AUDIO, TYPE_PHOTO, TYPE_GIF, TYPE_PLAYLIST];
+                let c = match self.queue.tint.get(&id) {
+                    Some(n) => palette[n % palette.len()],
+                    None => type_colour(j),
+                };
+                base.child(img(self.art.ball(if gray { 0x8a8a8a } else { c })).size_full())
+            }
+        };
+        base.when(veil > 0., |b| b.child(div().absolute().top_0().left_0().size_full().rounded(px(d / 2.)).bg(rgba_a(0, veil)))).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if !this.thumbs.contains_key(&url) {
+                *this.queue.tint.entry(id).or_default() += 1;
+            } else if !this.reduce_motion() {
+                this.queue.spin = Some((id, Instant::now()));
+            }
+            cx.notify();
+        }))
+    }
+
+    /// The page while the download is not yet a ticket.
+    fn working(&mut self, e: &Entry, fit: &Fit, settling: Option<f32>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let j = e.job.clone();
+        let id = j.id;
+        let still = self.reduce_motion();
         let failed = matches!(j.state, State::Failed | State::Canceled);
+        let live = j.live && !failed && settling.is_none();
+        let running = j.state == State::Running && !still;
         let speed = self.speed_of(id);
-        let total = j.progress.filter(|p| *p > 0.01).map(|p| j.bytes as f64 / p as f64);
+        let p = if settling.is_some() { 1. } else { j.progress.unwrap_or(0.).clamp(0., 1.) };
+        let base = self.out_dir().map(|d| crate::home::base_name(&d)).unwrap_or_default();
+        let folder = queue::folder_name(&j, base.rsplit('/').next().unwrap_or(&base)).to_string();
+        let total = j.progress.filter(|p| *p > 0.01).map(|p| (j.bytes as f64 / p as f64) as u64);
         let left = match (total, speed > 0.) {
-            (Some(t), true) => fmt_left((t - j.bytes as f64).max(0.) / speed),
+            (Some(t), true) => fmt_left(t.saturating_sub(j.bytes) as f64 / speed),
             _ => "—".into(),
         };
-        let size_txt = match total {
-            Some(t) if !j.live => format!("{}/{}", queue::bytes(j.bytes), queue::bytes(t as u64)),
-            _ => queue::bytes(j.bytes),
+        let elapsed = jiff::Timestamp::now().as_second().max(0) as u64;
+        // shortcut: the engine keeps no start time for a recording, so this counts from when it was queued.
+        let elapsed = elapsed.saturating_sub(j.created);
+
+        let sub = match e.items {
+            Some(i) => format!("{}, playlist, {} items", host_of(&j.url), i.total),
+            None => {
+                let quality = if j.options.mode == Mode::Audio { Some("Audio".into()) } else { j.options.max_height.map(|h| format!("{h}p")) };
+                let parts = [Some(host_of(&j.url)), if j.live { Some("live".into()) } else { quality }, total.filter(|_| !j.live).map(queue::bytes)];
+                parts.into_iter().flatten().collect::<Vec<_>>().join(" · ")
+            }
         };
-        let site = j.site.clone().unwrap_or_else(|| "link".into());
-        let mut sub = vec![site.clone()];
-        if let Some(h) = j.options.max_height {
-            sub.push(format!("{h}p"));
-        }
-        if let Some(o) = &j.output {
-            sub.push(o.ext.to_uppercase());
-        }
-        if let Some(t) = total {
-            sub.push(queue::bytes(t as u64));
-        }
-        // The ring: a ball (the real thumbnail when Home read one, otherwise a marble in the type colour).
-        let thumb = self.thumbs.get(&j.url).cloned();
-        let tc = type_colour(j);
-        let ball = self.art.ball(tc);
-        let ring_t = if still { 0. } else { self.queue.started.elapsed().as_secs_f32() };
-        if !still {
+        let title = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .text_center()
+            .child(div().w_full().line_clamp(2).text_size(px(24.)).line_height(px(29.)).font_weight(FontWeight::SEMIBOLD).child(queue::title(&j)))
+            .child(div().mt(px(6.)).font_family(MONO).text_size(px(13.)).text_color(rgb(T2)).child(sub));
+
+        let ring = match e.items {
+            Some(_) => {
+                let mut items: Vec<&Job> = self.jobs.items(id).filter(|k| k.state != State::Canceled).collect();
+                items.sort_by_key(|k| k.index);
+                Ring::Items { p, states: items.iter().map(|k| k.state).collect(), running }
+            }
+            None if live => Ring::Clock { secs: elapsed as f32 },
+            None => Ring::Ripple { p, bps: speed, running, failed },
+        };
+        if running || (e.items.is_some_and(|i| i.running > 0) && !still) {
             window.request_animation_frame();
         }
-        let ring_live = j.state == State::Running;
-        let ring_red = failed || j.live;
-        let shake = match self.queue.failed_at.get(&id) {
-            Some(at) if !still && at.elapsed() < Duration::from_millis(420) => {
-                let k = at.elapsed().as_secs_f32() / 0.42;
-                (k * std::f32::consts::PI * 4.).sin() * 6. * (1. - k)
-            }
+        let t = if still { 0. } else { self.queue.started.elapsed().as_secs_f32() };
+        let z = fit.ring;
+        // Settling: the ring dims and the marble darkens under a check.
+        let dim = settling.map_or(1., |s| 1. - 0.72 * ease_out_css(prog(s, 0., 0.42)));
+        let veil = match j.state {
+            _ if settling.is_some() => 0.55 * prog(settling.unwrap_or(0.), 0., 0.38),
+            State::Paused => 0.45,
+            State::Failed | State::Canceled => 0.4,
             _ => 0.,
         };
-        let ring_size = 200.;
+        let marble = self.marble(&j, 96. * z, veil, failed, window, cx);
+        let check = settling.map(|s| div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().opacity(prog(s, 0.2, 0.32)).child(icon("check", 34. * z, TEXT)));
         let ring = div()
             .relative()
             .mx_auto()
-            .mt(px(8.))
-            .size(px(ring_size))
-            .child(
-                canvas(
-                    move |_, _, _| (),
-                    move |b, _, window, _| paint_ring(b, p, ring_t, speed, ring_live, ring_red, window),
-                )
-                .absolute().top_0().left_0()
-                .size_full(),
-            )
-            .child({
-                let d = 112.;
-                let pic = div().absolute().left(px((ring_size - d) / 2.)).top(px((ring_size - d) / 2.)).size(px(d)).rounded(px(d / 2.)).overflow_hidden();
-                match thumb {
-                    Some(t) => pic.child(img(t).size_full().rounded(px(d / 2.)).object_fit(ObjectFit::Cover)).shadow(vec![drop_shadow(rgba_a(0, 0.6), 14., 30., 0.)]),
-                    None => pic.child(img(ball).size_full()),
-                }
-            });
-        let pct = if j.live { queue::bytes(j.bytes) } else { format!("{}", (p * 100.).floor() as u32) };
+            .mt(px(20. * fit.gap))
+            .mb(px(8. * fit.gap))
+            .size(px(220. * z))
+            .child(canvas(|_, _, _| (), move |b, _, window, _| paint_ring(b, &ring, t, window)).absolute().top_0().left_0().size_full().opacity(dim))
+            .child(div().absolute().left(px(62. * z)).top(px(62. * z)).size(px(96. * z)).child(marble).children(check));
+
+        // Retry: the number glows back from red.
+        let glow = self.queue.retried_at.get(&id).map(|t| t.elapsed().as_secs_f32()).filter(|&t| t < 0.65 && !still);
+        if glow.is_some() {
+            window.request_animation_frame();
+        }
+        let number_c = match glow {
+            _ if failed => rgb(RED_SOFT),
+            Some(t) => rgb3(mix3(hex3(RED), hex3(TEXT), ease_out_css(t / 0.65)), 1.),
+            None => rgb(TEXT),
+        };
+        let (num, unit) = match e.items {
+            Some(i) => (i.saved.to_string(), format!("/{}", i.total)),
+            None if live => (fmt_left(elapsed as f64), String::new()),
+            None => (format!("{}", (p * 100.).floor() as u32), "%".into()),
+        };
+        let words = match e.items {
+            Some(i) if j.state == State::Failed => format!("{} of {} saved", i.saved, i.total),
+            Some(i) if j.state == State::Running || j.state == State::Downloaded => {
+                format!("{} downloading{}", i.running, if i.failed > 0 { format!(", {} failed", i.failed) } else { String::new() })
+            }
+            Some(_) if j.state == State::Paused => "Paused".into(),
+            _ if live => "Recording. The ring goes round once a minute.".into(),
+            _ => caption(&j, &folder),
+        };
         let big = div()
-            .mt(px(10.))
             .flex()
             .flex_col()
             .items_center()
@@ -239,198 +416,244 @@ impl StashApp {
                     .items_end()
                     .font_family(MONO)
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(if failed { RED_SOFT } else { TEXT }))
-                    .child(div().text_size(px(40.)).line_height(px(40.)).child(pct))
-                    .when(!j.live, |d| d.child(div().text_size(px(18.)).line_height(px(22.)).text_color(rgb(T3)).child("%"))),
+                    .text_color(number_c)
+                    .when(live, |d| d.child(div().mb(px(fit.big * 0.4)).mr(px(8.)).size(px(10.)).rounded(px(5.)).bg(rgb(RED))))
+                    .child(div().text_size(px(fit.big)).line_height(px(fit.big)).child(num))
+                    .child(div().text_size(px(18.)).line_height(px(22.)).text_color(rgb(T3)).child(unit)),
             )
-            .child(div().mt(px(6.)).text_size(px(12.5)).text_color(rgb(T2)).child(caption(j)));
-        let timeline = timeline(st, failed);
-        let strip = div()
-            .w_full()
-            .mt(px(18.))
-            .flex()
-            .border_1()
-            .border_color(rgb(LINE))
-            .rounded(px(18.))
-            .overflow_hidden()
-            .children([("SPEED", rate(speed)), ("LEFT", left), ("SIZE", size_txt)].into_iter().enumerate().map(|(i, (k, v))| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .py(px(11.))
-                    .px(px(8.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .when(i > 0, |d| d.border_l_1().border_color(rgb(LINE)))
-                    .child(div().mb(px(4.)).font_family(MONO).text_size(px(9.)).font_weight(FontWeight::MEDIUM).text_color(rgb(T3)).child(k))
-                    .child(div().font_family(MONO).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).truncate().child(v))
-            }));
-        let folder = j.folder.clone().unwrap_or_else(|| "Vault".into());
-        let saves = div()
-            .w_full()
-            .mt(px(8.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .text_size(px(12.5))
-            .text_color(rgb(T2))
-            .child("Saves to")
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(icon("folder", 16., self.vault.folder_tint(&folder)))
-                    .child(div().text_color(rgb(TEXT)).font_weight(FontWeight::MEDIUM).child(folder.rsplit('/').next().unwrap_or(&folder).to_string())),
-            );
-        let note = j.error.clone().filter(|_| failed).map(|e| {
-            let at = self.queue.failed_at.get(&id).map(|a| a.elapsed().as_secs_f32()).unwrap_or(9.);
-            let k = if still { 1. } else { ((at - 0.42) / 0.34).clamp(0., 1.) };
-            div()
-                .w_full()
-                .mt(px(14. + 12. * (1. - ease_in(k))))
-                .opacity(ease_out_css(k))
-                .px(px(14.))
-                .py(px(12.))
-                .rounded(px(16.))
-                .bg(rgb(0x1d1213))
-                .border_1()
-                .border_color(rgb(0x3a1d1f))
-                .text_size(px(13.))
-                .text_color(rgb(0xffb3ad))
-                .child(e)
+            .child(div().mt(px(if fit.gap <= 0.5 { 4. } else { 8. })).text_center().text_size(px(14.)).text_color(rgb(T2)).child(words));
+
+        let timeline = (!j.live && e.items.is_none()).then(|| timeline(steps(&j), step(&j), failed).mt(px(24. * fit.gap)));
+        let strip = (!failed).then(|| {
+            let cells = if live {
+                vec![("So far", queue::bytes(j.bytes)), ("Speed", rate(speed)), ("Ends", "With stream".into())]
+            } else {
+                let size_txt = match total {
+                    Some(t) => of_total(j.bytes, t),
+                    None => queue::bytes(j.bytes),
+                };
+                vec![("Speed", rate(speed)), ("Left", left), ("Size", size_txt)]
+            };
+            strip(cells, fit.pad).mt(px(24. * fit.gap))
         });
-        let btn = |id_: &'static str, label: &str, kind: u8| {
+        let note = (failed && e.items.is_none()).then(|| {
+            let canceled = j.state == State::Canceled;
+            let at = self.queue.failed_at.get(&id).map_or(9., |a| a.elapsed().as_secs_f32());
+            let k = if still { 1. } else { prog(at, 0.38, 0.34) };
+            if k < 1. {
+                window.request_animation_frame();
+            }
+            let words = if canceled { "Retry starts it again." } else { trouble(j.error_code).page };
+            // Only an error stash cannot name shows the engine's own words.
+            let raw = j.error.clone().filter(|_| !canceled && j.error_code.unwrap_or(ErrorCode::Internal) == ErrorCode::Internal);
             div()
-                .id(id_)
-                .flex_1()
-                .h(px(44.))
-                .rounded(px(22.))
-                .bg(rgb(match kind {
-                    1 => TEXT,
-                    _ => 0x1e1e1e,
-                }))
-                .text_color(rgb(match kind {
-                    1 => INK,
-                    2 => RED_SOFT,
-                    _ => TEXT,
-                }))
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(13.5))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.9))
-                .child(label.to_string())
+                .mt(px(22. * fit.gap))
+                .relative()
+                .top(px(12. * (1. - ease_in(k))))
+                .opacity(k)
+                .px(px(12.))
+                .py(px(9.))
+                .rounded(px(16.))
+                .border_1()
+                .border_color(rgb(0x4a2a2a))
+                .bg(rgb(0x1d1414))
+                .text_size(px(12.))
+                .text_color(rgb(0xe9c9c6))
+                .child(div().font_weight(FontWeight::MEDIUM).text_color(rgb(0xffb3ab)).child(if canceled { "You canceled it." } else { "It stopped." }))
+                .child(words)
+                .children(raw.map(|r| div().mt(px(4.)).text_size(px(11.5)).text_color(rgb(T3)).line_clamp(3).child(r)))
+        });
+        let items = e.items.map(|_| self.item_rows(id, matches!(j.state, State::Failed | State::Done)).mt(px(16. * fit.gap)));
+
+        let row = |k: &'static str, v: Div| div().px(px(4.)).flex().justify_between().items_center().text_size(px(14.)).child(div().text_color(rgb(T2)).child(k)).child(v);
+        let saves = row(
+            "Saves to",
+            div().flex().items_center().gap(px(6.)).child(icon("folder", 18., MINI_FOLDER)).child(folder.clone()),
+        );
+        let link = row("Link", self.copy_link("jp-copy", host_of(&j.url), j.url.clone(), cx));
+
+        let h = fit.button;
+        let asked = self.queue.ask.is_some_and(|(a, at)| a == id && at.elapsed() < ASK);
+        let cancel = |label: &'static str, again: &'static str, cx: &mut Context<Self>| {
+            button("jp-cancel", if asked { again } else { label }, if asked { Button::Ask } else { Button::Danger }, h).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.confirm_cancel(id, cx)))
         };
-        let mut buttons = div().w(px(cw * 0.82)).mx_auto().mt(px(14.)).flex().gap(px(10.));
+        let on = |b: Stateful<Div>, a: Act, cx: &mut Context<Self>| {
+            b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.act(id, a, cx);
+                if a == Act::Remove {
+                    this.queue.selected = None;
+                }
+            }))
+        };
+        let mut buttons = div().mt(px(26. * fit.gap)).flex().gap(px(10.));
         match j.state {
+            State::Failed | State::Canceled => match e.items {
+                Some(i) => {
+                    let label = format!("Retry the {} that failed", i.failed);
+                    buttons = buttons.child(on(button("jp-retry", if i.saved == 0 { "Retry".into() } else { label }, Button::Main, h), Act::Retry, cx));
+                }
+                None => {
+                    let fix = if j.state == State::Canceled { Act::Retry } else { trouble(j.error_code).fix };
+                    let label = match fix {
+                        Act::OpenLink => Some("Open link"),
+                        Act::ChooseFolder => Some("Choose folder"),
+                        Act::Retry => Some("Retry"),
+                        _ => None,
+                    };
+                    buttons = buttons.children(label.map(|l| on(button("jp-fix", l, Button::Main, h), fix, cx))).child(on(button("jp-remove", "Remove", Button::Plain, h), Act::Remove, cx));
+                }
+            },
             State::Running if j.live => {
-                buttons = buttons.child(btn("jp-stop", "Stop and keep", 1).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.control(id, "stop", cx))));
-            }
-            State::Running | State::Queued => {
                 buttons = buttons
-                    .child(btn("jp-pause", "Pause", 0).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(id, Act::Pause, cx))))
-                    .child(btn("jp-cancel", "Cancel", 2).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(id, Act::Cancel, cx))));
+                    .child(button("jp-stop", "Stop and keep", Button::Main, h).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.control(id, "stop", cx))))
+                    .child(cancel("Discard", "Discard? Click again", cx));
             }
-            State::Paused => {
-                buttons = buttons
-                    .child(btn("jp-resume", "Resume", 1).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(id, Act::Resume, cx))))
-                    .child(btn("jp-cancel", "Cancel", 2).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(id, Act::Cancel, cx))));
+            State::Running | State::Queued => buttons = buttons.child(on(button("jp-pause", "Pause", Button::Plain, h), Act::Pause, cx)).child(cancel("Cancel", "Cancel? Click again", cx)),
+            State::Paused => buttons = buttons.child(on(button("jp-resume", "Resume", Button::Main, h), Act::Resume, cx)).child(cancel("Cancel", "Cancel? Click again", cx)),
+            // Joining and saving cannot be interrupted.
+            State::Downloaded | State::Done => {
+                buttons = buttons.opacity(0.4).child(button("jp-pause", "Pause", Button::Plain, h).cursor_default()).child(button("jp-cancel", "Cancel", Button::Danger, h).cursor_default());
             }
-            State::Failed | State::Canceled => {
-                buttons = buttons
-                    .child(btn("jp-retry", "Retry", 1).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.act(id, Act::Retry, cx))))
-                    .child(btn("jp-remove", "Remove", 0).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.act(id, Act::Remove, cx);
-                        this.queue.selected = None;
-                    })));
-            }
-            _ => {}
         }
-        if matches!(j.state, State::Queued) && !j.priority {
-            buttons = buttons.child(
-                btn("jp-now", "Do it now", 0).child(div().ml(px(6.)).child(icon("bolt", 14., TEXT))).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.control(id, "now", cx))),
-            );
-        }
-        div()
-            .relative()
-            .w_full()
-            .ml(px(enter_x + shake))
-            .opacity(enter_a)
-            .flex()
-            .flex_col()
-            .items_center()
-            .child(div().mt(px(6.)).text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).line_height(px(22.)).child(queue::title(j)))
-            .child(div().mt(px(3.)).text_center().font_family(MONO).text_size(px(11.)).text_color(rgb(T3)).child(sub.join(" · ")))
-            .child(ring)
-            .child(big)
-            .child(timeline)
-            .child(strip)
-            .child(saves)
-            .children(note)
-            .child(buttons)
+
+        div().flex().flex_col().child(title).child(ring).child(big).children(timeline).children(strip).children(note).children(items).child(saves.mt(px(16. * fit.gap))).child(link.mt(px(10.))).child(buttons)
     }
 
-    /// The saved result: the Notched ticket and four tiles over the faint still dots.
-    fn result(&mut self, j: &Job, cw: f32, ph: f32, still: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// A playlist's items: number, title and how each one went; the failed ones first once it is over.
+    // shortcut: every row is laid out each frame while the ring moves; virtualise if long playlists stutter.
+    fn item_rows(&self, id: u64, over: bool) -> Div {
+        let mut items: Vec<&Job> = self.jobs.items(id).filter(|k| k.state != State::Canceled).collect();
+        items.sort_by_key(|k| (over && k.state != State::Failed, k.index));
+        div().flex().flex_col().children(items.into_iter().map(|k| {
+            let state = match k.state {
+                State::Done => "Saved".to_string(),
+                State::Running | State::Downloaded => format!("{}%", queue::percent(k).unwrap_or(0)),
+                State::Queued => "Waiting".into(),
+                State::Paused => "Paused".into(),
+                State::Canceled => "Canceled".into(),
+                State::Failed => trouble(k.error_code).row.into(),
+            };
+            div()
+                .flex_none()
+                .h(px(48.))
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(div().w(px(26.)).flex_none().font_family(MONO).text_size(px(12.)).text_color(rgb(T3)).child(format!("{:02}", k.index.unwrap_or(0))))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(14.)).child(queue::title(k)))
+                .child(div().flex_none().text_size(px(12.5)).text_color(rgb(if k.state == State::Failed { RED_SOFT } else { T3 })).child(state))
+        }))
+    }
+
+    /// The host and a copy mark: the one place the link is copied from.
+    fn copy_link(&mut self, id: &'static str, host: String, url: String, cx: &mut Context<Self>) -> Div {
+        div().child(
+            div()
+                .id(id)
+                .role(gpui::Role::Button)
+                .aria_label("Copy link")
+                .tab_index(0)
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .cursor_pointer()
+                .hover(|s| s.text_color(rgb(ACCENT)))
+                .child(host)
+                .child(icon("copy", 16., T2))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_url(&url, cx))),
+        )
+    }
+
+    fn copy_url(&mut self, url: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url.to_string()));
+        self.say("Link copied", false);
+        cx.notify();
+    }
+
+    fn confirm_cancel(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.queue.ask.take().is_some_and(|(a, at)| a == id && at.elapsed() < ASK) {
+            self.act(id, Act::Cancel, cx);
+            return;
+        }
+        self.queue.ask = Some((id, Instant::now()));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ASK).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The saved result: the notched ticket and four tiles. `since` is how long it has been up.
+    #[allow(clippy::too_many_arguments)]
+    fn result(&mut self, e: &Entry, cw: f32, fit: &Fit, split: bool, since: f32, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let j = e.job.clone();
         let id = j.id;
-        let since = self.queue.result_at.get(&id).map(|t| t.elapsed().as_secs_f32()).unwrap_or(9.);
-        if !still && since < 1.6 {
+        let still = self.reduce_motion();
+        if !still && since < 1. {
             window.request_animation_frame();
         }
-        // Slide up: 700 ms from 56 px lower (and, on the phone, 6° more tilt; GPUI cannot rotate,
-        // so the ticket rests level). Opacity reaches 1 at 55 %.
-        let k = if still { 1. } else { (since / 0.7).min(1.) };
-        let tk_y = 56. * (1. - ease_in(k));
-        let tk_a = (k / 0.55).min(1.);
+        // Slide up 56 px in 700 ms, solid by 55 %. GPUI cannot rotate, so the ticket rests level.
+        let k = if still { 1. } else { (since / 0.7).clamp(0., 1.) };
+        let (ticket_y, ticket_a) = (56. * (1. - ease_in(k)), (k / 0.55).min(1.));
         let k2 = if still { 1. } else { ((since - 0.5) / 0.45).clamp(0., 1.) };
-        let tiles_y = 8. * (1. - ease_in(k2));
-        let tiles_a = ease_out_css(k2);
-        let files: Vec<PathBuf> = j.results.iter().map(PathBuf::from).collect();
+        let (tiles_y, tiles_a) = (8. * (1. - ease_in(k2)), ease_out_css(k2));
+        let files: Vec<PathBuf> = match e.items {
+            Some(_) => self.jobs.items(id).flat_map(|k| k.results.iter()).map(PathBuf::from).collect(),
+            None => j.results.iter().map(PathBuf::from).collect(),
+        };
         let main = files.first().cloned();
-        let size_txt = self.jobs.sizes.get(&id).map(|n| queue::bytes(*n)).unwrap_or_else(|| "—".into());
+        let bytes_on_disk = self.jobs.size(e).map(queue::bytes);
+        let size_txt = match (e.items, bytes_on_disk) {
+            (Some(i), Some(s)) => format!("{} items, {s}", i.saved),
+            (Some(i), None) => format!("{} items", i.saved),
+            (None, s) => s.unwrap_or_else(|| "—".into()),
+        };
         let ext = main.as_ref().and_then(|p| p.extension()).map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default();
-        let fmt = match j.options.max_height {
-            Some(h) if j.options.mode == download_engine::Mode::Video => format!("{ext} · {h}p"),
+        let format = match (j.options.mode, j.options.max_height) {
+            _ if ext.is_empty() => "—".into(),
+            (Mode::Audio, _) => format!("Audio · {ext}"),
+            (_, Some(h)) => format!("{ext} · {h}p"),
             _ => ext.clone(),
         };
         let took = fmt_left(j.updated.saturating_sub(j.created) as f64);
-        let when = clock_time(j.updated);
-        let folder = j.folder.clone().unwrap_or_else(|| "Vault".into());
-        let folder_name = folder.rsplit('/').next().unwrap_or(&folder).to_string();
-        let site = j.site.clone().unwrap_or_else(|| if j.kind == Kind::Import { "Imported".into() } else { "link".into() });
-        let thumb = self.thumbs.get(&j.url).cloned();
-        let tint = self.vault.folder_tint(&folder);
+        let base = self.out_dir().map(|d| crate::home::base_name(&d)).unwrap_or_default();
+        let folder = queue::folder_name(&j, base.rsplit('/').next().unwrap_or(&base)).to_string();
         let (glyph, tc) = vault_ui::type_of(&ext.to_lowercase());
-        let inner = cw - 12. - 20.;
-        let frame = div().relative().w(px(inner)).h(px(inner * 9. / 16.)).rounded(px(14.)).overflow_hidden();
-        let frame = match thumb {
-            Some(t) => frame.child(img(t).size_full().rounded(px(14.)).object_fit(ObjectFit::Cover)),
-            // No picture: the Line card art (type icon in its colour on a soft dark card).
+        let width = cw * fit.ticket - 12.;
+        let inner = width - 20.;
+        let pic_h = (inner * 9. / 16.).round();
+        let frame = div().relative().w(px(inner)).h(px(pic_h)).rounded(px(14.)).overflow_hidden();
+        let frame = match self.thumbs.get(&j.url).cloned() {
+            // A paper grain lies over the picture.
+            Some(t) => frame
+                .child(img(t).size_full().rounded(px(14.)).object_fit(gpui::ObjectFit::Cover))
+                .child(img(self.art.paper(inner, pic_h)).absolute().top_0().left_0().size_full().rounded(px(14.))),
+            // No picture: the type's line mark on a soft dark card.
             None => frame
-                .bg(gpui::linear_gradient(180., gpui::linear_color_stop(rgb(0x1d1d1d), 0.), gpui::linear_color_stop(rgb(0x161616), 1.)))
-                .shadow(vec![hairline(rgba_a(0xffffff, 0.07))])
+                .bg(linear_gradient(180., linear_color_stop(rgb(0x1d1d1d), 0.), linear_color_stop(rgb(0x161616), 1.)))
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
                 .gap(px(8.))
-                .child(div().absolute().top(px(0.)).left(px(inner * 0.3)).w(px(inner * 0.4)).h(px(2.)).rounded_b(px(2.)).bg(rgba_a(tc, 0.85)))
-                .child(icon(glyph, 44., tc))
+                .child(icon(glyph, 40., tc))
                 .child(div().font_family(MONO).text_size(px(10.)).font_weight(FontWeight::SEMIBOLD).text_color(rgba_a(tc, 0.9)).child(ext.clone())),
         };
-        let row = |k: &str, v: Div| div().flex().justify_between().items_center().text_size(px(13.)).child(div().text_color(rgb(T3)).child(k.to_string())).child(v);
+        let page = if split { PANE } else { S1 };
+        let row = |k: &'static str, v: Div| div().flex().justify_between().items_center().h(px(18.)).text_size(px(13.)).child(div().text_color(rgb(T3)).child(k)).child(v);
         let mono = |s: String| div().font_family(MONO).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(s);
-        let tear_y = 10. + inner * 9. / 16. + 10. + 40. + 14.;
+        let link = self.copy_link("jp-copy-t", host_of(&j.url), j.url.clone(), cx);
+        // From the ticket's top to the middle of the tear line.
+        let tear = 10. + pic_h + 10. + 36. + 15.;
+        let notch = || div().absolute().top(px(tear - 10.)).size(px(20.)).rounded(px(10.)).bg(rgb(page));
         let ticket = div()
             .relative()
-            .w(px(cw - 12.))
-            .mx(px(6.))
-            .mt(px(tk_y))
-            .opacity(tk_a)
+            .w(px(width))
+            .mx_auto()
+            .top(px(ticket_y))
+            .opacity(ticket_a)
             .p(px(10.))
             .rounded(px(22.))
             .bg(rgb(0x171717))
@@ -440,18 +663,11 @@ impl StashApp {
                 div()
                     .pt(px(10.))
                     .px(px(6.))
-                    .h(px(50.))
-                    .child(div().text_size(px(15.)).line_height(px(18.)).truncate().child(queue::title(j)))
-                    .child(div().font_family(MONO).text_size(px(10.5)).text_color(rgb(T3)).child(format!("{site} · {when}"))),
+                    .h(px(46.))
+                    .child(div().text_size(px(15.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).truncate().child(queue::title(&j)))
+                    .child(div().font_family(MONO).text_size(px(10.5)).line_height(px(16.)).text_color(rgb(T3)).child(when_saved(j.updated))),
             )
-            .child(div().mt(px(14.)).mb(px(12.)).mx(px(-10.)).h(px(2.)).child(canvas(|_, _, _| (), |b, _, window, _| {
-                let mut x = f32::from(b.origin.x) + 4.;
-                while x < f32::from(b.origin.x + b.size.width) {
-                    let c = Bounds { origin: point(px(x - 1.2), b.origin.y - px(0.2)), size: size(px(2.4), px(2.4)) };
-                    window.paint_quad(fill(c, rgb(0x3a3a3a)).corner_radii(px(1.2)));
-                    x += 8.;
-                }
-            }).size_full()))
+            .child(div().mt(px(14.)).mb(px(12.)).mx(px(-10.)).h(px(2.)).child(canvas(|_, _, _| (), |b, _, window, _| paint_tear(b, window)).size_full()))
             .child(
                 div()
                     .px(px(6.))
@@ -460,18 +676,21 @@ impl StashApp {
                     .flex_col()
                     .gap(px(8.))
                     .child(row("Size", mono(size_txt)))
-                    .child(row("Format", mono(if fmt.is_empty() { "—".into() } else { fmt })))
+                    .child(row("Format", mono(format)))
                     .child(row("Took", mono(took)))
-                    .child(row("Saved to", div().flex().items_center().gap(px(6.)).child(icon("folder", 13., tint)).child(mono(folder_name)))),
+                    .child(row("Link", link.font_family(MONO).text_size(px(12.5)).font_weight(FontWeight::MEDIUM)))
+                    .child(row("Saved to", div().flex().items_center().gap(px(6.)).child(icon("folder", 13., MINI_FOLDER)).child(mono(folder)))),
             )
-            // The notches: round cuts at both ends of the tear line, in the page colour.
-            .child(div().absolute().left(px(-10.)).top(px(tear_y - 9.)).size(px(20.)).rounded(px(10.)).bg(rgb(S1)))
-            .child(div().absolute().right(px(-10.)).top(px(tear_y - 9.)).size(px(20.)).rounded(px(10.)).bg(rgb(S1)));
-        let tile = |id_: &'static str, ic: &str, label: &str| {
+            .child(notch().left(px(-10.)))
+            .child(notch().right(px(-10.)));
+        let tile = |id_: &'static str, ic: &str, label: &'static str| {
             div()
                 .id(id_)
+                .role(gpui::Role::Button)
+                .aria_label(label)
+                .tab_index(0)
                 .flex_1()
-                .h(px((cw - 12. - 24.) / 4.))
+                .h(px((width - 24.) / 4.))
                 .rounded(px(14.))
                 .bg(rgb(0x1a1a1a))
                 .shadow(vec![hairline(rgba_a(0xffffff, 0.07))])
@@ -482,43 +701,39 @@ impl StashApp {
                 .gap(px(6.))
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(0x202020)))
+                .focus_visible(|s| s.border_2().border_color(rgb(ACCENT)))
                 .child(icon(ic, 19., TEXT))
-                .child(div().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).child(label.to_string()))
+                .child(div().text_size(px(11.5)).font_weight(FontWeight::MEDIUM).child(label))
         };
-        let (m1, m2, m3) = (main.clone(), main.clone(), main.clone());
+        const GONE: &str = "The file is no longer there";
+        let (m1, m2, m3) = (main.clone(), main.clone(), main);
         let url = j.url.clone();
         let tiles = div()
-            .w(px(cw - 12.))
-            .mx(px(6.))
-            .mt(px(14. + tiles_y))
+            .w(px(width))
+            .mx_auto()
+            .mt(px(14.))
+            .relative()
+            .top(px(tiles_y))
             .opacity(tiles_a)
             .flex()
             .gap(px(8.))
             .child(tile("t-open", "play", "Open").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| match &m1 {
                 Some(p) if p.exists() => cx.open_with_system(p),
-                _ => this.say("The file is no longer there", true),
+                _ => this.say(GONE, true),
             })))
             .child(tile("t-share", "share", "Share").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some(p) = &m2 {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(p.display().to_string()));
                     this.say("Copied the file's location", false);
+                    cx.notify();
                 }
             })))
             .child(tile("t-folder", "folder", "Folder").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| match &m3 {
-                Some(p) if p.exists() => this.act(id, Act::Reveal, cx),
-                _ => this.say("The file is no longer there", true),
+                Some(p) if p.exists() => cx.reveal_path(p),
+                _ => this.say(GONE, true),
             })))
-            .child(tile("t-link", "open", "Link").on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url))));
-        div()
-            .relative()
-            .w_full()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .child(div().absolute().left(px(-16.)).right(px(-16.)).top(px(-64.)).h(px(ph)).child(canvas(|_, _, _| (), |b, _, window, _| paint_still_dots(b, window)).size_full()))
-            .child(ticket)
-            .child(tiles)
+            .child(tile("t-link", "open", "Link").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_url(&url, cx))));
+        div().flex().flex_col().child(ticket).child(tiles)
     }
 
     pub fn control(&mut self, id: u64, word: &str, cx: &mut Context<Self>) {
@@ -566,119 +781,179 @@ impl StashApp {
     }
 }
 
-fn menu_item(id: &'static str, ic: &str, label: &str) -> gpui::Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(12.))
-        .p(px(10.))
-        .rounded(px(12.))
-        .text_size(px(13.5))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgba_a(0xffffff, 0.05)))
-        .child(icon(ic, 16., T2))
-        .child(label.to_string())
+/// The outlined speed, time left and size strip.
+fn strip(cells: Vec<(&'static str, String)>, pad: f32) -> Div {
+    div().flex().border_1().border_color(rgb(LINE)).rounded(px(18.)).children(cells.into_iter().enumerate().map(|(i, (k, v))| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .py(px(pad))
+            .px(px(8.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(4.))
+            .when(i > 0, |d| d.border_l_1().border_color(rgb(LINE)))
+            .child(div().text_size(px(12.)).text_color(rgb(T3)).child(k))
+            .child(div().font_family(MONO).text_size(px(14.5)).font_weight(FontWeight::MEDIUM).truncate().child(v))
+    }))
 }
 
-/// The five stages as a centred timeline: done dots filled, the current one a ring.
-fn timeline(st: usize, failed: bool) -> Div {
-    let mut row = div().w_full().mt(px(16.)).flex().justify_between().relative();
-    let line = div().absolute().left(px(28.)).right(px(28.)).top(px(5.)).h(px(1.)).bg(rgb(0x3a3a3a));
-    row = row.child(line);
-    for (i, name) in STAGES.iter().enumerate() {
-        let done = i < st;
-        let cur = i == st;
-        let dot = div()
-            .size(px(11.))
-            .rounded(px(6.))
-            .bg(rgb(if done { TEXT } else { S1 }))
-            .border_2()
-            .border_color(rgb(if done || cur { if cur && failed { RED_SOFT } else { TEXT } } else { 0x3a3a3a }));
-        row = row.child(
+/// The stages as a timeline: done ones filled, the current one a ring with a halo.
+fn timeline(steps: &[(&'static str, Stage)], at: usize, failed: bool) -> Div {
+    let n = steps.len();
+    div().flex().children(steps.iter().enumerate().map(|(i, (name, _))| {
+        let (done, current) = (i < at, i == at);
+        let edge = if failed { RED } else { TEXT };
+        let dot = if done {
+            div().size(px(9.)).rounded(px(4.5)).bg(rgb(TEXT))
+        } else if current {
             div()
-                .w(px(56.))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(8.))
-                .child(dot)
-                .child(div().text_size(px(11.)).text_color(rgb(if cur { TEXT } else { T3 })).child(name.to_string())),
-        );
-    }
-    row
+                .size(px(9.))
+                .relative()
+                .child(div().absolute().top(px(-4.)).left(px(-4.)).size(px(17.)).rounded(px(8.5)).bg(rgba_a(edge, 0.12)))
+                .child(div().absolute().top_0().left_0().size_full().rounded(px(4.5)).border_2().border_color(rgb(edge)).bg(rgb(S1)))
+        } else {
+            div().size(px(9.)).rounded(px(4.5)).bg(rgb(0x1d1d1d)).border_1().border_color(rgb(0x3a3a3a))
+        };
+        // The line from this dot to the next.
+        let line = (i + 1 < n).then(|| div().absolute().top(px(4.)).left(gpui::relative(0.5)).w_full().px(px(7.)).child(div().h(px(1.5)).bg(rgb(if done { 0x8a8a8a } else { 0x2c2c2c }))));
+        let colour = match () {
+            _ if current && failed => RED_SOFT,
+            _ if current => TEXT,
+            _ if done => T2,
+            _ => T3,
+        };
+        div()
+            .relative()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(6.))
+            .children(line)
+            .child(dot)
+            .child(div().text_size(px(12.5)).text_color(rgb(colour)).when(current, |d| d.font_weight(FontWeight::MEDIUM)).child(*name))
+    }))
 }
 
-/// The Ripple ring: 60 dots round the ball, lit up to the progress, with faint dots outside that
-/// ripple outward while data comes in (faster when the download is faster).
-fn paint_ring(b: Bounds<gpui::Pixels>, p: f32, t: f32, bps: f64, live: bool, red: bool, window: &mut Window) {
-    let (cx, cy) = (f32::from(b.origin.x + b.size.width / 2.), f32::from(b.origin.y + b.size.height / 2.));
-    let n = 60;
-    let r = 74.;
-    let lit = (p * n as f32).floor() as i32;
-    let on = if red { hex3(RED_SOFT) } else { hex3(TEXT) };
-    for i in 0..n {
-        let a = -std::f32::consts::FRAC_PI_2 + i as f32 / n as f32 * std::f32::consts::TAU;
-        let (x, y) = (cx + a.cos() * r, cy + a.sin() * r);
-        let (c, alpha, rad) = if i < lit {
-            (on, 1., 2.1)
-        } else if i == lit && live {
-            (on, 0.55 + 0.45 * (t * 6.).sin().abs(), 2.1)
-        } else {
-            (hex3(0xffffff), 0.14, 1.7)
-        };
-        window.paint_quad(fill(Bounds { origin: point(px(x - rad), px(y - rad)), size: size(px(rad * 2.), px(rad * 2.)) }, rgb3(c, alpha)).corner_radii(px(rad)));
-    }
-    // The field: rings of faint dots, a wave moving outward.
-    let speed = (1. + (bps / 2e6).min(3.)) as f32;
-    for ring in 0..3 {
-        let rr = 88. + ring as f32 * 9.;
-        let count = (rr * std::f32::consts::TAU / 7.) as i32;
-        for i in 0..count {
-            let a = i as f32 / count as f32 * std::f32::consts::TAU;
-            let wave = if live { ((rr - 80.) / 30. - t * 0.6 * speed).rem_euclid(1.) } else { 0.5 };
-            let alpha = 0.06 + if live { 0.16 * (1. - (wave - 0.5).abs() * 2.).max(0.) } else { 0.04 };
-            let (x, y) = (cx + a.cos() * rr, cy + a.sin() * rr);
-            window.paint_quad(fill(Bounds { origin: point(px(x - 1.), px(y - 1.)), size: size(px(2.), px(2.)) }, rgba_a(0xffffff, alpha)).corner_radii(px(1.)));
+fn paint_ring(b: Bounds<gpui::Pixels>, ring: &Ring, t: f32, window: &mut Window) {
+    let z = f32::from(b.size.width) / 220.;
+    let (cx, cy) = (f32::from(b.origin.x) + 110. * z, f32::from(b.origin.y) + 110. * z);
+    let mut dot = |x: f32, y: f32, r: f32, c: [f32; 3], a: f32| {
+        let (x, y, r) = (cx + x * z, cy + y * z, r * z);
+        window.paint_quad(fill(Bounds { origin: point(px(x - r), px(y - r)), size: size(px(r * 2.), px(r * 2.)) }, rgb3(c, a)).corner_radii(px(r)));
+    };
+    let (white, lit) = ([255.; 3], hex3(TEXT));
+    let pulse = 0.65 + 0.35 * (t * TAU).cos();
+    let turn = |i: usize, n: usize| -FRAC_PI_2 + i as f32 / n as f32 * TAU;
+    let around = |i: usize, n: usize, r: f32| (turn(i, n).cos() * r, turn(i, n).sin() * r);
+    match ring {
+        Ring::Ripple { p, bps, running, failed } => {
+            const R: f32 = 74.8;
+            let w = t * (1. + (*bps as f32 / 2e6).min(3.)) * 1.2;
+            let mut y = 4.;
+            while y < 220. {
+                let mut x = 4. + (y / 7.) % 2. * 3.5;
+                while x < 220. {
+                    let d = (x - 110f32).hypot(y - 110.);
+                    if d < 107. && (d - R).abs() > 9. {
+                        let r = if *running { 0.6 + ((d - R).abs() / 7. - w * 2.).sin().max(0.) * 0.9 } else { 0.8 };
+                        dot(x - 110., y - 110., r, white, 0.165);
+                    }
+                    x += 7.;
+                }
+                y += 7.;
+            }
+            let n = p * 48.;
+            for i in 0..48 {
+                let (x, y) = around(i, 48, R);
+                let (c, a) = if i < n as usize {
+                    (if *failed { hex3(0x8a8a8a) } else { lit }, 1.)
+                } else if i == n as usize && *p < 1. && *failed {
+                    (hex3(RED), 1.)
+                } else if i == n as usize && *p < 1. {
+                    (lit, if *running { pulse } else { 1. })
+                } else {
+                    (white, 0.133)
+                };
+                dot(x, y, 3.5, c, a);
+            }
+        }
+        Ring::Clock { secs } => {
+            let now = (secs % 60.) as usize;
+            for i in 0..60 {
+                let hour = i % 5 == 0;
+                let (c, a, w) = match i {
+                    _ if i < now => (hex3(0xffb3ad), 1., if hour { 2.4 } else { 1.6 }),
+                    _ if i == now => (hex3(RED), 1., 3.),
+                    _ => (white, 0.133, if hour { 2.4 } else { 1.6 }),
+                };
+                // A radial tick, drawn as dots close enough to read as a line.
+                let from = 88. - if hour { 12. } else { 6. };
+                let mut r = from;
+                while r <= 88. {
+                    let (x, y) = around(i, 60, r);
+                    dot(x, y, w / 2., c, a);
+                    r += 0.75;
+                }
+            }
+        }
+        Ring::Items { p, states, running } => {
+            let n = p * 72.;
+            for i in 0..72 {
+                let (x, y) = around(i, 72, 70.);
+                let (c, a) = if i < n as usize {
+                    (lit, 1.)
+                } else if i == n as usize && *p < 1. && *running {
+                    (lit, pulse)
+                } else {
+                    (white, 0.133)
+                };
+                dot(x, y, 1.6, c, a);
+            }
+            let count = states.len().max(1);
+            let r = (94. * std::f32::consts::PI / count as f32 * 0.8).min(3.8);
+            for (i, state) in states.iter().enumerate() {
+                let (x, y) = around(i, count, 94.);
+                let (c, a) = match state {
+                    State::Failed => (hex3(RED), 1.),
+                    State::Done => (lit, 1.),
+                    State::Running | State::Downloaded => (lit, if *running { pulse } else { 1. }),
+                    _ => (white, 0.133),
+                };
+                dot(x, y, r, c, a);
+            }
         }
     }
 }
 
-/// The faint still dot grid behind the result ("Yours": radius 1.15 px, every 20 px, 7 % white),
-/// fading toward the bottom and cleared in an ellipse round the ticket and tiles.
+/// The dotted tear line across the ticket.
+fn paint_tear(b: Bounds<gpui::Pixels>, window: &mut Window) {
+    let mut x = f32::from(b.origin.x) + 4.;
+    while x < f32::from(b.origin.x + b.size.width) {
+        let c = Bounds { origin: point(px(x - 1.2), b.origin.y - px(0.2)), size: size(px(2.4), px(2.4)) };
+        window.paint_quad(fill(c, rgb(0x3a3a3a)).corner_radii(px(1.2)));
+        x += 8.;
+    }
+}
+
+/// The still dot grid behind the result (radius 1.15 px, every 20 px, 7 % white): across the whole
+/// page, fading out softly at its edges.
 fn paint_still_dots(b: Bounds<gpui::Pixels>, window: &mut Window) {
     let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
     let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
-    let (ex, ey) = (0.52 * w + 1., 0.36 * h + 1.);
     let mut y = 10.;
     while y < h {
-        let v = 1. - sm(0.25, 0.95, y / h);
         let mut x = 10.;
         while x < w {
-            let dx = (x - w * 0.5) / ex;
-            let dy = (y - h * 0.54) / ey;
-            let r = (dx * dx + dy * dy).sqrt();
-            let a = 0.07 * v * sm(0.82, 1., r);
+            let a = 0.07 * sm(0., 110., x.min(w - x).min(y).min(h - y));
             if a > 0.003 {
                 window.paint_quad(fill(Bounds { origin: point(px(x0 + x - 1.15), px(y0 + y - 1.15)), size: size(px(2.3), px(2.3)) }, rgba_a(0xffffff, a)).corner_radii(px(1.15)));
             }
             x += 20.;
         }
         y += 20.;
-    }
-}
-
-/// "14:03 today", "yesterday 14:03" or "Dec 18, 14:03" in the system's time zone.
-fn clock_time(unix: u64) -> String {
-    let tz = jiff::tz::TimeZone::system();
-    let Ok(t) = jiff::Timestamp::from_second(unix as i64) else { return String::new() };
-    let z = t.to_zoned(tz.clone());
-    let today = jiff::Zoned::now().with_time_zone(tz).date();
-    let hm = z.strftime("%H:%M").to_string();
-    match (today - z.date()).get_days() {
-        0 => format!("{hm} today"),
-        1 => format!("yesterday {hm}"),
-        _ => format!("{}, {hm}", z.strftime("%b %-d")),
     }
 }
 
@@ -699,14 +974,22 @@ mod tests {
     }
 
     #[test]
-    fn stages_follow_the_artifact_thresholds() {
-        assert_eq!(stage(&job(State::Queued, None)), 0);
-        assert_eq!(stage(&job(State::Running, Some(0.02))), 0);
-        assert_eq!(stage(&job(State::Running, Some(0.5))), 1);
-        assert_eq!(stage(&job(State::Running, Some(0.8))), 2);
-        assert_eq!(stage(&job(State::Downloaded, Some(1.))), 3);
-        assert_eq!(stage(&job(State::Done, Some(1.))), 5);
-        assert_eq!(caption(&job(State::Running, Some(0.5))), "Getting the picture");
+    fn the_timeline_shows_only_the_steps_a_download_takes() {
+        let mut j = job(State::Running, Some(0.5));
+        assert_eq!((steps(&j).len(), step(&j), caption(&j, "")), (5, 1, "Getting the picture".into()));
+        j.stage = Some(Stage::Joining);
+        assert_eq!(step(&j), 3);
+        j.formats = vec!["22".into()];
+        assert_eq!((steps(&j).len(), step(&j)), (3, 2), "one file has nothing to join");
+        j.options.mode = Mode::Audio;
+        j.stage = Some(Stage::Audio);
+        assert_eq!((steps(&j).len(), step(&j)), (3, 1), "sound alone never shows a picture");
+        j.state = State::Done;
+        assert_eq!(step(&j), 3);
+        let mut stopped = job(State::Failed, Some(0.8));
+        stopped.bytes = 53_000_000;
+        assert_eq!((step(&stopped), caption(&stopped, "")), (2, "Stopped, kept 53.0 MB".into()));
+        assert_eq!((of_total(93_000_000, 212_000_000), of_total(197_000, 12_900_000), of_total(250_000_000, 1_400_000_000)), ("93/212 MB".into(), "0/12.9 MB".into(), "0.2/1.4 GB".into()));
     }
 
     #[test]

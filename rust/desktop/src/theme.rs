@@ -4,6 +4,9 @@
 use gpui::{BoxShadow, Hsla, Rgba, point, px};
 
 /// Phone surface the artifacts draw on (`--s1`); the window background.
+/// The right side of a split.
+pub const PANE: u32 = 0x121212;
+pub const MINI_FOLDER: u32 = 0x9a9aa6;
 pub const S1: u32 = 0x0E0E0E;
 pub const S2: u32 = 0x181818;
 pub const S3: u32 = 0x232323;

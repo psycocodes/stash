@@ -78,6 +78,10 @@ pub struct Art {
     blobs: HashMap<u32, Arc<RenderImage>>,
     blurred: HashMap<String, Option<Arc<RenderImage>>>,
     meshes: HashMap<(u32, u32), Arc<RenderImage>>,
+    papers: HashMap<(u32, u32), Arc<RenderImage>>,
+    marbles: HashMap<(String, u32), Option<Arc<RenderImage>>>,
+    /// Pictures no longer cached, to be taken out of the GPU's atlas at the next frame.
+    pub dropped: Vec<Arc<RenderImage>>,
 }
 
 impl Art {
@@ -92,7 +96,7 @@ impl Art {
         // Text patch behind onboarding labels: radial(closest-side, .88, .72 at 60 %, transparent).
         let patch = gfx::radial(240, 150, &[gfx::Stop(0., [0.; 3], 0.88), gfx::Stop(0.6, [0.; 3], 0.72), gfx::Stop(1., [0.; 3], 0.)]);
         Art {
-            grain: gfx::to_render(gfx::grain(140, 7, 0.8 * 0.4)),
+            grain: gfx::to_render(gfx::grain(140, 140, 7, 0.8 * 0.4)),
             vignette: gfx::to_render(vignette),
             patch: gfx::to_render(patch),
             disc: Arc::new(Image::from_bytes(gpui::ImageFormat::Png, include_bytes!("../assets/disc.png").to_vec())),
@@ -101,6 +105,9 @@ impl Art {
             blobs: HashMap::new(),
             blurred: HashMap::new(),
             meshes: HashMap::new(),
+            papers: HashMap::new(),
+            marbles: HashMap::new(),
+            dropped: vec![],
         }
     }
 
@@ -118,9 +125,31 @@ impl Art {
     pub fn mesh(&mut self, w: f32, h: f32) -> Arc<RenderImage> {
         let size = (w.round() as u32, h.round() as u32);
         if self.meshes.len() > 8 {
-            self.meshes.clear(); // a window being resized makes a new size every frame
+            self.dropped.extend(self.meshes.drain().map(|m| m.1)); // a window being resized makes a new size every frame
         }
         self.meshes.entry(size).or_insert_with(|| gfx::to_render(gfx::mesh(size.0, size.1, 2))).clone()
+    }
+
+    /// Paper grain for the picture on a ticket, `w` by `h`.
+    pub fn paper(&mut self, w: f32, h: f32) -> Arc<RenderImage> {
+        let size = (w.round() as u32, h.round() as u32);
+        if self.papers.len() > 4 {
+            self.dropped.extend(self.papers.drain().map(|p| p.1));
+        }
+        self.papers.entry(size).or_insert_with(|| gfx::to_render(gfx::grain(size.0, size.1, 11, 0.16))).clone()
+    }
+
+    /// The marble made from the picture fetched for `url`, in `n` turning frames (1: still).
+    pub fn marble(&mut self, url: &str, thumb: &Image, n: u32) -> Option<Arc<RenderImage>> {
+        if self.marbles.len() > 24 {
+            self.dropped.extend(self.marbles.drain().filter_map(|m| m.1));
+        }
+        self.marbles.entry((url.to_string(), n)).or_insert_with(|| gfx::marble(&thumb.bytes, 192, n)).clone()
+    }
+
+    /// Forget the turning frames of `url`: a few megabytes that one spin needed.
+    pub fn stop_marble(&mut self, url: &str, n: u32) {
+        self.dropped.extend(self.marbles.remove(&(url.to_string(), n)).flatten());
     }
 
     /// A soft colour blob for the folder posters.
@@ -480,6 +509,9 @@ impl Render for StashApp {
             let ms = now.duration_since(*last).as_secs_f32() * 1000.;
             eprintln!("frame {ms:.1} ms");
             *last = now;
+        }
+        for old in self.art.dropped.drain(..) {
+            let _ = window.drop_image(old);
         }
         let size = window.viewport_size();
         let (w, h) = (f32::from(size.width), f32::from(size.height));

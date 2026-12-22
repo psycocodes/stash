@@ -42,7 +42,13 @@ pub struct QueueUi {
     /// The download whose page is open.
     pub selected: Option<u64>,
     pub opened_at: Option<Instant>,
-    pub more_open: bool,
+    /// Cancel or Discard pressed once on the Download page: the job, and when.
+    pub ask: Option<(u64, Instant)>,
+    /// A marble turning after a tap.
+    pub spin: Option<(u64, Instant)>,
+    /// Taps on a plain marble, which change its colour.
+    pub tint: HashMap<u64, usize>,
+    pub retried_at: HashMap<u64, Instant>,
     /// The Spotlight's lead, kept while it runs ("Spotlight stays put").
     pub lead: Option<u64>,
     lead_since: Option<Instant>,
@@ -80,7 +86,10 @@ impl Default for QueueUi {
         QueueUi {
             selected: None,
             opened_at: None,
-            more_open: false,
+            ask: None,
+            spin: None,
+            tint: HashMap::new(),
+            retried_at: HashMap::new(),
             lead: None,
             lead_since: None,
             pushed: false,
@@ -125,11 +134,12 @@ impl QueueUi {
     pub fn open(&mut self, id: u64) {
         self.selected = Some(id);
         self.opened_at = Some(Instant::now());
-        self.more_open = false;
+        self.ask = None;
     }
 
     pub fn retried(&mut self, id: u64) {
         self.failed_at.remove(&id);
+        self.retried_at.insert(id, Instant::now());
     }
 
     /// The job in the Spotlight right now: a just finished one for a moment, then the lead.
@@ -261,8 +271,7 @@ impl StashApp {
         let content = w - RAIL;
         let selected = self.queue.selected.filter(|&id| self.jobs.jobs.contains_key(&id));
         if !wide && let Some(id) = selected {
-            let cw = (content - 48.).min(410.);
-            return div().size_full().flex().justify_center().pl(px(RAIL)).pt(px(22.)).pb(px(23.)).child(self.job_page(id, cw, h, true, window, cx));
+            return div().size_full().pl(px(RAIL)).child(self.job_page(id, content, h, false, window, cx));
         }
         let list_w = if wide { LIST_W } else { (content - 48.).min(620.) + 2. * SIDE };
         let list = self.queue_list(list_w, &entries, dt, window, cx);
@@ -274,9 +283,8 @@ impl StashApp {
             let rows = self.jobs.listing(None);
             [Group::UpNext, Group::Done].iter().find_map(|g| rows.iter().find(|r| r.0 == *g).map(|r| r.1.job.id))
         });
-        let cw = (content - LIST_W - 40.).min(410.);
         let detail = match shown {
-            Some(id) => self.job_page(id, cw, h, false, window, cx),
+            Some(id) => self.job_page(id, content - LIST_W, h, true, window, cx),
             None => div().size_full().flex().items_center().justify_center().text_size(px(14.)).text_color(rgb(T3)).child("Pick a download to see it here."),
         };
         div()
@@ -285,7 +293,7 @@ impl StashApp {
             .flex()
             .pl(px(RAIL))
             .child(list)
-            .child(div().flex_1().h_full().rounded_tl(px(22.)).bg(rgb(0x121212)).flex().justify_center().pt(px(22.)).pb(px(23.)).child(detail))
+            .child(div().flex_1().h_full().rounded_tl(px(22.)).bg(rgb(PANE)).child(detail))
             .children(menu)
     }
 
@@ -551,7 +559,7 @@ impl StashApp {
     }
 
     /// Progress as drawn: eases to the engine's value over about 400 ms.
-    fn drawn(&mut self, e: &Entry, dt: f32, moving: &mut bool) -> f32 {
+    pub fn drawn(&mut self, e: &Entry, dt: f32, moving: &mut bool) -> f32 {
         let target = e.job.progress.unwrap_or(0.).clamp(0., 1.);
         if self.reduce_motion() {
             return target;
@@ -567,7 +575,6 @@ impl StashApp {
         let speed = self.speed_of(j.id);
         let base = self.out_dir().map(|d| base_name(&d)).unwrap_or_default();
         let folder = queue::folder_name(j, base.rsplit('/').next().unwrap_or(&base)).to_string();
-        let tint = self.vault.folder_tint(j.folder.as_deref().unwrap_or(&folder));
         let row = div().mt(px(2.)).flex().items_center().gap(px(9.)).overflow_hidden().whitespace_nowrap().font_family(MONO).text_size(px(11.));
         if j.live {
             return row.text_color(rgb(0xff6b6b)).child("● Recording");
@@ -579,7 +586,7 @@ impl StashApp {
                 Some(n) => Some(format!("{n} failed so far")),
                 None => (j.bytes > 0).then(|| queue::bytes(j.bytes)),
             })
-            .child(div().flex().items_center().gap(px(4.)).child(icon("folder", 14., tint)).child(short(&folder, 18)))
+            .child(div().flex().items_center().gap(px(4.)).child(icon("folder", 14., MINI_FOLDER)).child(short(&folder, 18)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -774,7 +781,7 @@ impl StashApp {
         let done = j.state == State::Done;
         let title = queue::title(&j);
         let orb = self.orb(e, ORB).when(done, |d| d.child(div().absolute().top_0().left_0().size_full().rounded(px(ORB / 2.)).flex().items_center().justify_center().bg(rgba_a(0, 0.53)).child(icon("check", 20., TEXT))));
-        let folder_icon = (done && tone == Tone::Dim).then(|| icon("folder", 15., self.vault.folder_tint(j.folder.as_deref().unwrap_or(base))));
+        let folder_icon = (done && tone == Tone::Dim).then(|| icon("folder", 15., MINI_FOLDER));
         let act = |word: Act, name: &'static str, label: &'static str, cx: &mut Context<Self>| {
             act_pill((name, id), label).child(label).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();

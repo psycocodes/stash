@@ -8,11 +8,44 @@ use image::{Frame, Rgba, RgbaImage};
 use std::sync::Arc;
 
 /// GPUI wants BGRA bytes.
-pub fn to_render(mut img: RgbaImage) -> Arc<RenderImage> {
+pub fn to_render(img: RgbaImage) -> Arc<RenderImage> {
+    Arc::new(RenderImage::new(vec![bgra(img)]))
+}
+
+fn bgra(mut img: RgbaImage) -> Frame {
     for p in img.pixels_mut() {
         p.0.swap(0, 2);
     }
-    Arc::new(RenderImage::new(vec![Frame::new(img)]))
+    Frame::new(img)
+}
+
+/// A download's marble with its picture: cut round, shaded and lit like `ball`, in `n` frames that
+/// turn it once. The light stays where it is.
+pub fn marble(bytes: &[u8], size: u32, n: u32) -> Option<Arc<RenderImage>> {
+    let src = image::load_from_memory(bytes).ok()?;
+    let side = src.width().min(src.height());
+    let src = src.crop_imm((src.width() - side) / 2, (src.height() - side) / 2, side, side).resize_exact(size, size, image::imageops::FilterType::Triangle).to_rgba8();
+    let r = size as f32 / 2.;
+    let frames = (0..n)
+        .map(|k| {
+            let (sin, cos) = (k as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
+            bgra(RgbaImage::from_fn(size, size, |x, y| {
+                let (nx, ny) = ((x as f32 + 0.5 - r) / r, (y as f32 + 0.5 - r) / r);
+                let d = nx.hypot(ny);
+                if d > 1. {
+                    return Rgba([0, 0, 0, 0]);
+                }
+                // Turned by sampling the picture the other way round.
+                let at = |v: f32| ((v + 1.) / 2.).clamp(0., 1.);
+                let p = image::imageops::sample_bilinear(&src, at(nx * cos + ny * sin), at(ny * cos - nx * sin)).unwrap_or(Rgba([0, 0, 0, 255]));
+                let shade = 1. - 0.5 * ((0.55 * nx + 0.8 * ny) * d).clamp(0., 1.);
+                let spec = (1. - ((nx + 0.36).powi(2) + (ny + 0.48).powi(2)).sqrt() / 0.55).max(0.).powi(2) * 0.55;
+                let c = |i: usize| (p.0[i] as f32 * shade * (1. - spec) + 255. * spec).min(255.) as u8;
+                Rgba([c(0), c(1), c(2), (((1. - d) * r).clamp(0., 1.) * 255.) as u8])
+            }))
+        })
+        .collect::<Vec<_>>();
+    Some(Arc::new(RenderImage::new(frames)))
 }
 
 /// A colour stop: position 0..1 along the radius, colour, alpha.
@@ -106,10 +139,10 @@ pub fn mesh(w: u32, h: u32, k: u32) -> RgbaImage {
 }
 
 /// Film grain: light and dark specks, as the Vault's `feTurbulence` overlay at 80 %.
-pub fn grain(size: u32, seed: u32, strength: f32) -> RgbaImage {
+pub fn grain(w: u32, h: u32, seed: u32, strength: f32) -> RgbaImage {
     let mut s = seed.wrapping_mul(2654435761).wrapping_add(1);
-    let n = size as usize;
-    let raw: Vec<f32> = (0..n * n)
+    let (n, m) = (w as usize, h as usize);
+    let raw: Vec<f32> = (0..n * m)
         .map(|_| {
             s ^= s << 13;
             s ^= s >> 17;
@@ -119,11 +152,11 @@ pub fn grain(size: u32, seed: u32, strength: f32) -> RgbaImage {
         .collect();
     // A soft 3 × 3 blur (wrapping, so the tile still repeats) makes fine specks like the artifact's
     // fractal noise instead of hard white noise; it also lowers the contrast to what an overlay gives.
-    RgbaImage::from_fn(size, size, |x, y| {
+    RgbaImage::from_fn(w, h, |x, y| {
         let mut v = 0.;
-        for dy in [n - 1, 0, 1] {
+        for dy in [m - 1, 0, 1] {
             for dx in [n - 1, 0, 1] {
-                v += raw[((y as usize + dy) % n) * n + (x as usize + dx) % n];
+                v += raw[((y as usize + dy) % m) * n + (x as usize + dx) % n];
             }
         }
         let k = (v / 9. * 1.8).clamp(-0.5, 0.5); // slope 1.8, as the artifact's transfer
