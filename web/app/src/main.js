@@ -78,6 +78,8 @@ function render(force) {
 }
 
 export function refreshNav() {
+  // The Download page and Rules are a level down: no nav bar, the back button leads out.
+  const at = parse().name; app.classList.toggle('deep', at === 'rules' || (at === 'job' && !ctx.wide()));
   if (!nav) return;
   const { name } = parse(), on = name === 'job' ? 'queue' : name === 'rules' ? 'vault' : name;
   nav.set(on, activeCount(), ctx.settings?.tabBar === 'flush');

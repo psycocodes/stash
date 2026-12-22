@@ -2,7 +2,7 @@
 @font-face{font-family:Geist;src:url(../assets/fonts/Geist.ttf) format('truetype');font-weight:100 900;font-style:normal;font-display:block}
 @font-face{font-family:'Geist Mono';src:url(../assets/fonts/GeistMono.ttf) format('truetype');font-weight:100 900;font-style:normal;font-display:block}
 @font-face{font-family:'Bricolage Grotesque';src:url(../assets/fonts/BricolageGrotesque.ttf) format('truetype');font-weight:200 800;font-style:normal;font-display:block}
-:root{--bg:#0e0e0e;--s1:#191919;--s2:#232323;--s3:#343434;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8c8c89;--red:#E5484D;--fail:#FF8A80;--ac:#96f2e4;--boost:#FFCB3D;
+:root{--bg:#0e0e0e;--s1:#191919;--s2:#232323;--s3:#343434;--ln:#2c2c2c;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8c8c89;--red:#E5484D;--fail:#FF8A80;--ac:#96f2e4;--boost:#FFCB3D;
   --in:cubic-bezier(.2,.8,.2,1);--out:cubic-bezier(.4,0,1,1);color-scheme:dark;
   /* the Android host sends --safe-*; browsers have env() */
   --sat:var(--safe-top,env(safe-area-inset-top,0px));--sar:var(--safe-right,env(safe-area-inset-right,0px));--sab:var(--safe-bottom,env(safe-area-inset-bottom,0px));--sal:var(--safe-left,env(safe-area-inset-left,0px));
@@ -21,8 +21,9 @@ button:disabled{cursor:default}
 .scr input,.scr textarea{user-select:text;-webkit-user-select:text}
 #app.flush{--under:calc(var(--sab) + 78px)}
 #app.rail{--under:calc(var(--sab) + 24px)}
+#app.deep{--under:var(--sab)}
 #app.rail .scr{left:calc(72px + var(--sal));--sal:0px}
-#app.rail.bare .scr,#app.bare .scr{left:0;--sal:var(--safe-left,env(safe-area-inset-left,0px))}
+#app.rail.bare .scr,#app.bare .scr,#app.rail.deep .scr{left:0;--sal:var(--safe-left,env(safe-area-inset-left,0px))}
 
 /* ---- the one header (A11) ---- */
 .top{display:flex;align-items:center;gap:10px;min-height:61px;flex:none}
@@ -58,7 +59,7 @@ button:disabled{cursor:default}
 .peek{position:absolute;inset:0;z-index:30;pointer-events:none;opacity:0;color:#3d3d3b}
 .peek span{position:absolute;left:50%;top:50%;margin:-46px 0 0 -46px;opacity:0}
 .peek svg{display:block}
-#app.bare .nav,#app.bare .navfade,#app.bare .peek,#app.rail .navfade,#app[data-at=home] .navfade{display:none}
+#app.bare .nav,#app.bare .navfade,#app.bare .peek,#app.deep .nav,#app.deep .navfade,#app.deep .peek,#app.rail .navfade,#app[data-at=home] .navfade{display:none}
 
 /* ---- one message at a time, above the nav bar ---- */
 #toast{position:absolute;left:50%;bottom:calc(90px + var(--sab));transform:translate(-50%,8px);width:max-content;max-width:calc(100% - 32px);z-index:90;opacity:0;visibility:hidden;transition:opacity .24s var(--in),transform .24s var(--in),visibility .24s}

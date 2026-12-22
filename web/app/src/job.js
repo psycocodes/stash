@@ -16,7 +16,10 @@ export function mount(el, arg, c) {
   el.classList.add('s-dp', 'in15-slide');
   el.style.cssText += ';--ds14:1.15px;--dg14:20px;--da14:.07;--cz14:1px;--tt15:-1.5deg';
   el.innerHTML = '<div class="pg" id="pg"></div>';
-  el.onclick = e => { const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b) };
+  el.onclick = e => {
+    if (e.target.closest('[data-h=back]')) return ctx.go('queue', true);
+    const b = e.target.closest('[data-a]'); if (b) act(b.dataset.a, b);
+  };
   draw();
   raf = requestAnimationFrame(frame);
 }
@@ -206,7 +209,6 @@ function retryAnim() { const pc = $('#pc', root); if (pc) anim(pc, [{ color: '#F
 async function copy(url) { try { await navigator.clipboard.writeText(url); toast('Link copied') } catch { toast(url) } }
 async function act(a, el) {
   const j = store.get(id);
-  if (a === 'back') return;
   if (!j) return;
   if (a === 'marble') {
     const ball = $('.ball', el);
