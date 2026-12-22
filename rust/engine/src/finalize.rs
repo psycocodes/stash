@@ -50,6 +50,12 @@ fn extract_audio(bin: &Path, source: &str, dir: &Path) -> Result<(PathBuf, Strin
     Ok((tmp, ext.to_string()))
 }
 
+/// A looping GIF of the silent video `source`, with a palette of its own.
+fn to_gif(bin: &Path, source: &str, to: &Path) -> Result<(), String> {
+    let filter = "[0:v:0]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle";
+    ffmpeg(bin, &["-i", source, "-filter_complex", filter, "-loop", "0", &to.to_string_lossy()]).map(|_| ())
+}
+
 fn size(path: &str) -> u64 {
     std::fs::metadata(path).map_or(0, |m| m.len())
 }
@@ -133,6 +139,7 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
         Ok(path)
     };
     let mut results = Vec::new();
+    let mut gif_note = None;
     let main = match (part(Role::Video), part(Role::Audio), part(Role::Media)) {
         (Some(v), Some(a), _) => {
             let bin = ffmpeg_bin.ok_or("ffmpeg is needed to merge separate video and audio streams")?;
@@ -158,6 +165,20 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
             crate::storage::preflight(&dir, size(&a.path))?;
             let (tmp, ext) = extract_audio(bin, &a.path, &dir)?;
             Some(publish(&check_generated(tmp)?, &dir, &out.stem, &ext)?)
+        }
+        (_, _, Some(m)) if out.convert.as_deref() == Some("gif") => {
+            let tmp = partial_path(&dir, "gif");
+            // An ffmpeg that cannot make GIFs still leaves the picture itself: a silent MP4.
+            match ffmpeg_bin.map(|bin| to_gif(bin, &m.path, &tmp).and_then(|_| check(&tmp))) {
+                Some(Ok(())) => Some(publish(&tmp, &dir, &out.stem, "gif")?),
+                _ => {
+                    let _ = std::fs::remove_file(&tmp);
+                    let source = Path::new(&m.path);
+                    check(source)?;
+                    gif_note = Some("Saved as a silent MP4: this computer's ffmpeg could not make the GIF");
+                    Some(move_file(source, &dir, &out.stem, &m.ext)?)
+                }
+            }
         }
         (_, _, Some(m)) => {
             // Fragmented MP4 (concatenated HLS fMP4 segments) keeps the source clock, e.g. a
@@ -209,7 +230,7 @@ pub fn local(out: &Output, out_dir: &Path, ffmpeg_bin: Option<&Path>) -> Result<
     }
     Ok(LocalResult {
         files: results,
-        note: (expected.is_some() && ffprobe.is_none()).then_some("Media validation skipped because ffprobe was not found"),
+        note: gif_note.or((expected.is_some() && ffprobe.is_none()).then_some("Media validation skipped because ffprobe was not found")),
     })
 }
 
@@ -373,6 +394,31 @@ mod tests {
         assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 2, "no temp file left");
         std::fs::remove_dir_all(work).unwrap();
         std::fs::remove_dir_all(out_dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_gif_is_made_or_left_as_the_silent_video() {
+        let dir = std::env::temp_dir().join(format!("dl-gif-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (ok, name) in [(true, "post.gif"), (false, "post.mp4")] {
+            let source = dir.join("media.mp4");
+            std::fs::write(&source, b"silent").unwrap();
+            let out = Output {
+                stem: "post".into(),
+                ext: "gif".into(),
+                folder: None,
+                parts: vec![crate::jobs::Part { role: Role::Media, path: source.to_string_lossy().into(), ext: "mp4".into(), lang: None }],
+                expected_media: None,
+                convert: Some("gif".into()),
+            };
+            let r = local(&out, &dir.join("out"), Some(&fake_ffmpeg(&dir, ok))).unwrap();
+            assert_eq!(r.files, [dir.join("out").join(name).to_string_lossy()]);
+            assert_eq!(r.note.is_some(), !ok);
+        }
+        assert_eq!(std::fs::read_dir(dir.join("out")).unwrap().count(), 2, "no temp file stays");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -181,7 +181,7 @@ pub fn choose(media: &Media, o: &Options, caps: &Caps) -> Result<Plan, String> {
             if let Some(v) = video_only.iter().filter(|f| video_ok(f, o)).max_by_key(|f| vkey(f)) {
                 if audio_only.is_empty() {
                     // Silent video (an X GIF, for example). The platform finaliser converts an animated GIF.
-                    let ext = if v.animated_gif && caps.media_muxer { "gif" } else { v.ext.as_str() };
+                    let ext = if v.animated_gif && (caps.media_muxer || caps.ffmpeg) { "gif" } else { v.ext.as_str() };
                     return Ok(Plan { single: Some((*v).clone()), video: None, audio: None, subtitles, ext: ext.into() });
                 }
                 return Err("No video and audio pair this device can merge without re-encoding".into());
@@ -274,7 +274,8 @@ mod tests {
         let android = choose(&m, &Options::default(), &Caps { media_muxer: true, ..Caps::default() }).unwrap();
         assert_eq!((android.ext.as_str(), android.single.unwrap().ext.as_str()), ("gif", "mp4"));
         let desktop = choose(&m, &Options::default(), &Caps { ffmpeg: true, ..Caps::default() }).unwrap();
-        assert_eq!(desktop.ext, "mp4");
+        assert_eq!(desktop.ext, "gif");
+        assert_eq!(choose(&m, &Options::default(), &Caps::default()).unwrap().ext, "mp4", "nothing here can make one");
     }
 
     #[test]
