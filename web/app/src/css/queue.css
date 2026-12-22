@@ -1,10 +1,5 @@
-/* Lifted from the locked artifact design/artifacts/queue (scoped to .s-q). Do not edit by hand: change the overrides in app.css. */
-.s-q{--s1:#111;--s2:#181818;--s3:#232323;--ln:#2C2C2C;--tx:#F2F2F0;--t2:#A3A3A3;--t3:#7f7f7f;--e:cubic-bezier(.2,.8,.2,1);--red:#E5484D}
 .s-q *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 .s-q .mono,.s-q .n,.s-q .m{font-family:'Geist Mono',monospace}
-.s-q{width:340px;height:700px;border-radius:42px;border:1px solid #2a2a2a;background:var(--s1);position:relative;overflow:hidden;user-select:none;font-size:13px}
-.s-q:before{content:'';position:absolute;left:0;right:0;top:0;height:38px;background:linear-gradient(var(--s1) 70%,#1110);z-index:50;pointer-events:none}
-.s-q .sb{position:absolute;top:12px;left:26px;font-size:11.5px;font-weight:600;z-index:60}
 .s-q .view{position:absolute;inset:0;padding:40px 16px 84px;overflow-y:auto;scrollbar-width:none}
 .s-q .hdr{display:flex;align-items:center;gap:8px;min-height:44px}
 .s-q .hdr .tt{flex:1}
@@ -569,3 +564,100 @@
 .s-q .mini9.lv .dl12 i.on{background:#E5484D}
 .s-q .mini9.sl10-dotline .cd{padding-bottom:4px}
 .s-q .mini9 .st12 .more12{display:grid;place-items:center;background:#2a2a2a;color:var(--tx);font:600 9.5px 'Geist Mono',monospace;box-shadow:0 0 0 2px #1a1a1a}
+
+/* ---- Queue: the picked sizes over the artifact's look, lanes with the halftone, and the wide layouts ---- */
+.s-q{--s1:#191919;--t3:#8c8c89;background:var(--bg)}
+.s-q .qw{position:absolute;inset:0}
+.s-q .view{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none;padding:calc(var(--sat) + 9px) calc(14px + var(--sar)) var(--under) calc(14px + var(--sal))}
+.s-q .view::-webkit-scrollbar,.s-q .lists::-webkit-scrollbar{display:none}
+.s-q .note{display:flex;align-items:flex-start;gap:6px;color:var(--t2);font-size:13px;margin:0 0 8px;overflow-wrap:anywhere}
+.s-q .note>div{flex:1;min-width:0;padding-top:12px}
+.s-q .note .x{width:44px;height:44px;display:grid;place-items:center;flex:none}
+.s-q .note .more{color:var(--tx);text-decoration:underline;min-height:32px}
+
+.s-q .lk8w{position:static;background:none;padding:0;margin:0}
+.s-q .spot2{background:none;border-radius:0;overflow:visible;padding:0}
+.s-q .spot2 .pz.lead{height:auto;min-height:141px;border-radius:24px;cursor:pointer;display:block}
+.s-q .pz .hit,.s-q .ol .hit{position:absolute;inset:0;border-radius:inherit;z-index:0;width:100%}
+.s-q .pz .hit{z-index:3}
+.s-q .pz .tags{position:absolute;left:14px;top:14px;z-index:5;display:flex;align-items:center;gap:6px;pointer-events:none}
+.s-q .spot2 .pz .tags .chip{position:static}
+.s-q .pz .num{position:absolute;top:14px;right:14px;text-align:right;z-index:2;pointer-events:none}
+.s-q .pz .dt{position:absolute;left:14px;right:56px;bottom:14px;z-index:2;pointer-events:none}
+.s-q .pz .dt b{display:block;font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-q .pz .dt .m,.s-q .ol .m7{display:flex;flex-wrap:wrap;gap:0 10px;align-items:center}
+.s-q .pz .btns{position:absolute;right:10px;bottom:10px;z-index:5}
+.s-q .pz .btns .act{background:#0007}
+.s-q .spot2 .others{display:flex;flex-direction:column;gap:7px;padding:7px 0 0;background:none}
+.s-q .spot2 .others:empty{display:none}
+.s-q .ol.tone{position:relative;isolation:isolate;overflow:hidden;border-radius:21px;padding:9px 11px 9px 9px}
+.s-q .ol.tone .bg,.s-q .ol.tone .gl{z-index:-1}
+.s-q .ol .orb,.s-q .ol .ot,.s-q .ol .on{position:relative;pointer-events:none}
+.s-q .ol .btns{position:relative;display:flex;align-items:center;gap:6px}
+.s-q .ol .btns:empty{display:none}
+.s-q .ol .ot .m7{font-size:11px;color:#d2d2d0}
+.s-q .ol .ot .hl2{background:#ffffff38}
+.s-q .ol .on{color:#fff;width:auto;min-width:40px}
+.s-q .ol .sbo{width:34px;height:34px;border-radius:50%;background:#0007;border:1px solid #ffffff30;display:grid;place-items:center;color:var(--boost);position:static}
+.s-q .btag{height:22px;display:flex;align-items:center;padding:0 5px;border-radius:11px;background:var(--boost);color:#1d1600;font-weight:600;font-size:11.5px}
+.s-q .btag em{font-style:normal;max-width:0;overflow:hidden;white-space:nowrap;transition:max-width .5s var(--in),padding .5s var(--in)}
+.s-q .bz .btag em{max-width:110px;padding:0 5px 0 3px}
+.s-q .btag svg{width:12px}
+
+.s-q .sec{margin:24px 2px 8px;color:var(--t3)}
+.s-q .list{gap:8px}
+.s-q .row{display:flex;align-items:center;gap:6px;padding:10px;border-radius:21px;background:var(--s1)}
+.s-q .row .hd{flex:1;min-width:0;padding:0;background:none;border-radius:14px}
+.s-q .row .tx .m{color:var(--t3);white-space:normal;flex-wrap:wrap;gap:0 6px}
+.s-q .row .tx .m.bad{color:var(--fail)}
+.s-q .row .tx .m.cc{color:var(--t2)}
+.s-q .bad{color:var(--fail)}
+.s-q .row.done .th .ok svg{width:20px;height:20px}
+.s-q .row .bigp{display:block;font-size:14px;min-width:0}
+.s-q .row .bigp:empty{display:none}
+.s-q .acts{display:flex;gap:6px;flex:none}
+.s-q .act{width:34px;height:34px;border-radius:17px;display:flex;align-items:center;justify-content:center;gap:4px;background:var(--s2);padding:0;flex:none}
+.s-q .act.pill{width:auto;min-width:74px;padding:0 13px;font-weight:500;font-size:12.5px;white-space:nowrap}
+.s-q .act.bo{color:var(--boost);background:var(--s2);border:0}
+/* one right edge and 48 to touch, though the circles stay 34 */
+.s-q .act,.s-q .sbo{position:relative}
+.s-q .act::after,.s-q .ol .sbo::after{content:"";position:absolute;inset:-7px -3px}
+.s-q .sel,.s-q .row.sel{box-shadow:inset 0 0 0 1px #ffffff40}
+
+.s-q .topf{position:absolute;left:0;right:0;top:0;height:calc(var(--sat) + 52px);background:linear-gradient(var(--bg) 62%,#0e0e0e00);opacity:0;transition:opacity .25s;pointer-events:none;z-index:18}
+.s-q .topf.on{opacity:1}
+.s-q .slimb{position:absolute;left:calc(14px + var(--sal));right:calc(14px + var(--sar));top:calc(var(--sat) + 4px);min-height:56px;border-radius:20px;background:#1f1f1f;display:flex;align-items:center;gap:11px;padding:0 16px 0 9px;z-index:20;text-align:left;opacity:0;visibility:hidden;transform:translateY(-14px);transition:opacity .22s var(--in),transform .3s var(--in),visibility .3s}
+.s-q .slimb.on{opacity:1;visibility:visible;transform:none}
+.s-q .sst{display:flex;flex:none}
+.s-q .sst i{position:relative;width:36px;height:36px;border-radius:50%;box-shadow:0 0 0 2.5px #1f1f1f,inset -3px -4px 8px #0009}
+.s-q .sst i+i{margin-left:-20px}.s-q .sst i:nth-child(1){z-index:3}.s-q .sst i:nth-child(2){z-index:2}
+.s-q .stx{flex:1;min-width:0}
+.s-q .stx b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.s-q .stx small{font-size:12px;color:var(--t2)}
+.s-q .spc{font:500 16px 'Geist Mono',monospace}
+
+.s-q .empty{top:0;bottom:var(--under);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;z-index:2;visibility:hidden}
+.s-q .empty.on{visibility:visible}
+.s-q .empty b{margin:10px 24px 0;font-size:16px;font-weight:600}
+.s-q .empty span{margin:0 40px;font-size:13px}
+
+/* one column, 620 at most */
+#app[data-layout=medium]:not(.cols) .s-q .view{padding-left:max(24px,calc((100% - 620px)/2));padding-right:max(24px,calc((100% - 620px)/2))}
+/* the phone's landscape layout: the Spotlight beside the list, and only the list scrolls */
+#app.cols .s-q .view{display:grid;grid-template:auto auto minmax(0,1fr)/290px minmax(0,1fr);gap:0 26px;overflow:hidden;padding:calc(var(--sat) + 9px) calc(20px + var(--sar)) 0 20px}
+#app.cols .s-q .top,#app.cols .s-q .note{grid-column:1}
+#app.cols .s-q .body{display:contents}
+#app.cols .s-q .lk8w{grid-area:3/1;padding-top:13px;overflow-y:auto;scrollbar-width:none;padding-bottom:var(--sab)}
+#app.cols .s-q .lists{grid-area:1/2/4/3;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:20px 0 var(--under)}
+#app.cols .s-q .lists section:first-of-type:not([hidden]) .sec{margin-top:0}
+#app.cols .s-q .list{gap:0}
+#app.cols .s-q .row{background:none;padding:7px 4px}
+#app.cols .s-q .slimb,#app.cols .s-q .topf{display:none}
+/* wide: the list, and the download's page beside it */
+.s-q .dpane{display:none}
+.s-q.split .qw{right:auto;width:340px}
+.s-q.split .view{padding-left:14px;padding-right:14px}
+.s-q.split .slimb{left:14px;right:14px}
+.s-q.split .dpane{display:block;position:absolute;top:0;bottom:0;left:340px;right:0;background:#121212;border-top-left-radius:22px;overflow:hidden}
+@media (min-width:980px){.s-q.split .qw{width:400px}.s-q.split .dpane{left:400px}}
+.s-q .dempty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--t3)}
