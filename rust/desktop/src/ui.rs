@@ -9,17 +9,20 @@ use crate::field::Field;
 use crate::gfx;
 use crate::home::Home;
 use crate::icons;
+use crate::news::News;
 use crate::onboarding::Onboarding;
 use crate::queue::Jobs;
-use crate::settings_ui::SettingsUi;
+use crate::rail::Rail;
+use crate::settings_ui::{Pick, SettingsUi, ask_about_folder};
 use crate::theme::*;
 use crate::vault_ui::VaultUi;
-use download_engine::Engine;
+use download_engine::jobs::Kind;
+use download_engine::{Engine, ErrorCode, State};
 use gpui::{
-    App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, Image, KeyBinding, RenderImage, SharedString, Stateful,
-    Subscription, SystemNotification, Window, actions, div, prelude::*, px, svg,
+    App, ClickEvent, Context, Div, ElementId, ExternalPaths, FocusHandle, FontWeight, Image, ImageFormat, KeyBinding, RenderImage, SharedString, Stateful,
+    MouseButton, MouseMoveEvent, MouseUpEvent, Subscription, SystemNotification, Window, actions, div, prelude::*, px, svg,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,7 +31,7 @@ use std::time::{Duration, Instant};
 /// soon as something changes (progress is published at most twice a second).
 const FEED_WAIT: Duration = Duration::from_millis(700);
 
-actions!(stash, [ShowHome, ShowQueue, ShowVault, ShowSettings, PasteLink, Quit]);
+actions!(stash, [ShowHome, ShowQueue, ShowVault, ShowSettings, PasteLink, Quit, FocusNext, FocusPrev]);
 
 #[cfg(target_os = "macos")]
 pub const KEYS: [&str; 6] = ["cmd-1", "cmd-2", "cmd-3", "cmd-4", "cmd-v", "cmd-q"];
@@ -43,6 +46,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(KEYS[3], ShowSettings, None),
         KeyBinding::new(KEYS[4], PasteLink, None),
         KeyBinding::new(KEYS[5], Quit, None),
+        // GPUI moves no focus on its own.
+        KeyBinding::new("tab", FocusNext, None),
+        KeyBinding::new("shift-tab", FocusPrev, None),
     ]);
 }
 
@@ -68,40 +74,69 @@ pub enum Tab {
 /// Pictures made once on the CPU (see `gfx`), shared by the pages.
 pub struct Art {
     pub grain: Arc<RenderImage>,
-    pub vignette: Arc<RenderImage>,
-    pub patch: Arc<RenderImage>,
-    pub disc: Arc<Image>,
-    /// The owner's sad open box for an empty Vault (from the Vault artifact).
-    pub empty: Arc<Image>,
     balls: HashMap<u32, Arc<RenderImage>>,
     blobs: HashMap<u32, Arc<RenderImage>>,
+    blurred: HashMap<String, Option<Arc<RenderImage>>>,
+    meshes: HashMap<(u32, u32), Arc<RenderImage>>,
+    papers: HashMap<(u32, u32), Arc<RenderImage>>,
+    marbles: HashMap<(String, u32), Option<Arc<RenderImage>>>,
+    /// Pictures no longer cached, to be taken out of the GPU's atlas at the next frame.
+    pub dropped: Vec<Arc<RenderImage>>,
 }
 
 impl Art {
     fn new() -> Art {
-        // Onboarding vignette: clear centre to --e (34 % at softness 45), then .35, .75 and black.
-        let e = 0.34;
-        let vignette = gfx::radial(
-            400,
-            200,
-            &[gfx::Stop(0., [0.; 3], 0.), gfx::Stop(e, [0.; 3], 0.), gfx::Stop(e + (1. - e) * 0.364, [0.; 3], 0.35), gfx::Stop(e + (1. - e) * 0.727, [0.; 3], 0.75), gfx::Stop(1., [0.; 3], 1.)],
-        );
-        // Text patch behind onboarding labels: radial(closest-side, .88, .72 at 60 %, transparent).
-        let patch = gfx::radial(240, 150, &[gfx::Stop(0., [0.; 3], 0.88), gfx::Stop(0.6, [0.; 3], 0.72), gfx::Stop(1., [0.; 3], 0.)]);
         Art {
-            grain: gfx::to_render(gfx::grain(140, 7, 0.8 * 0.4)),
-            vignette: gfx::to_render(vignette),
-            patch: gfx::to_render(patch),
-            disc: Arc::new(Image::from_bytes(gpui::ImageFormat::Png, include_bytes!("../assets/disc.png").to_vec())),
-            empty: Arc::new(Image::from_bytes(gpui::ImageFormat::Png, include_bytes!("../assets/empty-vault.png").to_vec())),
+            grain: gfx::to_render(gfx::grain(140, 140, 7, 0.8 * 0.4)),
             balls: HashMap::new(),
             blobs: HashMap::new(),
+            blurred: HashMap::new(),
+            meshes: HashMap::new(),
+            papers: HashMap::new(),
+            marbles: HashMap::new(),
+            dropped: vec![],
         }
     }
 
     /// A lit marble ball in colour `c` (`0xRRGGBB`).
     pub fn ball(&mut self, c: u32) -> Arc<RenderImage> {
         self.balls.entry(c).or_insert_with(|| gfx::to_render(gfx::ball(hex3(c), 96))).clone()
+    }
+
+    /// The blurred, darkened form of the thumbnail fetched for `url`.
+    pub fn blurred(&mut self, url: &str, thumb: &Image) -> Option<Arc<RenderImage>> {
+        self.blurred.entry(url.to_string()).or_insert_with(|| gfx::blurred(&thumb.bytes).map(gfx::to_render)).clone()
+    }
+
+    /// The halftone for a card of this size, at 2x for sharp screens.
+    pub fn mesh(&mut self, w: f32, h: f32) -> Arc<RenderImage> {
+        let size = (w.round() as u32, h.round() as u32);
+        if self.meshes.len() > 8 {
+            self.dropped.extend(self.meshes.drain().map(|m| m.1)); // a window being resized makes a new size every frame
+        }
+        self.meshes.entry(size).or_insert_with(|| gfx::to_render(gfx::mesh(size.0, size.1, 2))).clone()
+    }
+
+    /// Paper grain for the picture on a ticket, `w` by `h`.
+    pub fn paper(&mut self, w: f32, h: f32) -> Arc<RenderImage> {
+        let size = (w.round() as u32, h.round() as u32);
+        if self.papers.len() > 4 {
+            self.dropped.extend(self.papers.drain().map(|p| p.1));
+        }
+        self.papers.entry(size).or_insert_with(|| gfx::to_render(gfx::grain(size.0, size.1, 11, 0.16))).clone()
+    }
+
+    /// The marble made from the picture fetched for `url`, in `n` turning frames (1: still).
+    pub fn marble(&mut self, url: &str, thumb: &Image, n: u32) -> Option<Arc<RenderImage>> {
+        if self.marbles.len() > 24 {
+            self.dropped.extend(self.marbles.drain().filter_map(|m| m.1));
+        }
+        self.marbles.entry((url.to_string(), n)).or_insert_with(|| gfx::marble(&thumb.bytes, 192, n)).clone()
+    }
+
+    /// Forget the turning frames of `url`: a few megabytes that one spin needed.
+    pub fn stop_marble(&mut self, url: &str, n: u32) {
+        self.dropped.extend(self.marbles.remove(&(url.to_string(), n)).flatten());
     }
 
     /// A soft colour blob for the folder posters.
@@ -121,14 +156,27 @@ pub struct StashApp {
     pub jobs: Jobs,
     /// Download speed per job, worked out from how fast its size grows (the engine sends none).
     pub speed: HashMap<u64, crate::jobpage::Speed>,
-    /// Thumbnails fetched for links pasted on Home, by URL: the only real pictures the app has.
+    /// Small pictures of links and downloads, by URL.
     pub thumbs: HashMap<String, Arc<Image>>,
+    /// Downloads whose picture was already asked for: while it ran, and once saved.
+    pictured: HashSet<(u64, bool)>,
+    /// Links the last stash left out, until the note is closed.
+    pub skipped: Vec<String>,
+    pub skipped_all: bool,
     pub queue: crate::queue_ui::QueueUi,
     pub vault: VaultUi,
     pub settings_ui: SettingsUi,
     pub toast: Option<(SharedString, bool, Instant)>,
-    /// The arrow's height on the onboarding frame, kept for handlers.
-    pub onboarding_cy: f32,
+    pub rail: Rail,
+    /// When the page on screen came up, for its 200 ms fade.
+    pub page_at: Instant,
+    /// Endings waiting to be told, and when sounds may play.
+    pub news: News,
+    news_task: Option<gpui::Task<()>>,
+    /// The window has focus: the only time a sound plays.
+    active: bool,
+    /// `STASH_FRAMES=1`: print the time between frames.
+    frames: Option<Instant>,
     _subs: Vec<Subscription>,
 }
 
@@ -136,8 +184,13 @@ impl StashApp {
     pub fn new(core: Result<Arc<Core>, String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         let link = Field::new(cx.focus_handle());
+        let app = cx.entity().downgrade();
+        cx.on_system_notification_response(move |r, cx| {
+            let _ = app.update(cx, |app, cx| app.notified(&r.tag, cx));
+        });
         let subs = vec![cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
+            this.active = window.is_window_active();
+            if this.active {
                 this.check_clipboard(cx);
             }
         })];
@@ -170,16 +223,24 @@ impl StashApp {
             focus,
             art: Art::new(),
             onboarding: None,
-            home: Home::new(draft),
+            home: Home::new(draft, cx),
             link,
             jobs: Jobs::default(),
             speed: HashMap::new(),
             thumbs: HashMap::new(),
+            pictured: HashSet::new(),
+            skipped: vec![],
+            skipped_all: false,
             queue: Default::default(),
             vault: VaultUi::default(),
             settings_ui: SettingsUi::default(),
             toast,
-            onboarding_cy: 0.,
+            rail: Rail::default(),
+            page_at: Instant::now(),
+            news: News::default(),
+            news_task: None,
+            active: window.is_window_active(),
+            frames: std::env::var_os("STASH_FRAMES").map(|_| Instant::now()),
             _subs: subs,
         };
         if !onboarded {
@@ -197,44 +258,140 @@ impl StashApp {
         for j in &changes.jobs {
             self.speed.entry(j.id).or_default().sample(j.state, j.bytes, now);
         }
+        let newly_lost = changes.jobs.iter().any(|j| {
+            j.state == State::Failed && j.error_code == Some(ErrorCode::FolderLost) && self.jobs.jobs.get(&j.id).is_some_and(|old| old.state != State::Failed)
+        });
         let finished = self.jobs.apply(changes);
-        let (notify_done, notify_fail) = self
-            .core
-            .as_ref()
-            .map(|c| {
-                let s = c.settings.lock().unwrap();
-                (s.notify_done, s.notify_fail)
-            })
-            .unwrap_or((true, true));
-        for f in &finished {
-            if (f.error.is_none() && notify_done) || (f.error.is_some() && notify_fail) {
-                cx.show_system_notification(SystemNotification {
-                    tag: format!("stash-{}", f.tag).into(),
-                    title: f.title.clone().into(),
-                    body: f.error.clone().unwrap_or_else(|| "Saved".into()).into(),
-                    actions: vec![],
-                });
-            }
+        let any_lost = self.jobs.jobs.values().any(|j| j.state == State::Failed && j.error_code == Some(ErrorCode::FolderLost));
+        if ask_about_folder(newly_lost, any_lost, &mut self.settings_ui.asked_lost) && self.onboarding.is_none() {
+            self.ask(Pick::Lost, cx);
         }
+        if !self.busy() && finished.is_empty() {
+            self.news.idle();
+        }
+        let ended = !finished.is_empty();
+        let base = self.out_dir().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
+        self.news.add(finished.into_iter().map(|f| crate::news::Finished { folder: f.folder.or_else(|| Some(base.clone())), ..f }).collect(), now);
+        self.wait_for_news(cx);
+        self.load_pictures(cx);
         self.queue.on_feed(&self.jobs, now);
-        if !finished.is_empty() || self.tab == Tab::Vault {
+        if ended || self.tab == Tab::Vault {
             self.refresh_vault(cx);
         }
         cx.notify();
+    }
+
+    /// Something is running or waiting to run.
+    fn busy(&self) -> bool {
+        self.jobs.jobs.values().any(|j| j.kind == Kind::Download && matches!(j.state, State::Queued | State::Running | State::Downloaded))
+    }
+
+    /// Sleeps until the gathered endings are due; asking again replaces the wait.
+    fn wait_for_news(&mut self, cx: &mut Context<Self>) {
+        self.news_task = self.news.due().map(|at| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(at.saturating_duration_since(Instant::now())).await;
+                let _ = this.update(cx, |app, cx| app.tell(cx));
+            })
+        });
+    }
+
+    fn tell(&mut self, cx: &mut Context<Self>) {
+        let (messages, sound) = self.news.tick(Instant::now(), self.busy());
+        let Ok(core) = self.core.clone() else { return };
+        let (done, fail) = {
+            let s = core.settings.lock().unwrap();
+            (s.notify_done, s.notify_fail)
+        };
+        for m in messages.into_iter().filter(|m| if m.failed { fail } else { done }) {
+            cx.show_system_notification(SystemNotification { tag: m.tag.into(), title: m.title.into(), body: m.body.into(), actions: vec![] });
+        }
+        self.sound(sound);
+        self.wait_for_news(cx);
+    }
+
+    /// Out of onboarding the rail slides in from the left once the coin has opened.
+    fn rail_enter(&self) -> f32 {
+        self.home.from.map_or(1., |_| ease_in(prog(self.home.bloom.elapsed().as_secs_f32(), 0.6, 0.56)))
+    }
+
+    /// A notification was clicked: its download's page, or the Queue when it spoke for several.
+    fn notified(&mut self, tag: &str, cx: &mut Context<Self>) {
+        cx.activate(true);
+        let Some(window) = cx.windows().first().copied() else { return };
+        let id = tag.rsplit('-').next().and_then(|n| n.parse::<u64>().ok());
+        let app = cx.entity();
+        // The window cannot be borrowed while this update runs.
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                window.activate_window();
+                app.update(cx, |app, cx| {
+                    app.show(Tab::Queue, window, cx);
+                    if let Some(id) = id.filter(|id| app.jobs.jobs.contains_key(id)) {
+                        app.queue.open(id);
+                    }
+                    cx.notify();
+                });
+            });
+        });
+    }
+
+    /// Plays it if sounds are on and the window has focus.
+    pub fn sound(&mut self, sound: Option<crate::news::Sound>) {
+        let Ok(core) = &self.core else { return };
+        if let Some(s) = sound.filter(|_| self.active && core.settings.lock().unwrap().sounds) {
+            crate::news::play(s, &core.data);
+        }
+    }
+
+    /// The engine's cached picture for each download that has one, read off the UI thread.
+    fn load_pictures(&mut self, cx: &mut Context<Self>) {
+        let Ok(core) = self.core.clone() else { return };
+        let wanted: Vec<(u64, String)> = self
+            .jobs
+            .jobs
+            .values()
+            // A playlist's items are not listed, so they need no picture.
+            .filter(|j| j.parent.is_none() && (j.thumbnail.is_some() || j.state == State::Done))
+            .filter(|j| !self.thumbs.contains_key(&j.url) && self.pictured.insert((j.id, j.state == State::Done)))
+            .map(|j| (j.id, j.url.clone()))
+            .collect();
+        for (id, url) in wanted {
+            let core = core.clone();
+            cx.spawn(async move |this, cx| {
+                let bytes = cx.background_spawn(async move { core.engine.thumb_job(id, core.ffmpeg.as_deref()) }).await;
+                if let Some(i) = bytes.and_then(picture) {
+                    let _ = this.update(cx, |app, cx| {
+                        app.thumbs.insert(url, Arc::new(i));
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
     }
 
     pub fn show(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         if self.onboarding.is_some() {
             return;
         }
+        if tab == Tab::Vault {
+            // The rail's Vault is the Vault, not the Rules page under it.
+            self.vault.rules = None;
+        }
         if tab != self.tab {
+            self.page_at = Instant::now();
             self.toast = None;
             self.vault.close_overlays();
+            self.queue.menu = None;
+            self.settings_ui.ask = None;
             if tab == Tab::Vault {
                 self.vault.appear = Some(Instant::now());
+                self.vault.empty_since = Instant::now();
             }
         }
         self.tab = tab;
+        self.home.picker = None;
         if tab == Tab::Vault {
             self.refresh_vault(cx);
         }
@@ -265,6 +422,9 @@ impl StashApp {
         let before = s.workers;
         f(&mut s);
         let more = s.workers > before;
+        if s.workers != before {
+            core.engine.set_slots(s.workers);
+        }
         let saved = s.save(&core.data);
         drop(s);
         if let Err(e) = saved {
@@ -281,7 +441,10 @@ impl StashApp {
         let mut o = core.engine.prefs();
         f(&mut o);
         match core.engine.set_prefs(o.clone()) {
-            Ok(()) => self.home.draft = o,
+            Ok(()) => {
+                self.home.reset(o);
+                self.link_changed(cx);
+            }
             Err(e) => self.say(e, true),
         }
         cx.notify();
@@ -326,84 +489,15 @@ impl StashApp {
         })
         .detach();
     }
-
-    // ---- the rail: the onboarding desktop frame's upright tab bar ----
-
-    fn rail(&self, h: f32, cx: &mut Context<Self>) -> Div {
-        let badge = self.jobs.badge();
-        let item = |tab: Tab, icon: &str, id: &'static str, n: usize, cx: &mut Context<Self>| {
-            let on = self.tab == tab;
-            let name = match tab {
-                Tab::Home => "Home".to_string(),
-                Tab::Queue if n > 0 => format!("Queue, {n} in the queue"),
-                Tab::Queue => "Queue".to_string(),
-                Tab::Vault => "Vault".to_string(),
-                Tab::Settings => "Settings".to_string(),
-            };
-            let key = match tab {
-                Tab::Home => KEYS[0],
-                Tab::Queue => KEYS[1],
-                Tab::Vault => KEYS[2],
-                Tab::Settings => KEYS[3],
-            };
-            div()
-                .id(id)
-                .role(gpui::Role::Tab)
-                .aria_label(name)
-                .aria_keyshortcuts(key)
-                .relative()
-                .size(px(48.))
-                .rounded(px(24.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .when(on, |d| d.bg(rgb(S3)))
-                .child(svg().path(icons::path(icon)).size(px(20.)).text_color(rgb(if on { TEXT } else { T3 })))
-                .when(n > 0, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .top(px(4.))
-                            .right(px(3.))
-                            .min_w(px(16.))
-                            .h(px(16.))
-                            .px(px(4.))
-                            .rounded(px(8.))
-                            .bg(rgb(RED))
-                            .shadow(vec![drop_shadow(rgb(S1), 0., 0., 2.)])
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(rgb(0xffffff))
-                            .text_size(px(9.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(n.to_string()),
-                    )
-                })
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show(tab, window, cx)))
-        };
-        div()
-            .absolute()
-            .left(px(8.))
-            .top(px((h / 2. - 106.).max(8.)))
-            .w(px(56.))
-            .h(px(212.))
-            .p(px(4.))
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .rounded(px(28.))
-            .bg(rgb(S2))
-            .shadow(vec![hairline(rgba_a(0xffffff, 0.05))])
-            .child(item(Tab::Home, "home", "tab-home", 0, cx))
-            .child(item(Tab::Queue, "queue", "tab-queue", badge, cx))
-            .child(item(Tab::Vault, "vault", "tab-vault", 0, cx))
-            .child(item(Tab::Settings, "settings", "tab-settings", 0, cx))
-    }
 }
 
 // ---- small building blocks shared by the pages ----
+
+/// Bytes from the engine's thumbnail cache as a picture GPUI can draw.
+pub fn picture(bytes: Vec<u8>) -> Option<Image> {
+    let format = ImageFormat::from_mime_type(download_engine::thumbs::image_type(&bytes)?)?;
+    Some(Image::from_bytes(format, bytes))
+}
 
 /// A round icon button (`.rb`): #232323 disc with a line icon.
 pub fn round(id: impl Into<ElementId>, icon: &str, label: &str, size: f32) -> Stateful<Div> {
@@ -423,44 +517,6 @@ pub fn round(id: impl Into<ElementId>, icon: &str, label: &str, size: f32) -> St
         .child(svg().path(icons::path(icon)).size(px(18.)).text_color(rgb(TEXT)))
 }
 
-/// A text pill button (`.rb` with a label, `.act`).
-pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, h: f32) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(h))
-        .px(px(if h >= 40. { 14. } else { 10. }))
-        .flex_none()
-        .rounded(px(h / 2.))
-        .bg(rgb(S3))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(4.))
-        .text_size(px(if h >= 40. { 12.5 } else { 12. }))
-        .text_color(rgb(TEXT))
-        .cursor_pointer()
-        .hover(|s| s.bg(rgb(0x2a2a2a)))
-        .child(label.into())
-}
-
-/// The white primary button.
-pub fn white(id: impl Into<ElementId>, label: impl Into<SharedString>, h: f32) -> Stateful<Div> {
-    div()
-        .id(id)
-        .h(px(h))
-        .px(px(18.))
-        .rounded(px(h / 2.))
-        .bg(rgb(TEXT))
-        .text_color(rgb(INK))
-        .font_weight(FontWeight::SEMIBOLD)
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(|s| s.opacity(0.92))
-        .child(label.into())
-}
-
 /// The mono section label (`.sec`): 10 px, upper case.
 pub fn sec_label(text: impl Into<SharedString>) -> Div {
     div().font_family(MONO).text_size(px(10.)).text_color(rgb(T3)).font_weight(FontWeight::MEDIUM).child(text.into().to_uppercase())
@@ -476,6 +532,15 @@ pub fn short(s: &str, n: usize) -> String {
 
 impl Render for StashApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(last) = &mut self.frames {
+            let now = Instant::now();
+            let ms = now.duration_since(*last).as_secs_f32() * 1000.;
+            eprintln!("frame {ms:.1} ms");
+            *last = now;
+        }
+        for old in self.art.dropped.drain(..) {
+            let _ = window.drop_image(old);
+        }
         let size = window.viewport_size();
         let (w, h) = (f32::from(size.width), f32::from(size.height));
         let base = div()
@@ -494,7 +559,28 @@ impl Render for StashApp {
             .on_action(cx.listener(|this, _: &ShowVault, w, cx| this.show(Tab::Vault, w, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, w, cx| this.show(Tab::Settings, w, cx)))
             .on_action(cx.listener(|this, _: &PasteLink, w, cx| this.paste(w, cx)))
-            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()));
+            .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            // Leaving an open list of choices closes it, then moves on from its column.
+            .on_action(cx.listener(|this, _: &FocusNext, w, cx| {
+                this.close_picker(w, cx);
+                w.focus_next(cx);
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrev, w, cx| {
+                this.close_picker(w, cx);
+                w.focus_prev(cx);
+            }))
+            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                // Focus is on the root, so the first run's keys are taken here.
+                if this.onboarding.is_some() {
+                    this.onboarding_key(e, window, cx);
+                } else if e.keystroke.key == "escape" {
+                    this.escape(window, cx);
+                }
+            }));
+        // A field that has gone takes the focus with it; without one, keys reach nothing.
+        if window.focused(cx).is_none() {
+            self.focus.focus(window, cx);
+        }
         if let Err(e) = self.core.as_ref() {
             return base.flex().items_center().justify_center().child(
                 div()
@@ -509,6 +595,7 @@ impl Render for StashApp {
         if self.onboarding.is_some() {
             return base.child(self.render_onboarding(w, h, window, cx));
         }
+        self.tick_rail(window);
         let page = match self.tab {
             Tab::Home => self.page_home(w, h, window, cx),
             Tab::Queue => self.page_queue(w, h, window, cx),
@@ -530,11 +617,23 @@ impl Render for StashApp {
         }
         let toast = self.toast.clone();
         let overlay = self.vault_overlay(w, h, window, cx);
+        let asking = self.ask_overlay(w, h, window, cx);
+        // A page comes in over 200 ms and fades under a rail drag.
+        let fade = ease_out_css(prog(self.page_at.elapsed().as_secs_f32(), 0., 0.2));
+        if fade < 1. {
+            window.request_animation_frame();
+        }
+        let alpha = fade * self.rail.page_alpha();
         base.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.import(paths.paths().to_vec(), cx)))
-            .child(page)
-            .child(self.rail(h, cx))
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| this.rail_move(e, h, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| this.rail_up(e, h, window, cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| this.rail_up(e, h, window, cx)))
+            .child(page.opacity(alpha))
+            .children(self.rail_peek(w, h))
+            .child(self.rail_view(h, cx).opacity(self.rail_enter()).left(px(8. - 30. * (1. - self.rail_enter()))))
             .children(overlay)
-            .when_some(toast, |d, (msg, bad, _)| {
+            .children(asking)
+            .when_some(toast, |d, (msg, bad, at)| {
                 d.child(
                     div().absolute().left(px(0.)).right(px(0.)).bottom(px(28.)).flex().justify_center().child(
                         div()
@@ -548,7 +647,17 @@ impl Render for StashApp {
                             .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
                             .child(msg)
+                            // A folder just removed can be brought back from its own toast.
+                            .when(self.vault.over.removed.as_ref().is_some_and(|r| r.at == at), |d| {
+                                d.child(div().id("undo").role(gpui::Role::Button).font_weight(FontWeight::BOLD).child("Undo").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.undo_remove(cx);
+                                })))
+                            })
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.toast = None;
                                 cx.notify();

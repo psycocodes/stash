@@ -1,8 +1,9 @@
 //! The window's copy of the job list, kept current from the engine's change feed, and the pure
 //! rules the Queue page draws from: groups, the spotlight pick, row text and row actions.
 
+use crate::news::Finished;
 use download_engine::jobs::Changes;
-use download_engine::{Job, Kind, Options, State};
+use download_engine::{ErrorCode, Job, Kind, Options, State};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
@@ -22,14 +23,6 @@ pub fn saved_size(j: &Job) -> Option<u64> {
     (!sizes.is_empty()).then(|| sizes.iter().sum())
 }
 
-/// A job that reached an end state since the last feed: worth a notification.
-pub struct Finished {
-    /// Notifications for playlist items replace each other under the playlist's tag.
-    pub tag: u64,
-    pub title: String,
-    pub error: Option<String>,
-}
-
 impl Jobs {
     /// Apply one delta from `Engine::changes_since`. Returns jobs that just finished or failed,
     /// never on the first (full) load.
@@ -46,14 +39,15 @@ impl Jobs {
             self.jobs.remove(&id);
             self.sizes.remove(&id);
         }
-        let mut done = Vec::new();
+        let mut ended_ids = Vec::new();
         for j in c.jobs {
             let was = self.jobs.get(&j.id).map(|o| o.state);
             // A short download can go from queued to done between two polls, so a job first seen
             // already finished still counts, unless this delta is a full reload.
             let ended = matches!(j.state, State::Done | State::Failed) && was != Some(j.state) && !c.full;
-            if !first && ended && j.kind == Kind::Download {
-                done.push(Finished { tag: j.parent.unwrap_or(j.id), title: title(&j), error: j.error.clone() });
+            // A playlist is one download: its items are not told on their own.
+            if !first && ended && j.parent.is_none() && matches!(j.kind, Kind::Download | Kind::Playlist) {
+                ended_ids.push(j.id);
             }
             if j.state == State::Done {
                 if !self.sizes.contains_key(&j.id)
@@ -66,62 +60,170 @@ impl Jobs {
             }
             self.jobs.insert(j.id, j);
         }
-        done
+        // Read back as rows, once every item of a playlist is in.
+        ended_ids.into_iter().filter_map(|id| self.entry(id)).map(|e| self.ending(&e)).collect()
     }
 
-    /// The Queue tab's red badge: downloads still in the queue (not finished, not playlists).
-    pub fn badge(&self) -> usize {
-        self.jobs.values().filter(|j| j.kind != Kind::Playlist && !matches!(j.state, State::Done | State::Canceled)).count()
-    }
-
-    #[cfg(test)]
-    /// The spotlight card. Open decision (see docs/DESKTOP-SCREENS.md): the newest running job,
-    /// else the newest one being finalised.
-    pub fn spotlight(&self) -> Option<&Job> {
-        let newest = |s: State| self.jobs.values().rev().find(|j| j.kind != Kind::Playlist && j.state == s);
-        newest(State::Running).or_else(|| newest(State::Downloaded))
-    }
-
-    /// Rows of one group, newest first for Done, oldest first otherwise (queue order).
-    pub fn rows(&self, g: Group) -> Vec<&Job> {
-        let mut v: Vec<&Job> = self.jobs.values().filter(|j| group(j) == Some(g)).collect();
-        if g == Group::Done {
-            v.sort_by_key(|j| std::cmp::Reverse((j.updated, j.id)));
+    fn ending(&self, e: &Entry) -> Finished {
+        let j = &e.job;
+        Finished {
+            id: j.id,
+            title: title(j),
+            folder: j.folder.as_deref().and_then(|f| f.rsplit('/').next()).filter(|f| !f.is_empty()).map(str::to_string),
+            saved: e.items.map(|i| i.saved),
+            trouble: (j.state == State::Failed).then(|| match (e.items, &j.error) {
+                (Some(_), Some(words)) => words.clone(),
+                _ => trouble(j.error_code).row.to_string(),
+            }),
         }
+    }
+
+    /// The playlist a job is an item of, while that playlist is still listed.
+    fn playlist_of(&self, j: &Job) -> Option<u64> {
+        j.parent.filter(|p| self.jobs.get(p).is_some_and(|p| p.kind == Kind::Playlist))
+    }
+
+    pub fn items(&self, id: u64) -> impl Iterator<Item = &Job> {
+        self.jobs.values().filter(move |j| j.parent == Some(id))
+    }
+
+    /// The row for a job: itself, or a playlist summed up from its items.
+    pub fn entry(&self, id: u64) -> Option<Entry> {
+        let j = self.jobs.get(&id)?;
+        if j.kind != Kind::Playlist {
+            return Some(Entry { job: j.clone(), items: None });
+        }
+        playlist(j, &self.items(id).collect::<Vec<_>>())
+    }
+
+    /// Everything the Queue lists: a playlist is one entry and its items are not.
+    pub fn entries(&self) -> Vec<Entry> {
+        self.jobs.values().filter(|j| self.playlist_of(j).is_none()).filter_map(|j| self.entry(j.id)).collect()
+    }
+
+    /// The rows below the Spotlight's lead, in the order they are drawn.
+    pub fn listing(&self, lead: Option<u64>) -> Vec<(Group, Entry)> {
+        let mut v: Vec<(Group, Entry)> = self.entries().into_iter().filter(|e| Some(e.job.id) != lead).map(|e| (group(&e.job), e)).collect();
+        v.sort_by_key(|(g, e)| {
+            let j = &e.job;
+            match g {
+                Group::Done => (*g, false, u64::MAX - j.updated, u64::MAX - j.id),
+                _ => (*g, !j.priority, u64::from(j.live), j.id),
+            }
+        });
         v
+    }
+
+    /// Final size on disk of an entry, when its files can be read.
+    pub fn size(&self, e: &Entry) -> Option<u64> {
+        match e.items {
+            None => self.sizes.get(&e.job.id).copied(),
+            Some(_) => self.items(e.job.id).filter_map(|j| self.sizes.get(&j.id)).copied().reduce(|a, b| a + b),
+        }
+    }
+
+    /// The Queue tab's badge: everything not finished, a playlist counting once.
+    pub fn badge(&self) -> usize {
+        self.entries().iter().filter(|e| !matches!(e.job.state, State::Done | State::Canceled)).count()
     }
 }
 
+/// A playlist's items by outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Items {
+    pub total: usize,
+    pub saved: usize,
+    pub failed: usize,
+    pub running: usize,
+}
+
+#[derive(Clone)]
+pub struct Entry {
+    pub job: Job,
+    pub items: Option<Items>,
+}
+
+/// A playlist's row. The engine settles its state and counts; the words for it are ours.
+fn playlist(p: &Job, kids: &[&Job]) -> Option<Entry> {
+    if kids.is_empty() {
+        return None;
+    }
+    let i = p.items.unwrap_or_default();
+    let running = kids.iter().filter(|k| matches!(k.state, State::Running | State::Downloaded)).count();
+    let items = Items { total: i.total as usize, saved: i.saved as usize, failed: i.failed as usize, running };
+    let mut job = p.clone();
+    job.folder = kids[0].folder.clone();
+    // A failed item needs you once nothing is left to run.
+    if items.failed > 0 && matches!(job.state, State::Done | State::Paused) {
+        job.state = State::Failed;
+    }
+    let count_suffix = format!(" ({} items)", kids.len());
+    job.title = p.title.as_ref().map(|t| t.strip_suffix(&count_suffix).unwrap_or(t).to_string());
+    job.error = (job.state == State::Failed).then(|| {
+        if items.saved == 0 {
+            format!("None of the {} could be saved", items.total)
+        } else {
+            format!("{} of {} saved, {} failed", items.saved, items.total, items.failed)
+        }
+    });
+    Some(Entry { job, items: Some(items) })
+}
+
+/// What a failed download says (UX-GUIDE 7), and the one action beside it.
+pub struct Trouble {
+    pub row: &'static str,
+    pub page: &'static str,
+    pub fix: Act,
+}
+
+pub fn trouble(code: Option<ErrorCode>) -> Trouble {
+    use ErrorCode as E;
+    let (row, page, fix) = match code.unwrap_or(E::Internal) {
+        E::Refused => ("The site refused it", "The site refused the download. This often passes. Try again in a few minutes.", Act::Retry),
+        E::Removed => ("No longer on the site", "This was removed from the site, or the link is wrong.", Act::Remove),
+        E::SignIn => ("Needs an account", "The site only shows this to people who are signed in. stash cannot sign in.", Act::OpenLink),
+        E::Region => ("Not available in your country", "The site does not show this in your country.", Act::Remove),
+        E::Network => ("No connection", "The connection dropped. What was downloaded is kept.", Act::Retry),
+        E::DiskFull => ("Not enough space", "There is not enough space left. Free some up, then try again. What was downloaded is kept.", Act::Retry),
+        E::FolderLost => ("Can't open the folder", "stash can no longer open the folder it saves to. Choose it again to carry on.", Act::ChooseFolder),
+        E::Unsupported => ("Not supported", "stash does not support this link.", Act::Remove),
+        E::Empty => (download_engine::errors::EMPTY, download_engine::errors::EMPTY, Act::Remove),
+        E::Internal => ("Something went wrong", "Something went wrong in stash.", Act::Retry),
+    };
+    Trouble { row, page, fix }
+}
+
+/// The note about links a stash left out (UX-GUIDE 2): the sentence, the addresses under it, and
+/// how many more there are until `all` of them are asked for.
+pub fn skipped_note(urls: &[String], all: bool) -> (String, Vec<String>, usize) {
+    let bare = |u: &String| u.split("://").last().unwrap_or(u).trim_start_matches("www.").to_string();
+    match urls {
+        [one] => (format!("1 link skipped: {} is not supported.", bare(one)), vec![], 0),
+        _ => {
+            let shown = if all { urls.len() } else { urls.len().min(3) };
+            (format!("{} links skipped. stash does not support them:", urls.len()), urls[..shown].iter().map(bare).collect(), urls.len() - shown)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
+    /// Downloading now, under the Spotlight's lead.
+    Lane,
     Now,
     NeedsYou,
     UpNext,
     Done,
 }
 
-impl Group {
-    pub fn label(self) -> &'static str {
-        match self {
-            Group::Now => "Now",
-            Group::NeedsYou => "Needs you",
-            Group::UpNext => "Up next",
-            Group::Done => "Done",
-        }
-    }
-}
-
-/// Playlist parents are not rows: their items are.
-pub fn group(j: &Job) -> Option<Group> {
-    if j.kind == Kind::Playlist {
-        return None;
-    }
-    Some(match j.state {
-        State::Running | State::Downloaded => Group::Now,
-        State::Failed | State::Paused => Group::NeedsYou,
+pub fn group(j: &Job) -> Group {
+    match j.state {
+        State::Running | State::Downloaded => Group::Lane,
+        State::Paused => Group::Now,
+        State::Failed | State::Canceled => Group::NeedsYou,
         State::Queued => Group::UpNext,
-        State::Done | State::Canceled => Group::Done,
-    })
+        State::Done => Group::Done,
+    }
 }
 
 pub fn title(j: &Job) -> String {
@@ -143,38 +245,89 @@ pub fn percent(j: &Job) -> Option<u32> {
     j.progress.map(|p| (p.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
 
-/// The line under a row's title. `failed` tells the UI to draw it in red.
-/// `size` is the saved file size from [`Jobs::sizes`], shown on finished rows.
-pub fn meta(j: &Job, size: Option<u64>) -> (String, bool) {
-    let site = j.site.clone().unwrap_or_else(|| if j.kind == Kind::Import { "Imported".into() } else { "Link".into() });
+/// The folder a job saves into, by its own name; `base` is the Vault's base folder.
+pub fn folder_name<'a>(j: &'a Job, base: &'a str) -> &'a str {
+    j.folder.as_deref().and_then(|f| f.rsplit('/').next()).filter(|f| !f.is_empty()).unwrap_or(base)
+}
+
+pub fn ago(then: u64, now: u64) -> String {
+    let m = now.saturating_sub(then) / 60;
+    match m {
+        0 => "just now".into(),
+        1..60 => format!("{m} min ago"),
+        60..1440 => format!("{} h ago", (m + 30) / 60),
+        _ => format!("{} d ago", (m + 720) / 1440),
+    }
+}
+
+pub fn subtitles_note(missing: &[String]) -> Option<String> {
+    let name = |c: &String| match c.split(['-', '_']).next().unwrap_or(c) {
+        "en" => "English".to_string(),
+        "es" => "Spanish".into(),
+        "fr" => "French".into(),
+        "de" => "German".into(),
+        "hi" => "Hindi".into(),
+        "bn" => "Bengali".into(),
+        "pt" => "Portuguese".into(),
+        "ja" => "Japanese".into(),
+        _ => c.clone(),
+    };
+    match missing {
+        [] => None,
+        [a] => Some(format!("Saved without {} captions", name(a))),
+        [a, b] => Some(format!("Saved without {} and {} captions", name(a), name(b))),
+        more => Some(format!("Saved without {} captions", more.len())),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Dim,
+    Note,
+    Bad,
+}
+
+/// The line under a row's title. `size` is the saved size on disk, `base` the Vault's base folder.
+/// Downloads in progress are lanes, not rows, and say nothing here.
+pub fn meta(e: &Entry, size: Option<u64>, base: &str, now: u64) -> (String, Tone) {
+    let j = &e.job;
     let text = match j.state {
-        State::Running => match percent(j) {
-            Some(p) => format!("{site} · {p}% · {}", bytes(j.bytes)),
-            // Live recordings and streams of unknown size both land here; the engine does not say which.
-            None if j.bytes > 0 => format!("{site} · {} so far", bytes(j.bytes)),
-            None => format!("{site} · Starting"),
+        State::Paused => match (e.items, percent(j)) {
+            (Some(i), _) => format!("Paused · {}/{}", i.saved, i.total),
+            (None, Some(p)) => format!("Paused · {p}%"),
+            (None, None) => "Paused".into(),
         },
-        State::Downloaded => format!("{site} · Finishing"),
-        State::Queued => format!("{site} · Waiting"),
-        State::Paused => match percent(j) {
-            Some(p) => format!("Paused at {p}%"),
-            None => "Paused".into(),
+        State::Queued => match e.items {
+            Some(i) => format!("Waiting, {} items", i.total),
+            None if j.bytes > 0 => format!("Waiting · {}", bytes(j.bytes)),
+            None => "Waiting".into(),
         },
-        State::Failed => return (j.error.clone().unwrap_or_else(|| "Failed".into()), true),
+        State::Failed => {
+            let words = match e.items {
+                Some(_) => j.error.clone().unwrap_or_default(),
+                None => trouble(j.error_code).row.into(),
+            };
+            return (words, Tone::Bad);
+        }
         State::Canceled => "Canceled".into(),
-        // The size is the files on disk, never `bytes` (the last progress tick, before merging).
         State::Done => {
-            let mut t = format!("{site} · Saved");
+            if let Some(note) = subtitles_note(&j.missing_subtitles) {
+                return (note, Tone::Note);
+            }
+            let mut t = match e.items {
+                Some(i) => format!("{} saved · {}", i.saved, folder_name(j, base)),
+                None => folder_name(j, base).to_string(),
+            };
+            // The size is the files on disk, never `bytes` (the last progress tick, before merging).
             if let Some(n) = size {
                 t.push_str(&format!(" · {}", bytes(n)));
             }
-            if !j.missing_subtitles.is_empty() {
-                t.push_str(&format!(" · no subtitles for {}", j.missing_subtitles.join(", ")));
-            }
+            t.push_str(&format!(" · {}", ago(j.updated, now)));
             t
         }
+        State::Running | State::Downloaded => String::new(),
     };
-    (text, false)
+    (text, Tone::Dim)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +339,10 @@ pub enum Act {
     Remove,
     Open,
     Reveal,
+    /// Open the source link in the browser.
+    OpenLink,
+    /// Pick the folder to save into again, then retry.
+    ChooseFolder,
 }
 
 impl Act {
@@ -197,18 +354,23 @@ impl Act {
             Act::Retry => Some("retry"),
             Act::Cancel => Some("cancel"),
             Act::Remove => Some("remove"),
-            Act::Open | Act::Reveal => None,
+            Act::Open | Act::Reveal | Act::OpenLink | Act::ChooseFolder => None,
         }
     }
 }
 
-/// Buttons a row offers; each is a move `Engine::control` accepts in that state. The tests pin
-/// these words against the engine; the pages pick their buttons from the same states.
-#[cfg(test)]
+/// Moves `Engine::control` accepts in each state (the tests pin the words against the engine):
+/// the right-click menu lists them.
 pub fn actions(j: &Job) -> &'static [Act] {
     match j.state {
         State::Running | State::Queued => &[Act::Pause, Act::Cancel],
         State::Paused => &[Act::Resume, Act::Cancel],
+        State::Failed if j.kind != Kind::Playlist => match trouble(j.error_code).fix {
+            Act::Remove => &[Act::Remove],
+            Act::OpenLink => &[Act::OpenLink, Act::Remove],
+            Act::ChooseFolder => &[Act::ChooseFolder, Act::Remove],
+            _ => &[Act::Retry, Act::Remove],
+        },
         State::Failed | State::Canceled => &[Act::Retry, Act::Remove],
         State::Done if !j.results.is_empty() => &[Act::Open, Act::Reveal, Act::Remove],
         State::Done => &[Act::Remove],
@@ -239,7 +401,6 @@ mod tests {
         let all = [State::Queued, State::Running, State::Paused, State::Downloaded, State::Done, State::Failed, State::Canceled];
         for s in all {
             let j = job(1, s);
-            assert!(group(&j).is_some(), "{s:?}");
             for a in actions(&j) {
                 let Some(word) = a.control() else { continue };
                 if s == State::Running {
@@ -255,9 +416,51 @@ mod tests {
                 std::fs::remove_dir_all(&dir).unwrap();
             }
         }
-        let mut p = job(2, State::Done);
+    }
+
+    #[test]
+    fn a_playlist_is_one_entry_summed_from_its_items() {
+        let mut m = Jobs::default();
+        // As the engine settles it: running while any item is.
+        let mut p = job(1, State::Running);
+        p.items = Some(download_engine::Items { total: 3, saved: 1, failed: 0 });
         p.kind = Kind::Playlist;
-        assert_eq!(group(&p), None);
+        p.title = Some("Road trip (3 items)".into());
+        let mut kids = vec![job(2, State::Done), job(3, State::Running), job(4, State::Queued)];
+        for k in &mut kids {
+            k.parent = Some(1);
+            k.folder = Some("YouTube/Road trip".into());
+        }
+        for j in [p].into_iter().chain(kids).chain([job(5, State::Paused)]) {
+            m.jobs.insert(j.id, j);
+        }
+        assert_eq!(m.entries().iter().map(|e| e.job.id).collect::<Vec<_>>(), vec![1, 5]);
+        let e = m.entry(1).unwrap();
+        assert_eq!((e.job.state, e.items), (State::Running, Some(Items { total: 3, saved: 1, failed: 0, running: 1 })));
+        assert_eq!(e.job.title.as_deref(), Some("Road trip"));
+        assert_eq!(m.badge(), 2, "the playlist counts once");
+        m.jobs.get_mut(&3).unwrap().state = State::Failed;
+        m.jobs.get_mut(&4).unwrap().state = State::Done;
+        let p = m.jobs.get_mut(&1).unwrap();
+        (p.state, p.items) = (State::Done, Some(download_engine::Items { total: 3, saved: 2, failed: 1 }));
+        let e = m.entry(1).unwrap();
+        assert_eq!(group(&e.job), Group::NeedsYou, "any failed item needs you");
+        assert_eq!(e.job.error.as_deref(), Some("2 of 3 saved, 1 failed"));
+        m.jobs.retain(|id, _| *id == 1);
+        assert!(m.entries().is_empty(), "a playlist with no items left is not listed");
+    }
+
+    #[test]
+    fn rows_are_grouped_and_ordered() {
+        let mut m = Jobs::default();
+        let mut urgent = job(6, State::Queued);
+        urgent.priority = true;
+        for j in [job(1, State::Done), job(2, State::Done), job(3, State::Queued), job(4, State::Running), job(5, State::Failed), urgent, job(7, State::Running)] {
+            m.jobs.insert(j.id, j);
+        }
+        let got: Vec<(Group, u64)> = m.listing(Some(4)).iter().map(|(g, e)| (*g, e.job.id)).collect();
+        use Group::*;
+        assert_eq!(got, vec![(Lane, 7), (NeedsYou, 5), (UpNext, 6), (UpNext, 3), (Done, 2), (Done, 1)]);
     }
 
     /// Put a fresh queued job into `s` using only public engine calls.
@@ -283,7 +486,7 @@ mod tests {
         j2.title = Some("Clip".into());
         let ended = m.apply(Changes { rev: 6, full: false, jobs: vec![j2.clone()], removed: vec![1], prefs: Options::default() });
         assert_eq!(ended.len(), 1);
-        assert_eq!((ended[0].tag, ended[0].title.as_str()), (2, "Clip"));
+        assert_eq!((ended[0].id, ended[0].title.as_str()), (2, "Clip"));
         assert!(m.apply(Changes { rev: 7, full: false, jobs: vec![j2], removed: vec![], prefs: Options::default() }).is_empty(), "unchanged state is not a new ending");
         assert_eq!(m.jobs.keys().copied().collect::<Vec<_>>(), vec![2]);
         assert_eq!(m.rev, 7);
@@ -295,35 +498,38 @@ mod tests {
     }
 
     #[test]
-    fn spotlight_prefers_newest_running_and_skips_playlists() {
-        let mut m = Jobs::default();
-        let mut pl = job(10, State::Running);
-        pl.kind = Kind::Playlist;
-        for j in [job(1, State::Running), job(2, State::Running), job(3, State::Downloaded), pl] {
-            m.jobs.insert(j.id, j);
-        }
-        assert_eq!(m.spotlight().map(|j| j.id), Some(2));
-        m.jobs.retain(|id, _| *id == 3);
-        assert_eq!(m.spotlight().map(|j| j.id), Some(3));
-    }
-
-    #[test]
     fn row_text() {
         assert_eq!(bytes(999), "999 B");
         assert_eq!(bytes(47_300_000), "47.3 MB");
         assert_eq!(bytes(210_000_000), "210 MB");
-        let mut j = job(1, State::Running);
-        j.progress = Some(0.321);
-        j.bytes = 3_200_000;
-        assert_eq!(meta(&j, None), ("example · 32% · 3.2 MB".into(), false));
-        j.progress = None;
-        assert_eq!(meta(&j, None).0, "example · 3.2 MB so far");
+        assert_eq!((ago(100, 130), ago(0, 90 * 60), ago(0, 3 * 86_400)), ("just now".into(), "2 h ago".into(), "3 d ago".into()));
+        let row = |j: Job, size| meta(&Entry { job: j, items: None }, size, "Stash", 7200);
+        let mut j = job(1, State::Paused);
+        j.progress = Some(0.432);
+        assert_eq!(row(j.clone(), None), ("Paused · 43%".into(), Tone::Dim));
         j.state = State::Done;
-        assert_eq!(meta(&j, Some(47_300_000)).0, "example · Saved · 47.3 MB");
-        assert_eq!(meta(&j, None).0, "example · Saved", "no size when the files are gone");
+        j.updated = 0;
+        j.folder = Some("Web/YouTube".into());
+        assert_eq!(row(j.clone(), Some(47_300_000)).0, "YouTube · 47.3 MB · 2 h ago");
+        j.folder = None;
+        assert_eq!(row(j.clone(), None).0, "Stash · 2 h ago", "no size when the files are gone");
+        j.missing_subtitles = vec!["en".into()];
+        assert_eq!(row(j.clone(), None), ("Saved without English captions".into(), Tone::Note));
         j.state = State::Failed;
-        j.error = Some("This video is private".into());
-        assert_eq!(meta(&j, None), ("This video is private".into(), true));
+        j.fail("This video is private".into());
+        assert_eq!(row(j.clone(), None), ("Needs an account".into(), Tone::Bad));
+        assert_eq!(actions(&j), [Act::OpenLink, Act::Remove]);
+        j.fail("HTTP 404".into());
+        assert_eq!(actions(&j), [Act::Remove], "when the action is Remove it is the only one");
+    }
+
+    #[test]
+    fn the_skipped_note_names_three_and_counts_the_rest() {
+        let urls: Vec<String> = (1..=5).map(|n| format!("https://www.example.com/{n}")).collect();
+        assert_eq!(skipped_note(&urls[..1], false), ("1 link skipped: example.com/1 is not supported.".into(), vec![], 0));
+        let (head, shown, more) = skipped_note(&urls, false);
+        assert_eq!((head.as_str(), shown.len(), more), ("5 links skipped. stash does not support them:", 3, 2));
+        assert_eq!(skipped_note(&urls, true).1.len(), 5);
     }
 
     #[test]

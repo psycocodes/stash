@@ -11,15 +11,21 @@
 mod bridge;
 mod field;
 mod gfx;
+mod glyph;
+mod grow;
 mod home;
 mod icons;
 mod jobpage;
+mod news;
 mod onboarding;
 mod queue;
 mod queue_ui;
+mod rail;
+mod rules_ui;
 mod settings_ui;
 mod theme;
 mod ui;
+mod vault_sheets;
 mod vault_ui;
 
 use download_engine::{Caps, Engine, finalize};
@@ -33,12 +39,14 @@ const APP_ID: &str = "dev.download.stash";
 pub const APP_NAME: &str = "stash";
 
 /// Geist and Geist Mono (SIL OFL 1.1, see assets/fonts/OFL.txt), bundled so every platform gets them.
-const FONTS: [&[u8]; 5] = [
+const FONTS: [&[u8]; 6] = [
     include_bytes!("../assets/fonts/Geist-Regular.ttf"),
     include_bytes!("../assets/fonts/Geist-Medium.ttf"),
     include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
     include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
     include_bytes!("../assets/fonts/GeistMono-Medium.ttf"),
+    // The wordmark's face, the one the web app ships (SIL OFL, licence beside it).
+    include_bytes!("../../../web/app/assets/fonts/BricolageGrotesque.ttf"),
 ];
 
 struct Assets;
@@ -97,7 +105,8 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions { title: Some(APP_NAME.into()), ..Default::default() }),
+            // No name in the title strip; the app id still names it in task switchers.
+            titlebar: Some(TitlebarOptions::default()),
             app_id: Some(APP_ID.into()),
             window_min_size: Some(size(px(760.), px(600.))),
             ..Default::default()

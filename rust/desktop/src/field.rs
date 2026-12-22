@@ -23,7 +23,8 @@ pub enum Key {
 
 impl Field {
     pub fn new(focus: FocusHandle) -> Field {
-        Field { text: String::new(), cursor: 0, focus }
+        // A tracked handle is not a tab stop unless it says so.
+        Field { text: String::new(), cursor: 0, focus: focus.tab_stop(true) }
     }
 
     pub fn set(&mut self, text: impl Into<String>) {
@@ -109,7 +110,8 @@ impl Field {
 
 /// `text` with `pasted` inserted at `cursor`, spaced from its neighbours, and the new caret.
 pub fn join_paste(text: &str, cursor: usize, pasted: &str) -> (String, usize) {
-    let pasted = pasted.trim();
+    // One line: links on separate lines stay separate links.
+    let pasted = &pasted.split_whitespace().collect::<Vec<_>>().join(" ");
     let at = cursor.min(text.len());
     let (before, after) = text.split_at(at);
     let lead = if before.is_empty() || before.ends_with(' ') { "" } else { " " };
@@ -125,6 +127,7 @@ mod tests {
     fn paste_spaces_around_existing_text() {
         assert_eq!(join_paste("as music", 0, " https://x.com/a\n"), ("https://x.com/a as music".into(), 15));
         assert_eq!(join_paste("", 0, "a"), ("a".into(), 1));
+        assert_eq!(join_paste("", 0, "x.com/a\r\n\nx.com/b\n").0, "x.com/a x.com/b");
         assert_eq!(join_paste("ab", 1, "x"), ("a x b".into(), 3));
     }
 }

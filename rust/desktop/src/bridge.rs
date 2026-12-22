@@ -6,6 +6,7 @@ use download_engine::finalize::unique_path;
 use download_engine::{Engine, State};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -64,13 +65,20 @@ pub struct Settings {
     /// Notify when a download finishes, and when one fails.
     pub notify_done: bool,
     pub notify_fail: bool,
+    /// The four short sounds (UX-GUIDE 6).
+    pub sounds: bool,
+    /// The coffee card was answered; it shows once.
+    pub coffee_answered: bool,
+    /// How the Vault is ordered (`vault_ui::SORTS`), and whether folders lead.
+    pub vault_sort: u8,
+    pub folders_first: bool,
 }
 
 pub const MAX_WORKERS: usize = 6;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false, onboarded: false, notify_done: true, notify_fail: true }
+        Settings { out_dir: default_out_dir(), workers: 3, reduce_motion: false, onboarded: false, notify_done: true, notify_fail: true, sounds: true, coffee_answered: false, vault_sort: 0, folders_first: true }
     }
 }
 
@@ -106,11 +114,39 @@ enum Msg {
     Quit,
 }
 
-/// One background thread that drains the queue with `Engine::run_all` and finalises each finished
+/// `Engine::run_all` with a limit that follows the setting while it runs, so "Do it now" counts
+/// against the number that really download at once.
+fn drain(engine: &Engine, settings: &Mutex<Settings>, stopping: &AtomicBool, after: impl Fn(u64) + Sync) {
+    let limit = || settings.lock().unwrap().workers;
+    engine.set_slots(limit());
+    std::thread::scope(|s| {
+        for i in 0..MAX_WORKERS {
+            let (limit, after) = (&limit, &after);
+            s.spawn(move || {
+                loop {
+                    if i < limit()
+                        && let Some(id) = engine.run_next()
+                    {
+                        after(id);
+                        continue;
+                    }
+                    // A running playlist may still queue items, and the limit may be raised.
+                    if stopping.load(Ordering::Relaxed) || !engine.has_work() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+        }
+    });
+}
+
+/// One background thread that drains the queue and finalises each finished
 /// download with ffmpeg, as the CLI does. It sleeps until kicked (submit, resume, retry).
 pub struct Runner {
     tx: Sender<Msg>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    stopping: Arc<AtomicBool>,
 }
 
 fn finish(engine: &Engine, id: u64, settings: &Mutex<Settings>, ffmpeg: Option<&Path>) {
@@ -124,6 +160,8 @@ fn finish(engine: &Engine, id: u64, settings: &Mutex<Settings>, ffmpeg: Option<&
 impl Runner {
     pub fn start(engine: Arc<Engine>, settings: Arc<Mutex<Settings>>, ffmpeg: Option<PathBuf>) -> Runner {
         let (tx, rx) = channel();
+        let stopping = Arc::new(AtomicBool::new(false));
+        let stop = stopping.clone();
         let thread = std::thread::Builder::new()
             .name("stash-runner".into())
             .spawn(move || {
@@ -132,8 +170,7 @@ impl Runner {
                     for j in engine.ready() {
                         finish(&engine, j.id, &settings, ffmpeg.as_deref());
                     }
-                    let workers = settings.lock().unwrap().workers;
-                    engine.run_all(workers, |id| finish(&engine, id, &settings, ffmpeg.as_deref()));
+                    drain(&engine, &settings, &stop, |id| finish(&engine, id, &settings, ffmpeg.as_deref()));
                     // Kicks that piled up during a run collapse into one; a Quit among them wins.
                     let Ok(first) = rx.recv() else { break };
                     if std::iter::once(first).chain(rx.try_iter()).any(|m| matches!(m, Msg::Quit)) {
@@ -143,7 +180,7 @@ impl Runner {
             })
             .expect("cannot start the download thread");
         let _ = tx.send(Msg::Kick);
-        Runner { tx, thread: Mutex::new(Some(thread)) }
+        Runner { tx, thread: Mutex::new(Some(thread)), stopping }
     }
 
     pub fn kick(&self) {
@@ -153,6 +190,7 @@ impl Runner {
     /// Stop for app exit: running downloads resume next start, live recordings keep what they have.
     /// Waits up to `grace` for the thread; a finaliser still running then is redone at next start.
     pub fn quit(&self, engine: &Engine, grace: Duration) {
+        self.stopping.store(true, Ordering::Relaxed);
         engine.stop_all();
         let _ = self.tx.send(Msg::Quit);
         let Some(t) = self.thread.lock().unwrap().take() else { return };
