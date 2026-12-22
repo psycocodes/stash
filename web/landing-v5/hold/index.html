@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash · Hold to keep</title>
+<meta name="claude:search" content="Opening screen for stash, a personal downloader. The whole screen is a feed rushing past so fast it is only streaks of colour. Press and hold: the feed stops, one picture snaps sharp, and stash keeps it as a file on your phone. Let go and the rest rushes on.">
+<style>
+@font-face{font-family:Geist;src:url(fonts/Geist.ttf) format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:GeistMono;src:url(fonts/GeistMono.ttf) format('truetype');font-weight:100 900;font-display:swap}
+:root{--bg:#0b0b0b;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;--ac:#9FF0E4;--mono:GeistMono,ui-monospace,monospace;--in:cubic-bezier(.2,.8,.2,1);--out:cubic-bezier(.4,0,1,1)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#000;color:var(--tx);font-family:Geist,system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit}
+#feed{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:pointer;display:block}
+.top{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) clamp(18px,3vw,36px) 0;pointer-events:none}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:18px;letter-spacing:-.02em;text-shadow:0 1px 12px #0009}
+.get{pointer-events:auto;height:38px;border-radius:19px;border:0;background:#F2F2F0;color:#0b0b0b;font-weight:600;font-size:14px;padding:0 16px;cursor:pointer}
+.head{position:fixed;z-index:4;left:clamp(18px,3vw,36px);right:18px;bottom:calc(150px + env(safe-area-inset-bottom));pointer-events:none;transition:opacity .25s var(--out)}
+.head h1{font-size:clamp(46px,8.6vw,112px);line-height:.92;letter-spacing:-.055em;font-weight:600;text-shadow:0 2px 40px #0009}
+.head p{margin-top:14px;font-size:clamp(15px,1.4vw,18px);color:#f1f1ee;max-width:30ch;line-height:1.4;text-shadow:0 1px 16px #000}
+.press{position:fixed;z-index:4;left:50%;bottom:calc(40px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 18px 8px 8px;border-radius:40px;background:#0b0b0bb3;box-shadow:inset 0 0 0 1px #ffffff1c;font-weight:600;font-size:15px;pointer-events:none;transition:opacity .25s;white-space:nowrap}
+.press i{width:40px;height:40px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--ac);display:grid;place-items:center}
+.press i::after{content:'';width:14px;height:14px;border-radius:50%;background:var(--ac)}
+.ring{position:fixed;z-index:6;width:92px;height:92px;margin:-46px 0 0 -46px;pointer-events:none;opacity:0;transition:opacity .2s}
+.ring circle{fill:none;stroke-width:3}
+.cap{position:fixed;z-index:4;left:clamp(18px,3vw,36px);top:calc(70px + env(safe-area-inset-top));font:500 13px var(--mono);color:#fff;text-shadow:0 1px 10px #000;opacity:0;transition:opacity .25s;pointer-events:none}
+.dock{position:fixed;z-index:7;left:0;right:0;bottom:0;padding:18px clamp(18px,3vw,36px) calc(22px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:14px;background:linear-gradient(#0000,#000d 40%);transform:translateY(110%);transition:transform .6s var(--in)}
+.dock.on{transform:none}
+.dock .row{display:flex;gap:14px;align-items:center;width:min(100%,440px)}
+.ticket{position:relative;flex:1;min-width:0;display:flex;gap:12px;align-items:center;padding:10px 12px 10px 10px;border-radius:18px;background:linear-gradient(#1d1d1d,#161616);box-shadow:inset 0 0 0 1px #ffffff10,inset 0 1px 0 #ffffff14,0 24px 50px -24px #000;transform:rotate(-1.5deg);
+  -webkit-mask:radial-gradient(circle 7px at 0 50%,#0000 98%,#000),radial-gradient(circle 7px at 100% 50%,#0000 98%,#000);-webkit-mask-composite:source-in;mask:radial-gradient(circle 7px at 0 50%,#0000 98%,#000),radial-gradient(circle 7px at 100% 50%,#0000 98%,#000);mask-composite:intersect}
+.ticket::before{content:'';position:absolute;left:16px;right:16px;top:0;height:2px;background:var(--c,#7fa8ff)}
+.ticket .th{flex:none;width:54px;height:54px;border-radius:10px;background:#222 center/cover}
+.ticket b{display:block;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticket small{display:block;font:500 11.5px var(--mono);color:var(--t3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticket.in{animation:up .7s var(--in) both}
+@keyframes up{from{opacity:0;transform:translateY(40px) rotate(-6deg)}to{opacity:1;transform:rotate(-1.5deg)}}
+.count{flex:none;font:500 12px var(--mono);color:var(--t2);text-align:right;line-height:1.4}
+.count b{display:block;font:600 22px Geist;color:var(--tx)}
+.cta{width:min(100%,440px);height:54px;border-radius:27px;border:0;cursor:pointer;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:16px}
+.cta small{font:500 12px var(--mono);color:#555;margin-left:6px}
+.dock p{font-size:14px;color:var(--t2);text-align:center}
+.toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));z-index:9;transform:translate(-50%,-10px);opacity:0;background:#1b1b1b;color:var(--tx);border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:inset 0 0 0 1px #ffffff14;transition:.3s var(--in);pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.hide{opacity:0!important}
+</style></head>
+<body>
+<canvas id="feed" aria-label="A feed rushing past. Press and hold anywhere to stop it and keep one picture." tabindex="0"></canvas>
+<div class="top"><div class="brand"><svg width="16" height="20" viewBox="0 0 22 26" aria-hidden="true" id="mark"></svg>stash</div><button class="get" id="get" type="button">Get stash</button></div>
+<div class="head" id="head"><h1>The feed<br>won't wait.</h1><p>stash keeps the one you want, as a real file on your phone.</p></div>
+<div class="press" id="press"><i></i>Press and hold anywhere</div>
+<div class="cap" id="cap"></div>
+<svg class="ring" id="ring" viewBox="0 0 92 92"><circle cx="46" cy="46" r="40" stroke="#ffffff30"/><circle id="arc" cx="46" cy="46" r="40" stroke="#9FF0E4" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3" transform="rotate(-90 46 46)"/></svg>
+<div class="dock" id="dock" aria-live="polite">
+  <div class="row"><div class="ticket" id="ticket"><div class="th" id="th"></div><div style="min-width:0;flex:1"><b id="tn"></b><small id="tm"></small></div></div><div class="count"><b id="kn">1</b>kept</div></div>
+  <button class="cta" id="cta" type="button"></button>
+  <p>Let go and the feed moves on. What you kept stays.</p>
+</div>
+<div class="toast" id="toast">This link goes live with the first release.</div>
+<script>
+const $=s=>document.querySelector(s);
+const ARW=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]];
+$('#mark').innerHTML=ARW.map(([c,r])=>`<circle cx="${3+c*4}" cy="${3+r*4}" r="1.75" fill="#9FF0E4"/>`).join('');
+const ua=navigator.userAgent;const dev=/Android/i.test(ua)?['Android','APK · 24 MB']:/Linux/i.test(ua)?['Linux','13.3 MB']:/Windows/i.test(ua)?['Windows','CLI · 7.5 MB']:['Android','APK · 24 MB'];
+$('#cta').innerHTML=`Get stash for ${dev[0]}<small>${dev[1]}</small>`;
+let tt;const toast=()=>{$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),2200)};
+$('#get').onclick=toast;$('#cta').onclick=toast;
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+// what each picture is, once kept
+const ITEMS=[
+ {n:'lights-over-the-lake.jpg',m:'4096 × 2732 · 6.8 MB',f:'Photos',c:'#7fa8ff'},
+ {n:'ink-in-water.mp4',m:'0:42 · 1080p · 61 MB',f:'Videos',c:'#ff6b5e'},
+ {n:'lagoon-from-above.jpg',m:'5472 × 3648 · 9.1 MB',f:'Photos',c:'#7fa8ff'},
+ {n:'city-at-night.gif',m:'480 × 640 · 3.4 MB',f:'GIFs',c:'#ffc466'},
+ {n:'sunset-timelapse.mp4',m:'1:12 · 4K · 214 MB',f:'Videos',c:'#ff6b5e'},
+ {n:'fog-in-the-pines.jpg',m:'3024 × 4032 · 4.2 MB',f:'Photos',c:'#7fa8ff'}
+];
+const P=innerWidth>innerHeight*1.1?"d":"";const N=ITEMS.length,sharp=[],smear=[];let loaded=0;
+const load=(src)=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
+const cv=$('#feed'),x=cv.getContext('2d');let W,H,DPR;
+function size(){W=innerWidth;H=innerHeight;DPR=Math.min(1.5,devicePixelRatio||1);cv.width=W*DPR;cv.height=H*DPR;x.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',()=>{size();frame(performance.now(),true)});size();
+// pos is measured in pictures; one picture fills the screen
+let pos=0,vel=RM?0:2.6,mode=RM?'still':'rush',snapTo=null,holdT=0,last=0,kept=new Set(),pointer={x:0,y:0},holdStart=0,keptNow=false;
+const RUSH=2.6;
+function cover(img,yTop){// draw img covering width, aligned so one picture = one screen of height
+  const ir=img.width/img.height,sr=W/H;let sx,sy,sw,sh;
+  if(sr>ir){sw=img.width;sh=sw/sr;sx=0;sy=(img.height-sh)/2}else{sh=img.height;sw=sh*sr;sy=0;sx=(img.width-sw)/2}
+  x.drawImage(img,sx,sy,sw,sh,0,yTop,W,H)}
+function paint(){const blur=Math.min(1,Math.abs(vel)/1.4);
+  x.fillStyle='#000';x.fillRect(0,0,W,H);
+  const i0=Math.floor(pos),f=pos-i0;
+  for(let k=0;k<2;k++){const idx=((i0+k)%N+N)%N,y=(k-f)*H;
+    if(blur<1&&sharp[idx]){x.globalAlpha=1;cover(sharp[idx],y)}
+    if(blur>0&&smear[idx]){x.globalAlpha=blur;cover(smear[idx],y)}}
+  x.globalAlpha=1;
+  if(blur>.02){// a soft sheen that reads as speed, strongest mid-screen
+    const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'rgba(0,0,0,.35)');g.addColorStop(.5,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.5)');x.fillStyle=g;x.globalAlpha=blur;x.fillRect(0,0,W,H);x.globalAlpha=1}
+  else{const g=x.createLinearGradient(0,H*.6,0,H);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.45)');x.fillStyle=g;x.fillRect(0,H*.6,W,H*.4)}
+}
+function frame(t,once){const dt=Math.min(.05,(t-(last||t))/1000);last=t;
+  if(mode==='rush'){vel+=(RUSH-vel)*Math.min(1,dt*2.2);pos+=vel*dt}
+  else if(mode==='stop'){// ease onto the nearest picture
+    const d=snapTo-pos;vel=d*9;pos+=vel*dt;if(Math.abs(d)<.002){pos=snapTo;vel=0;
+      if(!holdStart)holdStart=t;const k=Math.min(1,(t-holdStart)/650);$('#arc').style.strokeDashoffset=String(251.3*(1-k));
+      if(k>=1&&!keptNow)keep()}}
+  paint();if(!once&&mode!=='still')requestAnimationFrame(frame)}
+function keep(){keptNow=true;const idx=((Math.round(pos))%N+N)%N;kept.add(idx);const it=ITEMS[idx];
+  $('#tn').textContent=it.n;$('#tm').textContent=`${it.m} · ${it.f}`;$('#th').style.backgroundImage=`url(${sharp[idx].src})`;$('#ticket').style.setProperty('--c',it.c);
+  $('#kn').textContent=kept.size;const tk=$('#ticket');tk.classList.remove('in');void tk.offsetWidth;tk.classList.add('in');
+  $('#dock').classList.add('on');$('#cap').textContent='Kept · '+it.n;$('#ring').style.opacity=0;if(navigator.vibrate)navigator.vibrate(12)}
+function down(e){if(e.target.closest&&e.target.closest('button'))return;
+  pointer={x:e.clientX,y:e.clientY};keptNow=false;holdStart=0;$('#arc').style.strokeDashoffset='251.3';
+  const r=$('#ring');r.style.left=pointer.x+'px';r.style.top=pointer.y+'px';r.style.opacity=1;
+  $('#head').classList.add('hide');$('#press').classList.add('hide');
+  const idx=((Math.round(pos+(RM?0:.35)))%N+N)%N;$('#cap').textContent=ITEMS[idx].n;$('#cap').style.opacity=1;
+  snapTo=Math.round(pos+Math.max(0,vel)*.18);if(RM){pos=snapTo}mode='stop';if(RM){last=0;requestAnimationFrame(frame)}}
+function up(){if(mode!=='stop')return;$('#ring').style.opacity=0;$('#cap').style.opacity=0;
+  if(RM){mode='still';if(!keptNow)$('#press').classList.remove('hide');return}
+  mode='rush';vel=0;if(!keptNow&&!kept.size){$('#head').classList.remove('hide');$('#press').classList.remove('hide')}}
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);down(e)});cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&mode!=='stop'){e.preventDefault();down({clientX:W/2,clientY:H/2})}});
+cv.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')up()});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+Promise.all(ITEMS.map((_,i)=>Promise.all([load(`img/${P}${i}.webp`),load(`img/${P}${i}s.webp`)]).then(([a,b])=>{sharp[i]=a;smear[i]=b}))).then(()=>{
+  if(RM){pos=0;vel=0;paint();$('#press').lastChild.textContent='Press and hold to keep it'}else requestAnimationFrame(frame)});
+window.__hold={get pos(){return pos},set pos(v){pos=v}};
+</script>
+</body></html>

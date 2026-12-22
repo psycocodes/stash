@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash · From link to thing</title>
+<meta name="claude:search" content="Opening screen for stash, a personal downloader, shot like a product photo. A flat grey link sits in a bright studio. Pull it and it becomes a real object you can turn in your hand: a video becomes a clear tape, a song a record, a photo a glass block. A link is rented; a file is yours.">
+<style>
+@font-face{font-family:Geist;src:url(fonts/Geist.ttf) format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:GeistMono;src:url(fonts/GeistMono.ttf) format('truetype');font-weight:100 900;font-display:swap}
+:root{--tx:#F2F2F0;--ink:#16161a;--t3:#8f8f8a;--mono:GeistMono,ui-monospace,monospace;--in:cubic-bezier(.2,.8,.2,1);--out:cubic-bezier(.4,0,1,1)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;font-family:Geist,system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;
+  background:radial-gradient(90% 70% at 62% 46%,#fbf8f3 0,#ece6dc 55%,#d9d1c5 100%)}
+button{font:inherit;color:inherit}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+#c.drag{cursor:grabbing}
+#still{position:fixed;inset:0;display:none;place-items:center}
+#still img{width:min(70vw,420px);border-radius:16px;box-shadow:0 40px 60px -30px #0006}
+.top{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) clamp(18px,3vw,36px) 0;pointer-events:none}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:18px;letter-spacing:-.02em}
+.get{pointer-events:auto;height:38px;border-radius:19px;border:0;background:#16161a;color:#F2F2F0;font-weight:600;font-size:14px;padding:0 16px;cursor:pointer}
+.head{position:fixed;z-index:4;left:clamp(18px,3vw,36px);top:calc(70px + env(safe-area-inset-top));pointer-events:none}
+.head h1{font-size:clamp(40px,6.6vw,92px);line-height:.95;letter-spacing:-.055em;font-weight:600}
+.head h1 span{color:#9a948a;display:block;transition:color .6s}
+.head h1 em{font-style:normal;display:block}
+.head.done h1 span{color:#c9c2b6}
+.head p{margin-top:14px;font-size:clamp(15px,1.3vw,18px);color:#4b4943;max-width:28ch;line-height:1.4}
+.hint{position:fixed;z-index:4;left:50%;transform:translateX(-50%);bottom:calc(120px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;font:500 13px var(--mono);color:#4b4943;pointer-events:none;transition:opacity .3s}
+.dock{position:fixed;z-index:6;left:0;right:0;bottom:0;padding:0 clamp(18px,3vw,36px) calc(22px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-start;gap:14px;pointer-events:none}
+.chips{display:flex;gap:8px;pointer-events:auto}
+.chip{height:40px;border-radius:20px;border:0;background:#16161a10;box-shadow:inset 0 0 0 1px #16161a1f;padding:0 15px;font-weight:600;font-size:14px;cursor:pointer;display:flex;align-items:center;gap:8px}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--c)}
+.chip[aria-pressed=true]{background:#16161a;color:#F2F2F0;box-shadow:none}
+.foot{display:flex;gap:14px;align-items:center;width:100%;flex-wrap:wrap;opacity:0;transform:translateY(10px);transition:opacity .45s,transform .6s var(--in)}
+.foot.on{opacity:1;transform:none;pointer-events:auto}
+.ticket{position:relative;display:flex;gap:12px;align-items:center;padding:10px 14px 10px 10px;border-radius:18px;background:linear-gradient(#1d1d1d,#161616);color:var(--tx);box-shadow:inset 0 0 0 1px #ffffff10,inset 0 1px 0 #ffffff14,0 24px 40px -20px #0007;transform:rotate(-1.5deg);max-width:100%;
+  -webkit-mask:radial-gradient(circle 7px at 0 50%,#0000 98%,#000),radial-gradient(circle 7px at 100% 50%,#0000 98%,#000);-webkit-mask-composite:source-in;mask:radial-gradient(circle 7px at 0 50%,#0000 98%,#000),radial-gradient(circle 7px at 100% 50%,#0000 98%,#000);mask-composite:intersect}
+.ticket::before{content:'';position:absolute;left:16px;right:16px;top:0;height:2px;background:var(--c)}
+.ticket .th{flex:none;width:44px;height:44px;border-radius:9px;background:#222 center/cover}
+.ticket b{display:block;font-size:14px;font-weight:600;white-space:nowrap}
+.ticket small{display:block;font:500 11.5px var(--mono);color:var(--t3);margin-top:3px;white-space:nowrap}
+.cta{height:52px;border-radius:26px;border:0;cursor:pointer;background:#16161a;color:#F2F2F0;font-weight:600;font-size:16px;padding:0 24px;white-space:nowrap}
+.cta small{font:500 12px var(--mono);color:#8f8f8a;margin-left:6px}
+.toast{position:fixed;left:50%;top:calc(66px + env(safe-area-inset-top));z-index:9;transform:translate(-50%,-10px);opacity:0;background:#1b1b1b;color:var(--tx);border-radius:14px;padding:12px 16px;font-size:14px;transition:.3s var(--in);pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (max-width:640px){.cta{width:100%}.ticket{width:100%}.foot{gap:12px}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="A link in a studio. Drag it up to turn it into the file, then drag to turn the file around."></canvas>
+<div id="still"><img src="img/ink.webp" alt=""></div>
+<div class="top"><div class="brand"><svg width="16" height="20" viewBox="0 0 22 26" aria-hidden="true" id="mark"></svg>stash</div><button class="get" id="get" type="button">Get stash</button></div>
+<div class="head" id="head"><h1><span>A link is rented.</span><em>A file is yours.</em></h1><p>stash turns the link into the file, kept on your phone.</p></div>
+<div class="hint" id="hint"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4b4943" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>Pull the link up</div>
+<div class="dock">
+  <div class="foot" id="foot"><div class="ticket" id="ticket"><div class="th" id="th"></div><div><b id="tn"></b><small id="tm"></small></div></div><button class="cta" id="cta" type="button"></button></div>
+  <div class="chips" id="chips"></div>
+</div>
+<div class="toast" id="toast">This link goes live with the first release.</div>
+<script>
+const $=s=>document.querySelector(s);
+const ARW=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]];
+$('#mark').innerHTML=ARW.map(([c,r])=>`<circle cx="${3+c*4}" cy="${3+r*4}" r="1.75" fill="#1f8f84"/>`).join('');
+const ua=navigator.userAgent;const dev=/Android/i.test(ua)?['Android','APK · 24 MB']:/Linux/i.test(ua)?['Linux','13.3 MB']:/Windows/i.test(ua)?['Windows','CLI · 7.5 MB']:['Android','APK · 24 MB'];
+$('#cta').innerHTML=`Get stash for ${dev[0]}<small>${dev[1]}</small>`;
+let tt;window.toast=()=>{$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),2200)};
+$('#get').onclick=toast;$('#cta').onclick=toast;
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {RoundedBoxGeometry} from './lib/RoundedBoxGeometry.js';
+import {RoomEnvironment} from './lib/RoomEnvironment.js';
+const $=s=>document.querySelector(s);
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const TYPES=[
+ {k:'video',label:'Video',c:'#ff6b5e',img:'img/ink.webp',link:'watch?v=x7Lr2kQf9aE',name:'ink-in-water.mp4',meta:'1080p · 61 MB · Vault › Videos'},
+ {k:'song',label:'Song',c:'#5fd39a',img:'img/ocean.webp',link:'track/4f9Qm2Lr',name:'sunset-drive.m4a',meta:'3:41 · 9.2 MB · Vault › Music'},
+ {k:'photo',label:'Photo',c:'#7fa8ff',img:'img/lagoon.webp',link:'p/Cx81Lk0aQ',name:'lagoon-from-above.jpg',meta:'5472 × 3648 · 9.1 MB · Vault › Photos'}];
+const cv=$('#c');let R;
+try{R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true})}catch(e){R=null}
+if(!R){cv.style.display='none';$('#still').style.display='grid';$('#hint').style.display='none';$('#foot').classList.add('on');fill(0)}
+function fill(i){const t=TYPES[i];$('#tn').textContent=t.name;$('#tm').textContent=t.meta;$('#th').style.backgroundImage=`url(${t.img})`;$('#ticket').style.setProperty('--c',t.c)}
+await Promise.all([document.fonts.load('600 20px Geist'),document.fonts.load('500 20px GeistMono')]).catch(()=>{});
+const tl=new THREE.TextureLoader();const load=u=>new Promise(r=>tl.load(u,t=>{t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;r(t)},null,()=>r(null)));
+const pics=await Promise.all(TYPES.map(t=>load(t.img)));
+R.setPixelRatio(Math.min(2,devicePixelRatio||1));R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=1.05;R.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene();const pm=new THREE.PMREMGenerator(R);scene.environment=pm.fromScene(new RoomEnvironment(),.04).texture;
+const cam=new THREE.PerspectiveCamera(28,1,.1,100);cam.position.set(0,0,12);
+const key=new THREE.DirectionalLight(0xfff4e6,2.2);key.position.set(-4,6,6);scene.add(key);
+const rim=new THREE.DirectionalLight(0xdfe8ff,1.2);rim.position.set(5,2,-4);scene.add(rim);
+scene.add(new THREE.AmbientLight(0xffffff,.25));
+// soft floor shadow
+function shadowTex(){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');const g=x.createRadialGradient(128,128,0,128,128,128);g.addColorStop(0,'rgba(40,30,20,.55)');g.addColorStop(.5,'rgba(40,30,20,.18)');g.addColorStop(1,'rgba(40,30,20,0)');x.fillStyle=g;x.fillRect(0,0,256,256);return new THREE.CanvasTexture(c)}
+const shadow=new THREE.Mesh(new THREE.PlaneGeometry(7,7),new THREE.MeshBasicMaterial({map:shadowTex(),transparent:true,depthWrite:false}));shadow.rotation.x=-Math.PI/2;shadow.position.y=-2.25;scene.add(shadow);
+const stage=new THREE.Group();scene.add(stage);
+function canvasTex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t}
+// --- the flat link ---
+function linkTex(t){return canvasTex(1024,256,(x,w,h)=>{x.fillStyle='#e9e6e0';x.fillRect(0,0,w,h);
+  x.strokeStyle='#8b867d';x.lineWidth=7;x.lineCap='round';x.save();x.translate(92,128);x.rotate(-Math.PI/4);
+  x.beginPath();x.roundRect(-46,-20,52,40,20);x.stroke();x.beginPath();x.roundRect(-6,-20,52,40,20);x.stroke();x.restore();
+  x.fillStyle='#6f6a62';x.font='500 58px GeistMono';x.textBaseline='middle';x.fillText(t.link,168,132)})}
+const linkMesh=new THREE.Mesh(new RoundedBoxGeometry(4.6,1.15,.06,4,.08),new THREE.MeshStandardMaterial({color:0xffffff,roughness:.9,transparent:true}));
+const linkFace=new THREE.Mesh(new THREE.PlaneGeometry(4.5,1.125),new THREE.MeshBasicMaterial({transparent:true}));linkFace.position.z=.031;linkMesh.add(linkFace);
+stage.add(linkMesh);
+// --- the things ---
+const glass=(o={})=>new THREE.MeshPhysicalMaterial(Object.assign({color:0xffffff,roughness:.08,metalness:0,transmission:1,thickness:.6,ior:1.48,clearcoat:1,clearcoatRoughness:.05,attenuationColor:new THREE.Color(0xd9e4e2),attenuationDistance:2.5},o));
+function makeTape(pic){const g=new THREE.Group();
+  const body=new THREE.Mesh(new RoundedBoxGeometry(4,2.5,.55,6,.14),glass({color:0xeef2f2,attenuationColor:new THREE.Color(0x9aa7aa),attenuationDistance:1.4,roughness:.12}));g.add(body);
+  const brown=new THREE.MeshStandardMaterial({color:0x2a1c15,roughness:.45,metalness:.1});const white=new THREE.MeshStandardMaterial({color:0xf4f2ee,roughness:.35});
+  [[-.95,.72],[.95,.44]].forEach(([x,r])=>{const pack=new THREE.Mesh(new THREE.CylinderGeometry(r,r,.3,64),brown);pack.rotation.x=Math.PI/2;pack.position.set(x,.12,0);g.add(pack);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(.24,.24,.36,32),white);hub.rotation.x=Math.PI/2;hub.position.set(x,.12,0);g.add(hub);
+    for(let k=0;k<6;k++){const tooth=new THREE.Mesh(new THREE.BoxGeometry(.06,.1,.37),white);const a=k/6*Math.PI*2;tooth.position.set(x+Math.cos(a)*.2,.12+Math.sin(a)*.2,0);tooth.rotation.z=a;g.add(tooth)}});
+  const tape=new THREE.Mesh(new THREE.BoxGeometry(2.4,.02,.28),brown);tape.position.set(0,-.86,0);g.add(tape);
+  const lab=new THREE.Mesh(new THREE.PlaneGeometry(3.5,.62),new THREE.MeshStandardMaterial({roughness:.6,map:canvasTex(1024,180,(x,w,h)=>{x.fillStyle='#f3efe6';x.fillRect(0,0,w,h);
+    const im=pic.image;x.drawImage(im,0,im.height*.3,im.width,im.width*h/ (w*.42)*.6,0,0,w*.42,h);
+    x.fillStyle='#ff6b5e';x.fillRect(w*.42,0,8,h);x.fillStyle='#1c1b19';x.font='600 54px Geist';x.textBaseline='middle';x.fillText('ink-in-water',w*.47,h*.4);
+    x.font='500 30px GeistMono';x.fillStyle='#6f6a62';x.fillText('video · 1080p',w*.47,h*.74)})}));
+  lab.position.set(0,.9,.281);g.add(lab);
+  return g}
+function makeRecord(pic){const g=new THREE.Group();
+  const sleeve=new THREE.Mesh(new THREE.BoxGeometry(3.5,3.5,.05),[0,0,0,0,new THREE.MeshStandardMaterial({map:pic,roughness:.55}),new THREE.MeshStandardMaterial({color:0xe7e2d8,roughness:.8})].map(m=>m||new THREE.MeshStandardMaterial({color:0xe7e2d8,roughness:.8})));
+  sleeve.position.set(-.55,0,0);g.add(sleeve);
+  const grooves=canvasTex(1024,1024,(x,w,h)=>{x.fillStyle='#808080';x.fillRect(0,0,w,h);for(let r=170;r<505;r+=2.2){x.strokeStyle=`rgb(${100+Math.random()*90|0},0,0)`.replace(/rgb\((\d+),0,0\)/,(m,v)=>`rgb(${v},${v},${v})`);x.lineWidth=1.2;x.beginPath();x.arc(512,512,r,0,7);x.stroke()}});
+  grooves.colorSpace=THREE.NoColorSpace;
+  const disc=new THREE.Mesh(new THREE.CylinderGeometry(1.62,1.62,.04,128),new THREE.MeshPhysicalMaterial({color:0x0b0b0c,roughness:.42,roughnessMap:grooves,clearcoat:1,clearcoatRoughness:.12,metalness:.2}));
+  disc.rotation.x=Math.PI/2;disc.position.set(.75,0,.07);g.add(disc);
+  const label=new THREE.Mesh(new THREE.CircleGeometry(.56,64),new THREE.MeshStandardMaterial({roughness:.6,map:canvasTex(512,512,(x,w,h)=>{x.fillStyle='#5fd39a';x.fillRect(0,0,w,h);
+    x.fillStyle='#0e2a1f';x.font='600 54px Geist';x.textAlign='center';x.fillText('sunset drive',256,200);x.font='500 30px GeistMono';x.fillText('stash · 3:41',256,330);
+    x.beginPath();x.arc(256,256,16,0,7);x.fillStyle='#e8e4dc';x.fill()})}));
+  label.position.set(.75,0,.091);g.add(label);
+  return g}
+function makeBlock(pic){const g=new THREE.Group();
+  const block=new THREE.Mesh(new RoundedBoxGeometry(2.7,3.5,.7,6,.07),glass({attenuationColor:new THREE.Color(0xcfe8e6),attenuationDistance:3,thickness:.7}));g.add(block);
+  const photo=new THREE.Mesh(new THREE.PlaneGeometry(2.4,3.2),new THREE.MeshStandardMaterial({map:pic,roughness:.4}));photo.position.z=-.3;g.add(photo);
+  return g}
+const things=[makeTape(pics[0]),makeRecord(pics[1]),makeBlock(pics[2])];things.forEach(t=>{t.visible=false;stage.add(t)});
+// --- layout ---
+let W,H,phone;
+function size(){W=innerWidth;H=innerHeight;phone=W<720||H>W;R.setSize(W,H,false);cam.aspect=W/H;
+  cam.fov=phone?40:26;cam.updateProjectionMatrix();
+  stage.position.set(phone?0:1.55,phone?-.35:-.25,0);const s=phone?Math.min(.95,W/H*1.72):.8;linkMesh.scale.setScalar(phone?.78:1);stage.scale.setScalar(s);shadow.position.x=stage.position.x;shadow.scale.setScalar(s)}
+addEventListener('resize',()=>{size();render()});size();
+// --- state ---
+let cur=0,made=false,morph=0,morphT=null,yaw=0,pitch=0,vy=0,vp=0,drag=null,raf=null;
+const REST={y:-.42,x:.16};
+function setLink(i){linkFace.material.map&&linkFace.material.map.dispose();linkFace.material.map=linkTex(TYPES[i]);linkFace.material.needsUpdate=true}
+setLink(0);
+const ease=k=>1-Math.pow(1-k,3);
+function apply(){const k=ease(morph);
+  linkMesh.material.opacity=linkFace.material.opacity=1-Math.min(1,k*1.6);linkMesh.visible=k<.99;
+  const t=things[cur];t.visible=k>0;t.scale.set(.5+.5*k,.5+.5*k,Math.max(.02,k));
+  stage.rotation.y=yaw+REST.y*k;stage.rotation.x=pitch+REST.x*k;
+  linkMesh.position.y=k*.8;shadow.material.opacity=.35+.65*k;
+  key.position.x=-4+6*Math.sin(k*Math.PI)}
+function render(){apply();R.render(scene,cam)}
+function loop(){raf=null;let busy=false;
+  if(!drag&&(Math.abs(vy)>1e-4||Math.abs(vp)>1e-4)){yaw+=vy;pitch+=vp;vy*=.93;vp*=.93;busy=true}
+  if(!drag){const py=pitch;pitch+=(Math.max(-.35,Math.min(.35,pitch))-pitch)*.15;if(Math.abs(py-pitch)>1e-4)busy=true}
+  render();if(busy)kick()}
+function kick(){if(!raf)raf=requestAnimationFrame(loop)}
+function makeIt(){if(made||morphT)return;$('#hint').style.opacity=0;const t0=performance.now(),dur=RM?1:1300;
+  const st=t=>{morph=Math.min(1,(t-t0)/dur);render();if(morph<1)morphT=requestAnimationFrame(st);else{morphT=null;made=true;done()}};morphT=requestAnimationFrame(st)}
+function done(){$('#head').classList.add('done');const t=TYPES[cur];$('#tn').textContent=t.name;$('#tm').textContent=t.meta;$('#th').style.backgroundImage=`url(${t.img})`;$('#ticket').style.setProperty('--c',t.c);$('#foot').classList.add('on')}
+function pick(i){if(i===cur&&made)return;if(morphT){cancelAnimationFrame(morphT);morphT=null}
+  things[cur].visible=false;cur=i;made=false;morph=0;yaw=0;pitch=0;vy=vp=0;setLink(i);$('#foot').classList.remove('on');$('#head').classList.remove('done');
+  [...document.querySelectorAll('.chip')].forEach((c,j)=>c.setAttribute('aria-pressed',j===i));render();setTimeout(makeIt,RM?0:260)}
+$('#chips').innerHTML=TYPES.map((t,i)=>`<button class="chip" type="button" aria-pressed="${i===0}" style="--c:${t.c}"><i></i>${t.label}</button>`).join('');
+[...document.querySelectorAll('.chip')].forEach((c,i)=>c.onclick=()=>pick(i));
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);cv.classList.add('drag');drag={x:e.clientX,y:e.clientY,t:performance.now(),moved:0}});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.moved+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;
+  if(!made){if(!morphT){morph=Math.max(0,Math.min(.6,morph-dy/500));render();if(morph>=.25)makeIt()}return}
+  vy=dx*.006;vp=dy*.004;yaw+=vy;pitch+=vp;render()});
+const end=()=>{if(!drag)return;const m=drag.moved;drag=null;cv.classList.remove('drag');if(!made&&!morphT){if(m<8||morph>.08)makeIt();else{morph=0;render()}}else kick()};
+cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);
+cv.tabIndex=0;cv.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();makeIt()}if(made&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){vy=e.key==='ArrowLeft'?-.08:.08;kick()}});
+render();
+window.__thing={makeIt,pick,spin:(a,b)=>{yaw=a;pitch=b;render()}};
+</script>
+</body></html>

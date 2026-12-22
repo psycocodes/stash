@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>stash · Peel it off</title>
+<meta name="claude:search" content="Opening screen for stash, a personal downloader. A full-screen post fills the page with one corner lifting. Drag the corner and the post peels off the internet like a sheet of paper, with its printed back showing the saved file. Underneath is stash and the download.">
+<style>
+@font-face{font-family:Geist;src:url(fonts/Geist.ttf) format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:GeistMono;src:url(fonts/GeistMono.ttf) format('truetype');font-weight:100 900;font-display:swap}
+:root{--bg:#0b0b0b;--tx:#F2F2F0;--t2:#b4b4b0;--t3:#8f8f8a;--ac:#9FF0E4;--mono:GeistMono,ui-monospace,monospace;--in:cubic-bezier(.2,.8,.2,1);--out:cubic-bezier(.4,0,1,1)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--tx);font-family:Geist,system-ui,sans-serif;overflow:hidden;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+/* the layer under the post: stash */
+.under{position:fixed;inset:0;display:grid;place-items:center;padding:84px 22px calc(40px + env(safe-area-inset-bottom));
+  background:radial-gradient(60% 50% at 50% 42%,#13201e 0,#0b0b0b 70%);}
+.under::before{content:'';position:absolute;inset:0;background-image:radial-gradient(circle,#ffffff14 1.1px,#0000 1.3px);background-size:20px 20px;background-position:center;pointer-events:none}
+.end{position:relative;width:min(100%,420px);display:flex;flex-direction:column;align-items:center;text-align:center}
+.end h2{font-size:clamp(34px,7vw,56px);line-height:1;letter-spacing:-.045em;font-weight:600}
+.end p{margin-top:12px;color:var(--t2);font-size:16px;line-height:1.45;max-width:30ch}
+.ticket{position:relative;width:100%;margin-top:26px;display:flex;gap:14px;align-items:center;padding:12px 14px 12px 12px;border-radius:20px;background:linear-gradient(#1d1d1d,#161616);box-shadow:inset 0 0 0 1px #ffffff10,inset 0 1px 0 #ffffff14,0 24px 50px -24px #000;transform:rotate(-1.5deg);text-align:left;
+  -webkit-mask:radial-gradient(circle 8px at 0 50%,#0000 98%,#000),radial-gradient(circle 8px at 100% 50%,#0000 98%,#000);-webkit-mask-composite:source-in;mask:radial-gradient(circle 8px at 0 50%,#0000 98%,#000),radial-gradient(circle 8px at 100% 50%,#0000 98%,#000);mask-composite:intersect;opacity:0}
+.ticket::before{content:'';position:absolute;left:18px;right:18px;top:0;height:2px;background:#7fa8ff}
+.ticket .th{flex:none;width:96px;aspect-ratio:16/10;border-radius:12px;background:#222 url(img/hero.webp) center/cover}
+.ticket b{display:block;font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ticket small{display:block;font:500 12px var(--mono);color:var(--t3);margin-top:3px;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;margin-top:7px;font:500 11px/1 var(--mono);color:var(--tx);background:#ffffff14;border-radius:99px;padding:5px 8px}
+.ticket.in{animation:up .7s var(--in) both}
+@keyframes up{from{opacity:0;transform:translateY(56px) rotate(-7.5deg)}to{opacity:1;transform:rotate(-1.5deg)}}
+.cta{margin-top:22px;height:54px;border-radius:27px;border:0;cursor:pointer;background:var(--tx);color:#0b0b0b;font-weight:600;font-size:16px;padding:0 26px}
+.cta small{font:500 12px var(--mono);color:#555;margin-left:6px}
+/* the post, peeled in WebGL */
+#gl{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;transition:opacity .35s}
+#gl.drag{cursor:grabbing}
+#still{position:fixed;inset:0;background:#0b0b0b url(img/hero.webp) center/cover;display:none;cursor:pointer;
+  clip-path:polygon(0 0,100% 0,100% calc(100% - 64px),calc(100% - 64px) 100%,0 100%)}
+/* page chrome, always above */
+.top{position:fixed;left:0;right:0;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) clamp(18px,3vw,36px) 0;pointer-events:none}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:18px;letter-spacing:-.02em;text-shadow:0 1px 12px #0008}
+.get{pointer-events:auto;height:38px;border-radius:19px;border:0;background:#F2F2F0;color:#0b0b0b;font-weight:600;font-size:14px;padding:0 16px;cursor:pointer;box-shadow:0 6px 20px -6px #0008}
+.head{position:fixed;z-index:4;left:clamp(18px,3vw,36px);top:calc(74px + env(safe-area-inset-top));pointer-events:none;transition:opacity .3s,transform .5s var(--out)}
+.head h1{font-size:clamp(44px,8.4vw,104px);line-height:.92;letter-spacing:-.055em;font-weight:600;text-shadow:0 2px 30px #0006}
+.head p{margin-top:14px;font-size:clamp(15px,1.4vw,18px);color:#e9f3f1;max-width:28ch;line-height:1.4;text-shadow:0 1px 14px #000a}
+.hint{position:fixed;z-index:4;right:clamp(86px,9vw,130px);bottom:calc(34px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px;font:500 13px var(--mono);color:#fff;text-shadow:0 1px 10px #000;pointer-events:none;transition:opacity .3s}
+.hint svg{flex:none}
+.gone{opacity:0!important;transform:translateY(-10px)}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));z-index:9;transform:translate(-50%,20px);opacity:0;background:#1b1b1b;color:var(--tx);border-radius:14px;padding:12px 16px;font-size:14px;box-shadow:inset 0 0 0 1px #ffffff14;transition:.3s var(--in);pointer-events:none;white-space:nowrap}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+@media (max-width:640px){.hint{right:84px}}
+</style></head>
+<body>
+<div class="under" aria-live="polite">
+  <div class="end">
+    <h2>It's yours now.</h2>
+    <p>Share or paste a link, and stash saves the file to your phone.</p>
+    <div class="ticket" id="ticket"><div class="th"></div><div style="min-width:0;flex:1"><b>lights-over-the-lake.jpg</b><small>4096 × 2732 · 6.8 MB</small><span class="pill">Vault › Photos</span></div></div>
+    <button class="cta" id="cta" type="button"></button>
+  </div>
+</div>
+<canvas id="gl" aria-label="A post filling the screen. Drag its bottom right corner to peel it off."></canvas>
+<div id="still" role="button" aria-label="Peel the post off"></div>
+<div class="top"><div class="brand"><svg width="16" height="20" viewBox="0 0 22 26" aria-hidden="true" id="mark"></svg>stash</div><button class="get" id="get" type="button">Get stash</button></div>
+<div class="head" id="head"><h1>Peel it off<br>the internet.</h1><p>Anything you see online, kept as a real file on your phone.</p></div>
+<div class="hint" id="hint">Drag the corner<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 9v9H9"/></svg></div>
+<div class="toast" id="toast">This link goes live with the first release.</div>
+<script>
+const $=s=>document.querySelector(s);
+const ARW=[[2,0],[2,1],[2,2],[0,3],[2,3],[4,3],[1,4],[2,4],[3,4],[2,5]];
+$('#mark').innerHTML=ARW.map(([c,r])=>`<circle cx="${3+c*4}" cy="${3+r*4}" r="1.75" fill="#9FF0E4"/>`).join('');
+const ua=navigator.userAgent;const dev=/Android/i.test(ua)?['Android','APK · 24 MB']:/Linux/i.test(ua)&&!/Android/i.test(ua)?['Linux','13.3 MB']:/Windows/i.test(ua)?['Windows','CLI · 7.5 MB']:['Android','APK · 24 MB'];
+$('#cta').innerHTML=`Get stash for ${dev[0]}<small>${dev[1]}</small>`;
+let tt;const toast=()=>{$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),2200)};
+$('#get').onclick=toast;$('#cta').onclick=toast;
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let done=false;
+function finish(){if(done)return;done=true;$('#head').classList.add('gone');$('#hint').classList.add('gone');
+  setTimeout(()=>{$('#gl').style.opacity=0;$('#gl').style.pointerEvents='none';$('#still').style.display='none';$('#ticket').classList.add('in')},RM?0:60);}
+
+// ---------- the post's two faces, drawn once ----------
+const img=new Image();img.src='img/hero.webp';
+function rr(x,c,a,b,w,h,r){x.beginPath();x.roundRect?x.roundRect(a,b,w,h,r):x.rect(a,b,w,h);}
+function drawFront(cv,W,H,s){const x=cv.getContext('2d');
+  const ir=img.width/img.height,cr=W/H;let sw,sh,sx,sy;if(cr>ir){sw=img.width;sh=sw/cr;sx=0;sy=(img.height-sh)*.5}else{sh=img.height;sw=sh*cr;sy=0;sx=(img.width-sw)*.5}
+  x.drawImage(img,sx,sy,sw,sh,0,0,W,H);
+  // gentle scrims so text reads
+  let g=x.createLinearGradient(0,0,0,H*.45);g.addColorStop(0,'rgba(0,0,0,.42)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,W,H*.45);
+  g=x.createLinearGradient(0,H*.68,0,H);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.5)');x.fillStyle=g;x.fillRect(0,H*.68,W,H*.32);
+  // the post's own chrome: who posted it, and the usual buttons
+  const pad=22*s,by=H-28*s-(window.innerWidth<640?24*s:0);
+  x.fillStyle='#fff';x.font=`600 ${15*s}px Geist, sans-serif`;x.textBaseline='alphabetic';
+  x.beginPath();x.arc(pad+15*s,by-46*s,15*s,0,7);const ag=x.createLinearGradient(pad,by-61*s,pad+30*s,by-31*s);ag.addColorStop(0,'#5fe3b4');ag.addColorStop(1,'#8b5cf6');x.fillStyle=ag;x.fill();
+  x.fillStyle='#fff';x.fillText('northlight.frames',pad+40*s,by-41*s);
+  x.font=`400 ${14*s}px Geist, sans-serif`;x.fillStyle='rgba(255,255,255,.86)';x.fillText('Lights over the lake, 2 a.m.',pad,by-12*s);
+  const cx=W-34*s;let cy=H*.52;
+  const ic=(d,label)=>{x.save();x.translate(cx-12*s,cy-12*s);x.scale(s,s);x.strokeStyle='#fff';x.lineWidth=1.8;x.lineJoin='round';x.lineCap='round';x.stroke(new Path2D(d));x.restore();
+    x.font=`500 ${12*s}px GeistMono, monospace`;x.textAlign='center';x.fillStyle='#fff';x.fillText(label,cx,cy+30*s);x.textAlign='left';cy+=72*s};
+  ic('M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z','48.2k');
+  ic('M4 12a8 8 0 1 1 3.3 6.5L4 20l1.4-3.6A8 8 0 0 1 4 12z','1,204');
+  ic('M4 12l16-8-6 16-3-7-7-1z','Share');
+}
+function drawBack(cv,W,H,s){const x=cv.getContext('2d');
+  x.fillStyle='#ebe7df';x.fillRect(0,0,W,H);
+  const id=x.getImageData(0,0,W,H),d=id.data;for(let i=0;i<d.length;i+=4){const n=(Math.random()-.5)*14;d[i]+=n;d[i+1]+=n;d[i+2]+=n}x.putImageData(id,0,0);
+  // a print lab's stamp, set so it reads the right way once the corner folds back
+  const A=300*s,B=190*s,m=26*s;x.save();x.setTransform(0,1,1,0,W-B,H-A);x.translate(A,B);x.rotate(Math.PI);
+  x.fillStyle='#1f8f84';ARW.forEach(([c,r])=>{x.beginPath();x.arc(m+3*s+c*5*s,m+40*s+r*5*s,1.9*s,0,7);x.fill()});
+  x.fillStyle='rgba(30,36,36,.78)';x.font=`600 ${22*s}px Geist, sans-serif`;x.textAlign='left';x.textBaseline='top';x.fillText('stash',m+32*s,m+40*s);
+  x.font=`500 ${12.5*s}px GeistMono, monospace`;x.fillStyle='rgba(30,36,36,.62)';
+  ['lights-over-the-lake.jpg','4096 × 2732 · 6.8 MB','Vault › Photos','saved to this phone'].forEach((t,i)=>x.fillText(t,m,m+80*s+i*18*s));
+  x.restore();
+}
+
+// ---------- WebGL peel ----------
+const cv=$('#gl');const gl=cv.getContext('webgl',{antialias:true,premultipliedAlpha:true,alpha:true});
+let W=0,H=0,DPR=1,tf,tb,prog,buf,ib,nIdx,loc={};
+const C={x:0,y:0},Q={x:0,y:0},Q0={x:0,y:0};
+function sc(){return Math.min(2.2,Math.max(1,Math.min(W,H)/420))}
+function rest(){const s=Math.min(W,H)/400;Q0.x=C.x-96*s-10;Q0.y=C.y-80*s-8}
+const VS=`attribute vec2 a;varying vec2 vu;varying vec3 vn;varying float vd,vz;
+uniform vec2 V,P,D;uniform float r;
+void main(){vec2 pos=a*V;vu=a;float d=dot(pos-P,D);vd=d;vec3 n=vec3(0,0,1);float z=0.,nd=d;
+ if(d>0.){if(d<3.14159*r){float an=d/r;nd=r*sin(an);z=r*(1.-cos(an));n=vec3(-D*sin(an),cos(an));}else{nd=-(d-3.14159*r);z=2.*r;n=vec3(0,0,-1);}}
+ vec2 p=pos-D*d+D*nd;vn=n;vz=z;
+ float w=1.-z/2600.;
+ gl_Position=vec4((p.x/V.x*2.-1.),(1.-p.y/V.y*2.),-z/3000.,w);}`;
+const FS=`precision highp float;varying vec2 vu;varying vec3 vn;varying float vd,vz;uniform sampler2D tf,tb;uniform float r,act;
+void main(){vec3 n=normalize(vn);bool front=n.z>=0.;vec3 c;
+ vec3 L=normalize(vec3(-.35,.5,.8));
+ if(front){c=texture2D(tf,vu).rgb;}else{c=texture2D(tb,vu).rgb;n=-n;}
+ float dif=.62+.38*max(dot(n,L),0.);
+ vec3 H=normalize(L+vec3(0,0,1));float sp=pow(max(dot(n,H),0.),front?60.:18.)*(front?.5:.18)*step(.001,vz);
+ c=c*dif+sp;
+ if(vd<0.&&act>0.)c*=1.-.42*act*exp(vd/(r*1.1));
+ if(!front)c*=.9+.1*smoothstep(0.,r*2.,vz);
+ gl_FragColor=vec4(c,1.);}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(o);return o}
+function tex(c){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t}
+function initGL(){
+  prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw gl.getProgramInfoLog(prog);gl.useProgram(prog);
+  const N=90,v=[],ix=[];for(let j=0;j<=N;j++)for(let i=0;i<=N;i++)v.push(i/N,j/N);
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i;ix.push(a,a+1,a+N+1,a+1,a+N+2,a+N+1)}
+  buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);
+  ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(ix),gl.STATIC_DRAW);nIdx=ix.length;
+  const a=gl.getAttribLocation(prog,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+  ['V','P','D','r','tf','tb','act'].forEach(k=>loc[k]=gl.getUniformLocation(prog,k));
+  gl.uniform1i(loc.tf,0);gl.uniform1i(loc.tb,1);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
+}
+function size(){W=innerWidth;H=innerHeight;DPR=Math.min(2,devicePixelRatio||1);cv.width=W*DPR;cv.height=H*DPR;C.x=W;C.y=H;rest();
+  const f=document.createElement('canvas'),b=document.createElement('canvas');f.width=b.width=W*DPR;f.height=b.height=H*DPR;
+  const s=DPR*(W<640?1:1.1);drawFront(f,f.width,f.height,s);drawBack(b,b.width,b.height,s);
+  if(tf){gl.deleteTexture(tf);gl.deleteTexture(tb)}gl.activeTexture(gl.TEXTURE0);tf=tex(f);gl.activeTexture(gl.TEXTURE1);tb=tex(b);
+  if(!grabbing&&!anim){Q.x=Q0.x;Q.y=Q0.y}draw()}
+function draw(){if(!gl||done&&+cv.style.opacity===0)return;
+  gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  const dx=C.x-Q.x,dy=C.y-Q.y,L=Math.hypot(dx,dy)||1;const D=[dx/L,dy/L];const P=[(C.x+Q.x)/2,(C.y+Q.y)/2];
+  const r=Math.min(90,Math.max(14,L*.13));
+  gl.uniform2f(loc.V,W,H);gl.uniform2f(loc.P,P[0],P[1]);gl.uniform2f(loc.D,D[0],D[1]);gl.uniform1f(loc.r,r);gl.uniform1f(loc.act,Math.min(1,L/60));
+  gl.drawElements(gl.TRIANGLES,nIdx,gl.UNSIGNED_SHORT,0)}
+let grabbing=false,anim=null,start=null,qs=null;
+function tween(to,ms,ease,then){const f={x:Q.x,y:Q.y},t0=performance.now();cancelAnimationFrame(anim);
+  const st=t=>{let k=Math.min(1,(t-t0)/ms);const e=ease(k);Q.x=f.x+(to.x-f.x)*e;Q.y=f.y+(to.y-f.y)*e;draw();if(k<1)anim=requestAnimationFrame(st);else{anim=null;then&&then()}};anim=requestAnimationFrame(st)}
+const eo=k=>1-Math.pow(1-k,3),eio=k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
+function progress(){return Math.hypot(C.x-Q.x,C.y-Q.y)/Math.hypot(W,H)}
+function down(e){if(done)return;grabbing=true;cancelAnimationFrame(anim);anim=null;cv.classList.add('drag');cv.setPointerCapture(e.pointerId);
+  start={x:e.clientX,y:e.clientY};const near=Math.hypot(C.x-e.clientX,C.y-e.clientY)<Math.min(W,H)*.32;
+  qs=near?{x:Math.min(e.clientX,Q0.x+10),y:Math.min(e.clientY,Q0.y+10)}:{x:Q.x,y:Q.y};if(near){Q.x=qs.x;Q.y=qs.y;draw()}}
+function move(e){if(!grabbing)return;Q.x=Math.min(C.x-2,qs.x+(e.clientX-start.x));Q.y=Math.min(C.y-2,qs.y+(e.clientY-start.y));
+  const p=progress();$('#hint').classList.toggle('gone',p>.08);$('#head').style.opacity=String(Math.max(0,1-p*3.2));draw()}
+function up(){if(!grabbing)return;grabbing=false;cv.classList.remove('drag');
+  if(progress()>.3){const dx=Q.x-C.x,dy=Q.y-C.y,L=Math.hypot(dx,dy)||1,G=Math.hypot(W,H)*2.4;
+    if(RM){finish();return}
+    tween({x:C.x+dx/L*G,y:C.y+dy/L*G},720,eio,null);setTimeout(finish,520)}
+  else{$('#head').style.opacity='';$('#hint').classList.remove('gone');tween(Q0,RM?1:420,eo)}}
+let ok=!!gl;
+try{if(ok)initGL()}catch(e){ok=false}
+if(!ok){cv.style.display='none';const st=$('#still');st.style.display='block';st.onclick=finish;$('#hint').firstChild.textContent='Tap to peel it off'}
+else{
+  cv.addEventListener('pointerdown',down);cv.addEventListener('pointermove',move);cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  // keyboard: Enter or Space peels it
+  cv.tabIndex=0;cv.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(RM)return finish();tween({x:-W*1.4,y:-H*1.4},900,eio);setTimeout(finish,700)}});
+  const go=()=>{size();addEventListener('resize',()=>{if(!done)size()});
+    // one small lift so the corner reads as loose; plays once
+    if(!RM)setTimeout(()=>{if(grabbing||done)return;const s=Math.min(W,H)/400;tween({x:C.x-110*s,y:C.y-92*s},700,eio,()=>tween(Q0,650,eo))},900)};
+  Promise.all([img.decode().catch(()=>{}),document.fonts.load('600 16px Geist'),document.fonts.load('500 12px GeistMono')]).then(go);
+}
+window.__peel={set:(x,y)=>{Q.x=x;Q.y=y;draw()},finish,get C(){return C}};
+</script>
+</body></html>
