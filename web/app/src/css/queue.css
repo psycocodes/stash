@@ -577,7 +577,7 @@
 
 .s-q .lk8w{position:static;background:none;padding:0;margin:0}
 .s-q .spot2{background:none;border-radius:0;overflow:visible;padding:0}
-.s-q .spot2 .pz.lead{height:auto;min-height:141px;border-radius:24px;cursor:pointer;display:block}
+.s-q .spot2 .pz.lead{height:auto;min-height:max(141px,9.4em);border-radius:24px;cursor:pointer;display:block}
 .s-q .pz .hit,.s-q .ol .hit{position:absolute;inset:0;border-radius:inherit;z-index:0;width:100%}
 .s-q .pz .hit{z-index:3}
 .s-q .pz .tags{position:absolute;left:14px;top:14px;z-index:5;display:flex;align-items:center;gap:6px;pointer-events:none}
@@ -664,3 +664,4 @@
 /* the lanes are only 290 wide beside the list: a smaller marble leaves the title room */
 #app.cols .s-q .ol.tone .ball{width:32px;height:32px}
 #app.cols .s-q .ol.tone{gap:8px;padding-right:8px}
+.s-q .spot2 .lead .tags{max-width:calc(100% - 7em)}
