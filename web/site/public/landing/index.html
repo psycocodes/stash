@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>stash: the whole internet, one folder</title>
+<meta name="claude:search" content="The stash landing page. An arrow flies through a tunnel of site-themed dimensions, each with its own sound, then snags the red headline and pulls it out as a thread. The thread stitches through every section down the page and the arrow lands in a 3D folder in the footer. Scroll, hold to fly, pull the thread.">
+<meta name="description" content="Share or paste a link from any of more than a hundred sites. stash saves the file on your own device and puts it where it belongs.">
+<meta property="og:title" content="stash: the whole internet, one folder"><meta property="og:image" content="og.jpg"><meta name="theme-color" content="#0B0B0C">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Crect width='22' height='26' fill='%230b0b0c'/%3E%3Cpath fill='%23edebe5' d='M9 1h4v12h4v4h-4v8H9v-8H5v-4h4zM1 13h4v4H1zM17 13h4v4h-4z'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="common/base.css"><link rel="stylesheet" href="page.css">
+<script src="common/base.js"></script></head><body>
+<a class="skip" href="#why">Skip to content</a>
+<canvas id="back" aria-hidden="true"></canvas><canvas id="shade" aria-hidden="true"></canvas><canvas id="front" aria-hidden="true"></canvas><canvas id="gl" aria-hidden="true"></canvas>
+<div id="dark" aria-hidden="true"></div><canvas id="sheet" aria-hidden="true"></canvas>
+<header class="bar" id="bar"><div class="in">
+ <a class="brand" href="#hero" aria-label="stash, back to top"><span data-mark></span>stash</a>
+ <nav aria-label="Sections"><a href="#why">Why</a><a href="#ways">Ways in</a><a href="#vault">Vault</a><a href="#get">Get</a></nav>
+ <button type="button" id="snd" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 22 14" aria-hidden="true"><path d="M1 7h2M6 3v8M10 1v12M14 4v6M18 6v2" stroke="currentColor" stroke-width="2" fill="none"/></svg><span>Sound on</span></button>
+ <a class="btn" href="#get">Get stash</a>
+</div></header>
+<section class="hero" id="hero" aria-label="Introduction"><div class="stage"><div class="copy"><h1>The whole <span id="eye">i</span>nternet,<em id="one">one folder<span id="dot">.</span></em></h1><p>Share or paste a link from any of more than a hundred sites. stash saves the file on your own device and puts it where it belongs.</p><a class="btn" href="#get" data-cta>Get stash</a></div></div>
+<iframe id="fly" src="hero.html" title="Animation: the stash arrow flying through a tunnel. Hold to fly, move to steer." allow="autoplay"></iframe></section>
+<main>
+<section class="big" aria-label="In short"><h2>Every site had its own way. Now there's one.</h2></section>
+<div class="rails">
+<section class="rs sec" id="why" aria-labelledby="why-h"><i class="via l"></i>
+ <div class="head"><div><p class="no">Why it exists</p><h2 class="stitch" id="why-h">One place.</h2></div><p id="short"></p></div>
+ <i class="via h r"></i>
+ <div class="cells c2"><div class="cell pad story"><ul id="wants"></ul><p id="pain"></p><p class="turn" id="turn"></p></div>
+ <div class="cell pad"><svg class="diagram" viewBox="0 0 520 360" role="img" aria-label="Before: each site needs its own downloader and files end up scattered. After: every link goes through stash into one folder."><text x="0" y="14">Before</text><text x="280" y="14">After</text><g id="ba"></g></svg></div></div><i class="via r b"></i>
+</section>
+<section class="rs sec" id="ways" aria-labelledby="ways-h"><i class="via r"></i>
+ <div class="head"><div><p class="no">Ways in</p><h2 class="stitch" id="ways-h">Any way in.</h2></div><p>However the link reaches you, it ends in the same place: the file on your device, filed.</p></div>
+ <i class="via h l"></i>
+ <div class="cells"><div class="cell"><table class="spec"><thead><tr><th scope="col">Way in</th><th scope="col">What you do</th><th scope="col">Where</th></tr></thead><tbody id="ways-t"></tbody></table></div></div><i class="via l b"></i>
+</section>
+<section class="rs sec" id="vault" aria-labelledby="vault-h"><i class="via l"></i>
+ <div class="head"><div><p class="no">The Vault</p><h2 class="stitch" id="vault-h">It files itself.</h2></div><p>A folder's rule comes from its name. Call it YouTube and it takes youtube.com. Call it Music and it takes audio from anywhere.</p></div>
+ <i class="via h r"></i>
+ <div class="cells c2 wide"><div class="cell pad"><svg class="flow" id="flow" viewBox="0 0 640 330" role="img" aria-label="Links on the left run to folders on the right by their rules."></svg></div>
+ <div class="cell pad vnote"><p><b>No sorting.</b> A folder named after a site takes that site's links, short links included.</p><p><b>The closest match wins.</b> YouTube / Podcasts takes audio from YouTube before YouTube does.</p><p><b>Your call stays.</b> A rule you set by hand stays when you rename the folder.</p></div></div><i class="via r b"></i>
+</section>
+<section class="rs sec" id="get" aria-labelledby="get-h"><i class="via r"></i>
+ <div class="head"><div><p class="no">Get stash</p><h2 class="stitch" id="get-h">Take it.</h2></div><p id="gnote"></p></div>
+ <i class="via h l"></i>
+ <div class="cells c4" id="builds"></div><i class="via l b"></i>
+</section>
+<section class="rs sec" id="faq" aria-labelledby="faq-h"><i class="via l"></i>
+ <div class="head"><div><p class="no">Questions</p><h2 class="stitch" id="faq-h">Short answers.</h2></div></div>
+ <i class="via h r"></i>
+ <dl class="cells c3 qs" id="qs"></dl><i class="via r b"></i>
+</section></div>
+</main>
+<footer id="end"><i class="via top"></i><i id="last"></i>
+ <div class="giant" aria-hidden="true">stash</div><div id="stage"></div>
+ <a class="flogo" href="#hero" aria-label="stash, back to top"><span data-mark></span>stash</a>
+ <div class="fcopy"><h2>Every video, song and photo you save. <em>From every site, in one place.</em></h2></div>
+ <div class="fright"><p id="now" aria-live="off"></p><a class="btn" href="#get" data-cta>Get stash</a></div>
+</footer>
+<div class="pick" hidden><button type="button" tabindex="-1" aria-pressed="true"></button></div>
+<script src="sound.js"></script><script>window.WAYS=[5]</script><script src="string.js"></script>
+<script src="page.js"></script><script type="module" src="thread.js"></script><script type="module" src="folder.js"></script>
+</body></html>
