@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# written by engines/build.mjs
+/public/engine/
+/public/hero/index.html
+/app/engines.json

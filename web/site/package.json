@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "engines": "node engines/build.mjs",
+    "predev": "npm run engines",
     "dev": "next dev",
+    "prebuild": "npm run engines",
     "build": "next build",
     "start": "next start"
   },
@@ -16,6 +19,8 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
     "typescript": "^5"
   }
 }

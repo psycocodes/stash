@@ -1,5 +1,5 @@
 /* What the three studies share: the arrow, a thread laid through the page, and a string you can pull. */
-const K = (() => {
+export const K = (() => {
 const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)], root = document.documentElement;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, smooth = (t, a = 0, b = 1) => (t = clamp((t - a) / (b - a)), t * t * (3 - 2 * t));
@@ -86,9 +86,9 @@ function shade(top, a = 1) { const c = b, r = Math.min(s.W * .56, s.H * .5), y =
 
 function run(build, draw) {
   const size = () => { s.W = root.clientWidth; s.H = innerHeight; s.slim = s.W < 760; s.D = Math.min(devicePixelRatio || 1, 2); for (const c of [cb, cf]) { c.width = s.W * s.D; c.height = s.H * s.D; c.style.width = s.W + 'px'; c.style.height = s.H + 'px' } const h = box($('#hero')); s.pin = still ? 0 : Math.max(0, h.h - s.H); s.y = scrollY; build() };
-  let last = 0, tm; const later = () => { clearTimeout(tm); tm = setTimeout(size, 100) };
+  let last = 0, tm, warm = 0; const later = () => { clearTimeout(tm); tm = setTimeout(size, 100) };
   size(); T.tip = still ? T.n - 1 : want(scrollY); s.q = clamp(scrollY / (s.pin || 1)); addEventListener('resize', later); document.fonts?.ready.then(later); addEventListener('load', later);
-  (function frame(now) { requestAnimationFrame(frame); if (document.hidden) return; s.dt = clamp((now - last) / 1000 || .016, .001, .05); last = now; s.t = now / 1000; s.y = clamp(scrollY, 0, 1e9);
+  (function frame(now) { requestAnimationFrame(frame); if (document.hidden || (window.stashCovered && warm > 2)) return; warm++; s.dt = clamp((now - last) / 1000 || .016, .001, .05); last = now; s.t = now / 1000; s.y = clamp(scrollY, 0, 1e9);
     const e = 1 - Math.exp(-s.dt * 9), was = T.tip; s.q = still ? 0 : lerp(s.q, clamp(s.y / (s.pin || 1)), e); T.tip = still ? T.n - 1 : lerp(T.tip, want(s.y), e); s.vel = lerp(s.vel, (T.tip - was) * 4 / s.dt, .15);
     plucks = plucks.filter(p => s.t - p.t0 < 3); for (const p of plucks) for (let k = 1; k < 7; k++) p.c[k] = Math.cos(6.2832 * p.hz * k * (s.t - p.t0)) * Math.exp(-(1.2 + .55 * k) * (s.t - p.t0));
     for (const c of [b, f]) { c.setTransform(s.D, 0, 0, s.D, 0, 0); c.clearRect(0, 0, s.W, s.H) } s.top = Math.min(0, s.pin - s.y); draw() })(0);

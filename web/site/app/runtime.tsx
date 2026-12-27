@@ -2,6 +2,7 @@
 
 // Everything on the page that moves. The HTML is server rendered; this wires it up and fetches the engines.
 import { useEffect, useState } from "react";
+import engines from "./engines.json";
 import { BUILDS } from "./facts";
 import { Vertices } from "./vertices";
 
@@ -12,19 +13,20 @@ declare global {
   interface Window {
     STASH: { device(): Device; ctaLabel(): string; toast(): void; notLive: string };
     SND?: { muted: boolean; live: number; st: Hero; wake(): void; toggle(): void; file(): void };
-    WAYS?: number[];
+    stashCovered?: boolean;
     stashStarted?: boolean;
   }
 }
 
 const loaded = new Map<string, Promise<void>>();
-function load(src: string, module = false) {
+function load(name: "page" | "thread" | "folder") {
+  const src = engines[name][0];
   let p = loaded.get(src);
   if (!p) {
     p = new Promise<void>((ok, fail) => {
       const s = document.createElement("script");
       s.src = src;
-      if (module) s.type = "module";
+      s.type = "module";
       s.onload = () => ok();
       s.onerror = () => {
         loaded.delete(src);
@@ -50,12 +52,34 @@ export function Runtime() {
     let hero: Hero = { phase: reduced ? "idle" : "intro", night: true };
     let atEnd = false, paused: boolean | null = null;
 
+    // the thread sets up once the intro is over, so it never costs the intro a frame; scrolling early starts it at once
+    let started = false;
+    const thread = () => {
+      if (started) return;
+      started = true;
+      load("page")
+        .then(() => load("thread"))
+        .then(() => {
+          // the folder is at the far end: fetch its engine when the browser has a moment
+          const folder = () => load("folder").catch(console.error);
+          if ("requestIdleCallback" in window) requestIdleCallback(folder, { timeout: 2000 });
+          else setTimeout(folder, 1000);
+        })
+        .catch((e) => {
+          started = false;
+          console.error(e);
+        });
+    };
+    setTimeout(thread, 6000); // in case the flight never reports
+
     // the flight tells us where it is; we fade it out as the thread takes over, and pause it once it is gone
     const scroll = () => {
       const q = Math.min(1, scrollY / (innerHeight * 0.14)), foot = end.getBoundingClientRect().top, gone = q >= 1;
       fly.style.opacity = String(1 - q);
       fly.style.visibility = gone ? "hidden" : "";
       if (window.SND) window.SND.live = Math.max(0, 1 - scrollY / (innerHeight * 0.9));
+      // while the flight covers the screen, the thread underneath has nothing to show and rests
+      window.stashCovered = scrollY <= 0;
       if (paused !== gone) {
         paused = gone;
         fly.contentWindow?.postMessage({ pause: gone }, location.origin);
@@ -69,18 +93,22 @@ export function Runtime() {
     };
     addEventListener("message", (e: MessageEvent<Hero>) => {
       if (e.source !== fly.contentWindow || !e.data?.stash) return;
+      const was = hero;
       hero = e.data;
       if (window.SND) window.SND.st = hero;
       if (hero.down) window.SND?.wake();
-      scroll();
+      if (hero.phase !== "intro") thread();
+      // it reports twenty times a second; only these change the bar
+      if (hero.phase !== was.phase || hero.night !== was.night || hero.dim !== was.dim || hero.to !== was.to) scroll();
     });
     fly.addEventListener("load", () => {
       paused = null;
       scroll();
     });
-    addEventListener("scroll", scroll, { passive: true });
+    addEventListener("scroll", () => (scroll(), thread()), { passive: true });
     addEventListener("resize", scroll);
     scroll();
+    if (reduced || scrollY > 0) thread();
 
     const label = () => {
       const muted = !!window.SND?.muted;
@@ -99,20 +127,11 @@ export function Runtime() {
       window.STASH.toast();
     });
 
-    (async () => {
-      await load("/scripts/base.js");
+    load("page").then(() => {
       document.querySelectorAll("[data-cta]").forEach((b) => (b.textContent = window.STASH.ctaLabel()));
-      await load("/scripts/sound.js");
       label();
       scroll();
-      window.WAYS = [5]; // "Snagged": the arrow pulls the red words out as thread
-      await load("/scripts/string.js");
-      await load("/scripts/thread.js", true);
-      // the folder is at the far end: fetch its engine once the top of the page is up and the browser has a moment
-      const folder = () => load("/scripts/folder.js", true).catch(console.error);
-      if ("requestIdleCallback" in window) requestIdleCallback(folder, { timeout: 2000 });
-      else setTimeout(folder, 1000);
-    })().catch(console.error);
+    }, console.error);
   }, []);
   return null;
 }
@@ -122,7 +141,7 @@ export function GetStash() {
   const [device, setDevice] = useState<Device>({ build: "android", label: "Android" });
   const [cta, setCta] = useState("Get stash");
   useEffect(() => {
-    load("/scripts/base.js").then(() => {
+    load("page").then(() => {
       setDevice(window.STASH.device());
       setCta(window.STASH.ctaLabel());
     }, console.error);

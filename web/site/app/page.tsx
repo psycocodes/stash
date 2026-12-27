@@ -1,4 +1,5 @@
 import ReactDOM from "react-dom";
+import engines from "./engines.json";
 import { FAQ, RULES, WAYS, WHY } from "./facts";
 import { GetStash, Runtime } from "./runtime";
 import { Vertices } from "./vertices";
@@ -65,6 +66,8 @@ const Flow = () => (
 
 export default function Home() {
   ReactDOM.preload("/fonts/archivo.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
+  // the hero frame needs these first; asking here saves it a round trip, and the thread shares the same three.js
+  engines.hero.forEach((src) => ReactDOM.preloadModule(src, { as: "script" }));
   return (
     <>
       <a className="skip" href="#why">Skip to content</a>
@@ -73,8 +76,6 @@ export default function Home() {
       <canvas id="shade" aria-hidden="true" />
       <canvas id="front" aria-hidden="true" />
       <canvas id="gl" aria-hidden="true" />
-      <div id="dark" aria-hidden="true" />
-      <canvas id="sheet" aria-hidden="true" />
 
       <header className="bar" id="bar">
         <div className="in">
@@ -245,9 +246,6 @@ export default function Home() {
           <a className="btn" href="#get" data-cta="">Get stash</a>
         </div>
       </footer>
-      <div className="pick" hidden>
-        <button type="button" tabIndex={-1} aria-pressed="true" />
-      </div>
       <Runtime />
     </>
   );
