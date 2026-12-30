@@ -1,5 +1,6 @@
 // The arrow tunnel and its dimensions. Runs in the hero frame. Recovered from the original bundle, so names are short.
 // While the frame is paused it holds requestAnimationFrame, so work wrapped in it waits until the hero is on screen.
+import { poseOf } from "./pose.js";
 import { WebGLRenderer as eo, CanvasTexture as $i, SRGBColorSpace as Be, Scene as _s, PerspectiveCamera as He, Mesh as tn, PlaneGeometry as xi, ShaderMaterial as en, BufferGeometry as Ye, BufferAttribute as Pe, DoubleSide as sn, WebGLRenderTarget as je, LineSegments as ys, Vector3 as U, LineBasicMaterial as Ji, Matrix4 as ce, Group as Bn, Quaternion as Qe } from "three";
 var Uh = window.STASH, Vs = Uh.RM, Je = (i) => document.querySelector(i), sv = Je("#stage"), rv = Je("#tunwrap"), dg = Je("#tun"), av = Je("#log"), ov = Je("#lc"), Fl = "#D42A1E", ro = (i, t = 0, e = 1) => i < t ? t : i > e ? e : i, Le = (i, t, e) => {
   let n = ro((e - i) / (t - i));
@@ -2944,8 +2945,12 @@ function _g() {
       }
     }
   }
+  window.__pose = () => {
+    const d = DIM[zTg >= 0 && zTp > 0.5 ? zTg : zCur];
+    return { ...poseOf(gt, e, { left: H.x, top: H.y, width: H.w, height: H.h }), l: d.l, f: d.f, s: d.s };
+  };
   function E(D, dk, at, q) {
-    if (D <= 0.01) return;
+    if (D <= 0.01 || window.__lift) return; // the page has the arrow now
     const st2 = dk.st || 0;
     gt.updateMatrixWorld();
     const fr = Math.floor(K), line = dk.l, face = dk.f, side = dk.s, lw = at * i * Math.min(1, 0.3 + zSr / 90) * (st2 === 4 ? 1.35 : 1);
@@ -3172,7 +3177,7 @@ function _g() {
     let at = D / 1e3, q = window.__ft5 != null ? window.__ft5 : (D - Pt) / 1e3 * 1.7;
     K += J * 8;
     let St = pg.getBoundingClientRect(), ct = so.getBoundingClientRect();
-    ne = 0, ke = Lt(ke, Math.abs(scrollY - re) / Math.max(J, 0.016) / vt, 0.2), re = scrollY, Ot === "land" && (ie = 1 - Le(0, 1, (D - se) / 800), ie <= 0 && (Ot = "idle"));
+    ne = 0, ke = Lt(ke, Math.abs((window.__sy || 0) - re) / Math.max(J, 0.016) / vt, 0.2), re = window.__sy || 0, Ot === "land" && (ie = 1 - Le(0, 1, (D - se) / 800), ie <= 0 && (Ot = "idle"));
     let nt = ie * ie * (3 - 2 * ie);
     H.x = Lt(ct.left, 0, nt), H.y = Lt(ct.top, 0, nt), H.w = Math.max(1, Lt(ct.width, mt, nt)), H.h = Math.max(1, Lt(ct.height, vt, nt));
     let Mt = H.y < vt && H.y + H.h > 0, It = Le(0.015, 0.3, ne), kt = Le(0.06, 0.3, ne) * (1 - Le(0.56, 0.72, ne)), we = Le(0.44, 0.58, ne), Se = Le(0.58, 0.68, ne), Re = Le(0.62, 0.88, ne);

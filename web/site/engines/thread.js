@@ -109,6 +109,12 @@ var nn = {
     },
     uCut: {
         value: 99
+    },
+    uF: {
+        value: [ .043, .043, .047 ]
+    },
+    uS: {
+        value: [ .17, .17, .18 ]
     }
 }, as = i => new Cs({
     color: "#dadde3",
@@ -121,7 +127,7 @@ var nn = {
 
 ri.onBeforeCompile = i => {
     Object.assign(i.uniforms, nn), i.vertexShader = i.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vL; varying vec3 vLN;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvL = position; vLN = normal;"), 
-    i.fragmentShader = i.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vL; varying vec3 vLN; uniform float uY, uDir, uHot, uSoft, uCut;").replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vL.y > uCut + .12 * sin(vL.x * 23.) * sin(vL.z * 19. + vL.y * 7.)) discard;").replace("#include <dithering_fragment>", "#include <dithering_fragment>\n    float e = uDir * (vL.y - uY) + .05 * sin(vL.x * 9.) ; float br = fract(sin(floor(vL.y * 150.) * 12.99 + floor(vL.x * 2.3) * 4.1) * 43758.5); gl_FragColor.rgb *= .93 + .1 * br; vec3 flat_ = abs(vLN.z) > .7 ? vec3(.043,.043,.047) : vec3(.17,.17,.18);\n    gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, flat_, smoothstep(-.03, .03, e)), flat_, uSoft); gl_FragColor.rgb += vec3(1., .22, .12) * uHot * exp(-e * e * 26.);");
+    i.fragmentShader = i.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vL; varying vec3 vLN; uniform float uY, uDir, uHot, uSoft, uCut; uniform vec3 uF, uS;").replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vL.y > uCut + .12 * sin(vL.x * 23.) * sin(vL.z * 19. + vL.y * 7.)) discard;").replace("#include <dithering_fragment>", "#include <dithering_fragment>\n    float e = uDir * (vL.y - uY) + .05 * sin(vL.x * 9.) ; float br = fract(sin(floor(vL.y * 150.) * 12.99 + floor(vL.x * 2.3) * 4.1) * 43758.5); gl_FragColor.rgb *= .93 + .1 * br; vec3 flat_ = abs(vLN.z) > .7 ? uF : uS;\n    gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, flat_, smoothstep(-.03, .03, e)), flat_, uSoft); gl_FragColor.rgb += vec3(1., .22, .12) * uHot * exp(-e * e * 26.);");
 };
 
 var Ui = new Un, Ae = new Un;
@@ -646,9 +652,22 @@ os.renderOrder = -5;
 
 hn.add(os);
 
-var cn = xe("#sheet"), jt = cn?.getContext("2d") || {}, wn = document.createElement("canvas");
+var bd = () => he.slim ? 8 : 11;
 
-var bd = () => he.slim ? 10 : 15;
+// The arrow is handed over as a pose (see pose.js): it leaves the tunnel from wherever it is there, and ends on the folder.
+var flyEl = xe("#fly"), copyEl = xe(".copy"), landed = 0, landing = !1, qa = new sn, ca = new N, ink = new Gt, hex = c => [ 1, 3, 5 ].map(k => parseInt(c.slice(k, k + 2), 16) / 255);
+var lift = on => {
+    let w = flyEl.contentWindow;
+    if (window.stashLift === on || !w?.__pose) return;
+    window.stashLift = w.__lift = on, Hs.classList.toggle("lift", on), w.document.documentElement.classList.toggle("lift", on);
+};
+// move the arrow k of the way from where it is to pose p
+var toward = (p, k, i, t) => {
+    be = ot(be, p.B, k);
+    Ui.position.add(ca.set(0, -3 * Ui.scale.x, 0).applyQuaternion(Ae.quaternion)).lerp(ca.set(p.x - i / 2, t / 2 - p.y, 0), k);
+    Ui.scale.setScalar(ot(Ui.scale.x, p.S, k)), Ae.quaternion.slerp(qa.fromArray(p.q), k);
+    Ui.position.sub(ca.set(0, -3 * Ui.scale.x, 0).applyQuaternion(Ae.quaternion)), Ae.position.set(0, -3, 0).applyQuaternion(Ae.quaternion);
+};
 
 var Vn = new se, qc = new se, Hn = new N, ns = new N, si = new sn, hl = new sn, ul = new N(0, 1, 0), Gn = (new N(1, 1, 1), 
 (i, t, e) => {
@@ -659,22 +678,7 @@ K.run(function E_() {
     let {W: i, H: t, slim: e} = he;
     !function() {
         let {W: i, H: t} = he;
-        cn && function() {
-            let {W: i, H: t} = he, e = Math.min(devicePixelRatio || 1, 2);
-            cn.width = i * e, cn.height = t * e, cn.style.width = i + "px", cn.style.height = t + "px", 
-            wn.width = i * e, wn.height = t * e;
-            let n = wn.getContext("2d"), s = ce(.114 * i, 54, 176), r = Math.min(1132, i - 48), a = [];
-            n.setTransform(e, 0, 0, e, 0, 0), n.font = `820 ${s}px ArchivoX`, n.textAlign = "center", 
-            n.textBaseline = "alphabetic", n.fillStyle = "#111110";
-            let o = "";
-            for (let c of "EVERY SITE HAD ITS OWN WAY. NOW THERE'S ONE.".split(" ")) {
-                let h = o ? o + "  " + c : c;
-                n.measureText(h).width > r && o ? (a.push(o), o = c) : o = h;
-            }
-            a.push(o);
-            let l = .9 * s;
-            a.forEach((c, h) => n.fillText(c, i / 2, .5 * t + (h - (a.length - 1) / 2) * l + .36 * s));
-        }(), He.setPixelRatio(Math.min(devicePixelRatio || 1, 2)), He.setSize(i, t, !1), 
+        He.setPixelRatio(Math.min(devicePixelRatio || 1, 2)), He.setSize(i, t, !1), 
         dl.style.width = i + "px", dl.style.height = t + "px", be = 1.55 * t, rs.aspect = i / t, 
         rs.fov = 2 * Math.atan(t / 2 / be) * 57.29578, rs.position.z = be, rs.updateProjectionMatrix(), 
         ss.width = i / 2, ss.height = t / 2, ss.style.width = i + "px", ss.style.height = t + "px";
@@ -682,22 +686,18 @@ K.run(function E_() {
     fd();
     let s = [ {
         x: i / 2,
-        y: 1.62 * t + .43 * t - 3 * bd(),
-        s: 1.62 * t,
+        y: he.pin + 1.62 * t + .43 * t - 3 * bd(),
+        s: he.pin + 1.62 * t,
         node: 1
     } ];
+    // it hangs straight down in front of the wall until the wall is done
+    let wall = zc(xe("#why"));
     s.push({
         x: i / 2,
-        y: s[0].y + .16 * t
-    }), Bi(".calm").filter(a => a.offsetParent).forEach((a, o) => {
-        let l = zc(a), c = o % 2 ? -1 : 1;
-        s.push({
-            x: i / 2 + c * i * (e ? .33 : .1),
-            y: l.y + .5 * l.h,
-            s: l.y + .5 * l.h - .5 * t,
-            node: 1
-        });
-    }), E_.z = -1, Bi(".stitch,.via").filter(a => a.offsetParent).forEach(a => {
+        y: Math.max(s[0].y + .16 * t, wall.y + wall.h - .56 * t),
+        s: wall.y + wall.h - t,
+        node: 1
+    }), E_.z = 0, Bi(".stitch,.via").filter(a => a.offsetParent).forEach(a => {
         let l = zc(a);
         if (a.classList.contains("via")) {
             s.push({
@@ -723,23 +723,18 @@ K.run(function E_() {
     s.push({
         x: i / 2,
         y: r.y + .2 * r.h,
-        s: K.root.scrollHeight - t - 4,
+        s: K.root.scrollHeight - 1.2 * t,
         node: 1
     }), p_(s), Gs = [], s.forEach((a, o) => {
         for (let l = a.i; l < (s[o + 1]?.i ?? a.i + 1); l++) Gs[l] = a.under ? 1 : 0;
     });
 }, () => {
-    let {W: i, H: t, t: e, slim: n} = he, r = he.y / t;
+    let {W: i, H: t, t: e, slim: n} = he, r = (he.y - he.pin) / t;
     P = Zc && !ln ? ot(P, r, 1 - Math.exp(10 * -he.dt)) : r, Zc = !0;
-    let a = fd(), o = bd(), l = ln ? 0 : e, h = 1 - G(P, .25, .95);
-    if (h > .01) {
-        zt.save(), K.rails(i / 2, .53 * t, h, .5 * t), K.rings(i / 2, .53 * t, .5 * t, .16 * l), 
-        zt.globalCompositeOperation = "destination-in";
-        let C = zt.createLinearGradient(0, .5 * t, 0, t);
-        C.addColorStop(0, `rgba(0,0,0,${h})`), C.addColorStop(1, "rgba(0,0,0,0)"), zt.fillStyle = C, 
-        zt.fillRect(0, 0, i, t), zt.restore();
-    }
-    let u = G(P, .14, .58), f = G(P, .42, .86), _ = G(P, 1.32, 1.62 + .1), y = al.tip, m = a.size * ot(1, n ? 1.08 : 1.16, u), S = ot(m, o, _), T = t * ot(.36 * u, .055, _), R = t * (ot(a.y / t, .43, G(P, .2, .85)) + 0), b = i / 2, d = R - 3 * S, E = ot(.52, .5, u) + (ln ? 0 : .09 * Math.sin(.8 * e)) + 6.2832 * G(P, .3, 1.3), O = ot(.3, .16, u) + .04 * Math.sin(.6 * l), D = 0, X = 0;
+    let a = fd(), o = bd(), l = ln ? 0 : e, pop = G(P, .02, .24) * (1 - G(P, .26, .75));
+    lift(!ln && P > .002);
+    let from = window.stashLift && P < .6 ? flyEl.contentWindow.__pose() : null, held = 1 - G(P, 0, .5);
+    let u = G(P, .14, .58), f = G(P, .42, .86), _ = G(P, 1.32, 1.62 + .1), y = al.tip, m = a.size * (ot(1, n ? 1.08 : 1.16, u) + .5 * pop), S = ot(m, o, _), T = t * ot(.36 * u + .2 * pop, .055, _), R = t * (ot(a.y / t, .43, G(P, .2, .85)) + 0), b = i / 2, d = R - 3 * S, E = ot(.52, .5, u) + (ln ? 0 : .09 * Math.sin(.8 * e)) + 6.2832 * G(P, .3, 1.3), O = ot(.3, .16, u) + .04 * Math.sin(.6 * l), D = 0, X = 0;
     ce((P - .88) / .36);
     if (y > 0) {
         let C = ni(y), F = ni(Math.max(0, y - 5)), L = ni(Math.min(al.n - 1, y + 7)), j = G(y, 0, 40);
@@ -753,30 +748,41 @@ K.run(function E_() {
     nn.uDir.value = 1, nn.uY.value = ot(-3.4, 3.4, f), nn.uHot.value = .9 * Math.sin(Math.PI * f);
     nn.uSoft.value = 0;
     xe(".copy");
+    he.nib = null;
+    be = 1.55 * t;
+    let le = ln ? 0 : 0 * Math.cos(26 * (e - -9)) * Math.exp(5 * -(e - -9)), pe = 1 - T / be;
+    d += .7 * le * (y > 0 ? .2 : 1), Ui.position.set((b - i / 2) * pe, -(d - t / 2) * pe, T), 
+    Ui.scale.set(1 * S, 1 * S, 1 * S), Ui.rotation.set(0, 0, D), si.setFromAxisAngle(Hn.set(1, 0, 0), O).multiply(hl.setFromAxisAngle(ul, E)), 
+    Ui.rotation.set(0, 0, 0), Ae.quaternion.setFromAxisAngle(Hn.set(0, 0, 1), D).multiply(si), Ae.position.set(0, -3, 0).applyQuaternion(Ae.quaternion);
+    if (from) {
+        toward(from, held, i, t);
+        ink.set(from.l);
+        let k = held * held, dye = (a, b) => hex(b).map((v, j) => ot(a[j], v, k));
+        nn.uF.value = dye([ .043, .043, .047 ], from.f), nn.uS.value = dye([ .17, .17, .18 ], from.s);
+        Vs.set(is).lerp(ink, k);
+        copyEl.style.opacity = flyEl.contentDocument.documentElement.classList.contains("blitz") ? 0 : 1;
+    } else Vs.set(is);
+    // at the foot of the page it lets go of the thread and lands on the folder
+    let dock = window.stashDock?.(), low = he.y > K.root.scrollHeight - t * 1.12;
+    if (dock && low !== landing) landing = low, low && K.pluck(Math.max(0, y - 160), y, y - 30, 26, -14);
+    landed = ln ? +!!dock : ce(landed + (landing && dock ? 1 : -1.6) * he.dt / 1.1);
+    let k1 = landed < .5 ? 4 * landed ** 3 : 1 - (2 - 2 * landed) ** 3 / 2;
+    if (landed > 0 && dock) dock.S *= 1 + .9 * Math.sin(Math.PI * k1), toward(dock, k1, i, t);
+    if (landed >= 1 && !window.stashLanded && !ln) window.SND?.file(), window.stashBump?.();
+    window.stashLanded = landed >= 1;
+    rs.position.z = be, rs.fov = 2 * Math.atan(t / 2 / be) * 57.29578, rs.updateProjectionMatrix();
+    let seen = C => (C = 1 - C.z / be, [ i / 2 + Ui.position.x / C, t / 2 - Ui.position.y / C ]);
+    if (from) [ b, d ] = seen(Ui.position);
     {
         let C = xe("#one"), F = C.getBoundingClientRect(), L = ce((P - .2) / .4);
         if (C.style.setProperty("--u", 100 * L + "%"), Gn("snag", L > 0, () => K.note(560, 60)), 
         P >= 1) pt = 1e4; else if (L > 0) {
-            let j = 1 - G(P, .5, .98), Z = G(P, .22, .6), W = ot(F.left + F.width * L, b, G(P, .56, .98)), v = F.top + F.height * (.55 + (L < 1 ? .26 * Math.sin(52 * L) : 0)), x = d + 6 * S * (1 - Z) + 4, A = j * t * .17;
+            let j = 1 - G(P, .5, .98), Z = G(P, .22, .6), W = ot(F.left + F.width * L, b, G(P, .56, .98)), v = F.top + F.height * (.55 + (L < 1 ? .26 * Math.sin(52 * L) : 0)), x = d + 6 * Ui.scale.x * (1 - Z) + 4, A = j * t * .17;
             Pt = [ [ W, v ], [ W + .7 * A * Math.sin(9 * P + 1), v + .9 * A ], [ b - 1.5 * A * Math.sin(3 * Z), x - .5 * A ], [ b, x ] ], 
             Pt.plain = 1;
         }
     }
-    if (cn) {
-        jt.setTransform(1, 0, 0, 1, 0, 0);
-        let C = !1;
-        (C || jt.used) && jt.clearRect(0, 0, cn.width, cn.height), jt.used = C;
-    }
-    he.nib = null;
-    let le = ln ? 0 : 0 * Math.cos(26 * (e - -9)) * Math.exp(5 * -(e - -9)), pe = 1 - T / be;
-    d += .7 * le * (y > 0 ? .2 : 1), Ui.position.set((b - i / 2) * pe, -(d - t / 2) * pe, T), 
-    Ui.scale.set(1 * S, 1 * S, 1 * S), Ui.rotation.set(0, 0, D), si.setFromAxisAngle(Hn.set(1, 0, 0), O).multiply(hl.setFromAxisAngle(ul, E)), 
-    Ae.quaternion.copy(si), Ae.position.set(0, -3, 0).applyQuaternion(si), ol.forEach((C, F) => {
-        C.userData;
-        C.matrix.identity();
-        C.matrixWorldNeedsUpdate = !0;
-    });
-    $c.length;
+    window.stashTip = [ i / 2 + (Ui.position.x + Ae.position.x * Ui.scale.x) / pe, t / 2 - (Ui.position.y + Ae.position.y * Ui.scale.x) / pe, Ui.scale.x ];
     Je.forEach((C, F) => {
         let L = C.thin ? .011 : .029;
         Hn.copy(C.m), si.copy(C.q);
@@ -814,8 +820,8 @@ K.run(function E_() {
     vn.setTransform(.5, 0, 0, .5, 0, 0), vn.clearRect(0, 0, i, t);
     let Te = G(T / t, .01, .12) * (X ? 0 : 1);
     G(0);
-    if (ss.style.filter = `blur(${ot(1.5 + .035 * T, .3, G(0, .35, .95)).toFixed(1)}px)`, 
-    ss.style.opacity = 1, Te > .01) {
+    if (ss.style.filter = `blur(${(7 + .13 * T).toFixed(1)}px)`, 
+    ss.style.opacity = .55 * (1 - k1), Te > .01) {
         let C = G(0, .12, .6);
         vn.fillStyle = vn.strokeStyle = `rgba(${0 | ot(4, 212, C)},${0 | ot(4, 42, C)},${0 | ot(5, 30, C)},${ot(.86 * Te, 1, C)})`;
         let F = .3, L = .42, j = Z => [ i / 2 + Z.x + Z.z * F, t / 2 - Z.y + Z.z * L ];
@@ -858,7 +864,7 @@ K.run(function E_() {
         }
     }
     if (y > 0) {
-        let C = 0, F = y;
+        let C = 0, F = Math.max(1, y - 34 * k1); // the freed end springs back up
         for (;C < F; ) {
             let L = Gs[Math.floor(C)] || 0, j = C;
             for (;j < F && (Gs[Math.floor(j)] || 0) === L; ) j++;

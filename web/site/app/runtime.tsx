@@ -3,6 +3,7 @@
 // Everything on the page that moves. The HTML is server rendered; this wires it up and fetches the engines.
 import { useEffect, useState } from "react";
 import engines from "./engines.json";
+import { Icon } from "./art";
 import { BUILDS } from "./facts";
 import { Vertices } from "./vertices";
 
@@ -12,14 +13,15 @@ type Hero = { stash?: 1; phase: string; night: boolean; down?: boolean; dim?: nu
 declare global {
   interface Window {
     STASH: { device(): Device; ctaLabel(): string; toast(): void; notLive: string };
-    SND?: { muted: boolean; live: number; st: Hero; wake(): void; toggle(): void; file(): void };
+    SND?: { muted: boolean; live: number; st: Hero; wake(): void; toggle(): void };
     stashCovered?: boolean;
     stashStarted?: boolean;
+    __sy?: number;
   }
 }
 
 const loaded = new Map<string, Promise<void>>();
-function load(name: "page" | "thread" | "folder") {
+function load(name: "page" | "thread" | "wall" | "folder") {
   const src = engines[name][0];
   let p = loaded.get(src);
   if (!p) {
@@ -47,10 +49,10 @@ export function Runtime() {
     window.stashStarted = true;
 
     const $ = <T extends Element = HTMLElement>(q: string) => document.querySelector(q) as unknown as T;
-    const bar = $("#bar"), fly = $<HTMLIFrameElement>("#fly"), snd = $<HTMLButtonElement>("#snd"), end = $("#end");
+    const bar = $("#bar"), sec = $("#hero"), fly = $<HTMLIFrameElement>("#fly"), snd = $<HTMLButtonElement>("#snd");
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let hero: Hero = { phase: reduced ? "idle" : "intro", night: true };
-    let atEnd = false, paused: boolean | null = null;
+    let paused: boolean | null = null;
 
     // the thread sets up once the intro is over, so it never costs the intro a frame; scrolling early starts it at once
     let started = false;
@@ -58,7 +60,7 @@ export function Runtime() {
       if (started) return;
       started = true;
       load("page")
-        .then(() => load("thread"))
+        .then(() => Promise.all([load("thread"), load("wall")]))
         .then(() => {
           // the folder is at the far end: fetch its engine when the browser has a moment
           const folder = () => load("folder").catch(console.error);
@@ -72,24 +74,23 @@ export function Runtime() {
     };
     setTimeout(thread, 6000); // in case the flight never reports
 
-    // the flight tells us where it is; we fade it out as the thread takes over, and pause it once it is gone
+    // the flight stays put for the first third of a screen; then the thread lifts the arrow out and the tunnel scrolls away
     const scroll = () => {
-      const q = Math.min(1, scrollY / (innerHeight * 0.14)), foot = end.getBoundingClientRect().top, gone = q >= 1;
-      fly.style.opacity = String(1 - q);
+      const pin = sec.offsetHeight - innerHeight, p = (scrollY - pin) / innerHeight, gone = p >= 0.95;
+      const out = Math.min(1, Math.max(0, p / 0.9));
+      fly.style.setProperty("--out", String(out));
       fly.style.visibility = gone ? "hidden" : "";
-      if (window.SND) window.SND.live = Math.max(0, 1 - scrollY / (innerHeight * 0.9));
+      if (fly.contentWindow) fly.contentWindow.__sy = scrollY; // it speeds up as you scroll
+      if (window.SND) window.SND.live = Math.min(1, Math.max(0, 1 - p / 0.9));
       // while the flight covers the screen, the thread underneath has nothing to show and rests
-      window.stashCovered = scrollY <= 0;
+      window.stashCovered = scrollY <= pin * 0.8;
       if (paused !== gone) {
         paused = gone;
         fly.contentWindow?.postMessage({ pause: gone }, location.origin);
       }
-      bar.classList.toggle("hide", hero.phase === "intro" && q < 0.1);
-      bar.classList.toggle("solid", scrollY > innerHeight * 0.8 || (hero.dim ?? 0) > 0 || (hero.to ?? 0) > 0);
-      bar.classList.toggle("paper", foot < 58 || (q < 0.5 && !hero.night));
-      const bottom = scrollY + innerHeight > document.documentElement.scrollHeight - 30;
-      if (bottom && !atEnd) window.SND?.file();
-      atEnd = bottom;
+      bar.classList.toggle("hide", hero.phase === "intro" && scrollY < 10);
+      bar.classList.toggle("solid", p > 0.8 || (hero.dim ?? 0) > 0 || (hero.to ?? 0) > 0);
+      bar.classList.toggle("paper", p < 0.1 && !hero.night);
     };
     addEventListener("message", (e: MessageEvent<Hero>) => {
       if (e.source !== fly.contentWindow || !e.data?.stash) return;
@@ -150,21 +151,15 @@ export function GetStash() {
   return (
     <>
       <div className="head">
-        <div>
-          <p className="no">Get stash</p>
-          <h2 className="stitch" id="get-h">Take it.</h2>
-        </div>
-        <p id="gnote">
-          {device.note && `${device.note} `}These are private test builds. Downloads open with the first public release.
-        </p>
+        <h2 className="stitch" id="get-h">Take it.</h2>
+        <p id="gnote">{device.note ?? "Test builds. Downloads open with the first release."}</p>
       </div>
       <i className="via h l" />
       <div className="cells c4" id="builds">
         <div className="cell pad mine">
           <Vertices />
-          <p>For this device</p>
-          <h3>{mine ? mine.name : "No build yet"}</h3>
-          <p>{mine ? `${mine.what}.` : device.note}</p>
+          {mine && <Icon id={mine.id} />}
+          <h3>{mine ? mine.name : "No Mac build yet"}</h3>
           {mine && (
             <a className="btn" href="#get" data-get="">
               {cta}
@@ -174,19 +169,14 @@ export function GetStash() {
         {BUILDS.filter((b) => b !== mine).map((b) => (
           <a key={b.id} className="cell pad build" href="#get" data-get="">
             <Vertices />
+            <Icon id={b.id} />
             <b>{b.name}</b>
-            <small>{b.what}</small>
-            <span>
+            <small>
               {b.file}
               {b.size && `, ${b.size}`}
-            </span>
+            </small>
           </a>
         ))}
-        <div className="cell pad build">
-          <Vertices />
-          <b>Mac</b>
-          <small>No Mac build yet.</small>
-        </div>
       </div>
     </>
   );

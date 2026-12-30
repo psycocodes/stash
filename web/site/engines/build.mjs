@@ -10,7 +10,7 @@ await rm(new URL("public/engine", site), { recursive: true, force: true });
 
 const { metafile } = await build({
   absWorkingDir: decodeURIComponent(site.pathname),
-  entryPoints: ["page", "thread", "folder", "hero"].map((n) => `engines/${n}.js`),
+  entryPoints: ["page", "thread", "wall", "folder", "hero"].map((n) => `engines/${n}.js`),
   outdir: "public/engine",
   entryNames: "[name]-[hash]",
   chunkNames: "[name]-[hash]",

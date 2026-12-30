@@ -1,6 +1,7 @@
 // The folder in the footer. Recovered from the original bundle, so names are short.
-import { WebGLRenderer as to, ACESFilmicToneMapping as Fs, Scene as Oi, PMREMGenerator as Ji, Mesh as Se, BoxGeometry as qn, MeshBasicMaterial as $e, BackSide as Ie, PlaneGeometry as on, Color as jt, DirectionalLight as Ds, AmbientLight as Ns, PerspectiveCamera as Oe, Shape as ki, MeshPhysicalMaterial as Hi, Group as an, ExtrudeGeometry as Vi, CanvasTexture as Xn, SRGBColorSpace as we, CylinderGeometry as ys, LinearFilter as Ce, Vector3 as F, MathUtils as Ja } from "three";
-var Bl = window.STASH, v0 = Bl.RM, Fn = document.getElementById("stage"), gi = document.getElementById("now"), tu = document.getElementById("count"), jn = () => innerWidth < 720, qe;
+import { poseOf } from "./pose.js";
+import { WebGLRenderer as to, ACESFilmicToneMapping as Fs, Scene as Oi, PMREMGenerator as Ji, Mesh as Se, BoxGeometry as qn, MeshBasicMaterial as $e, BackSide as Ie, PlaneGeometry as on, Color as jt, DirectionalLight as Ds, AmbientLight as Ns, PerspectiveCamera as Oe, Shape as ki, MeshPhysicalMaterial as Hi, Group as an, ExtrudeGeometry as Vi, CanvasTexture as Xn, SRGBColorSpace as we, Object3D as O3, LinearFilter as Ce, Vector3 as F, MathUtils as Ja } from "three";
+var Bl = window.STASH, v0 = Bl.RM, Fn = document.getElementById("stage"), jn = () => innerWidth < 720, qe;
 try {
   qe = new to({ antialias: true, alpha: true, powerPreference: "high-performance" });
 } catch {
@@ -30,7 +31,7 @@ function y0() {
     } else at.lineTo(St + E, L + tt), at.quadraticCurveTo(St, L + tt, St, L + tt - E);
     return at.lineTo(St, L + E), at.quadraticCurveTo(St, L, St + E, L), at;
   }
-  let d = { depth: c, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 4, curveSegments: 14 }, u = new Hi({ color: 855568, roughness: 0.5, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.16, envMapIntensity: 1 }), p = new Hi({ color: 1579292, roughness: 0.42, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1 }), _ = new an();
+  let d = { depth: c, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 4, curveSegments: 14 }, u = new Hi({ color: 0x1b1c20, roughness: 0.5, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.16, envMapIntensity: 1 }), p = new Hi({ color: 0x26272c, roughness: 0.38, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1 }), _ = new an();
   i.add(_);
   let M = new Se(new Vi(h(s, r, a, true), d), u);
   M.position.z = -0.22, _.add(M);
@@ -50,22 +51,20 @@ function y0() {
     let at = new Se(new on(s - 0.1, A - 0.1), new $e({ map: ot, transparent: true, depthWrite: false, toneMapped: false }));
     at.position.z = c + 0.03, w.add(at);
   }
-  let T = new ys(0.045, 0.045, 0.03, 20);
-  T.rotateX(Math.PI / 2);
-  let C = new $e({ color: 10481892, toneMapped: false });
-  for (let [K, tt] of Bl.ARW) {
-    let E = new Se(T, C);
-    E.position.set(s / 2 - 0.62 + K * 0.12, A / 2 - 0.42 - tt * 0.12, c + 0.04), w.add(E);
-  }
+  // the arrow lands here; the thread engine draws it, so it only needs to know where this is
+  let T = new O3(), thud = 0;
+  T.scale.setScalar(0.17), T.position.set(0, 0, c + 0.11), w.add(T);
+  window.stashDock = () => poseOf(T, n, Fn.getBoundingClientRect());
+  window.stashBump = () => (thud = 1);
   let b = document.createElement("canvas");
   b.width = b.height = 128;
   {
     let K = b.getContext("2d"), tt = K.createRadialGradient(64, 64, 0, 64, 64, 64);
-    tt.addColorStop(0, "rgba(20,18,14,.5)"), tt.addColorStop(0.55, "rgba(20,18,14,.16)"), tt.addColorStop(1, "rgba(20,18,14,0)"), K.fillStyle = tt, K.fillRect(0, 0, 128, 128);
+    tt.addColorStop(0, "rgba(237,235,229,.17)"), tt.addColorStop(0.5, "rgba(237,235,229,.05)"), tt.addColorStop(1, "rgba(237,235,229,0)"), K.fillStyle = tt, K.fillRect(0, 0, 128, 128);
   }
   let f = new Se(new on(6.2, 1.6), new $e({ map: new Xn(b), transparent: true, depthWrite: false, toneMapped: false }));
   f.rotation.x = -Math.PI / 2, i.add(f);
-  let y = [{ k: "video", site: "youtube.com", w: 1.5, h: 0.85, img: "ocean", dur: "3:42", folder: "YouTube" }, { k: "photo", site: "pinterest.com", w: 0.9, h: 1.18, img: "forest", folder: "Pinterest" }, { k: "post", site: "x.com", w: 1.05, h: 1.12, img: "ink", folder: "X" }, { k: "audio", site: "soundcloud.com", w: 1, h: 1, img: "aurora", folder: "Music" }, { k: "gif", site: "giphy.com", w: 0.95, h: 0.95, img: "bokeh", folder: "GIFs" }, { k: "video", site: "reddit.com", w: 1.5, h: 0.85, img: "lagoon", dur: "0:58", folder: "Reddit" }, { k: "photo", site: "instagram.com", w: 0.92, h: 1.15, img: "glass", folder: "Instagram" }, { k: "audio", site: "bandcamp.com", w: 1, h: 1, img: "ink", folder: "Music" }, { k: "video", site: "vimeo.com", w: 1.5, h: 0.85, img: "aurora", dur: "12:05", folder: "Vimeo" }, { k: "video", site: "tiktok.com", w: 0.8, h: 1.4, img: "glass", dur: "0:21", folder: "TikTok" }, { k: "photo", site: "tumblr.com", w: 0.9, h: 1.18, img: "bokeh", folder: "Tumblr" }, { k: "post", site: "bsky.app", w: 1.05, h: 1.12, img: "lagoon", folder: "Bluesky" }], U = {}, R = (K) => U[K] || (U[K] = new Promise((tt) => {
+  let y = [{ k: "video", site: "youtube.com", w: 1.5, h: 0.85, img: "ocean", dur: "3:42" }, { k: "photo", site: "pinterest.com", w: 0.9, h: 1.18, img: "forest" }, { k: "post", site: "x.com", w: 1.05, h: 1.12, img: "ink" }, { k: "audio", site: "soundcloud.com", w: 1, h: 1, img: "aurora" }, { k: "gif", site: "giphy.com", w: 0.95, h: 0.95, img: "bokeh" }, { k: "video", site: "reddit.com", w: 1.5, h: 0.85, img: "lagoon", dur: "0:58" }, { k: "photo", site: "instagram.com", w: 0.92, h: 1.15, img: "glass" }, { k: "audio", site: "bandcamp.com", w: 1, h: 1, img: "ink" }, { k: "video", site: "vimeo.com", w: 1.5, h: 0.85, img: "aurora", dur: "12:05" }, { k: "video", site: "tiktok.com", w: 0.8, h: 1.4, img: "glass", dur: "0:21" }, { k: "photo", site: "tumblr.com", w: 0.9, h: 1.18, img: "bokeh" }, { k: "post", site: "bsky.app", w: 1.05, h: 1.12, img: "lagoon" }], U = {}, R = (K) => U[K] || (U[K] = new Promise((tt) => {
     let E = new Image();
     E.onload = () => tt(E), E.onerror = () => tt(null), E.src = "img/" + K + ".webp";
   }));
@@ -123,7 +122,6 @@ function y0() {
       i.add(E), O.push({ m: E, K: tt, a: K / H * Math.PI * 2, state: "orbit", t: 0, fade: 1 });
     }
   }
-  let X = 0;
   function nt(K, tt, E) {
     return E.set(Math.cos(K) * tt.rx, tt.y + Math.sin(K) * tt.rz * Math.sin(tt.tilt) * 2.2, Math.sin(K) * tt.rz);
   }
@@ -136,9 +134,6 @@ function y0() {
       St < E && (E = St, tt = ot);
     }
     tt && (tt.state = "fly", tt.t = 0, tt.from = tt.m.position.clone(), tt.rot = tt.m.rotation.clone(), pt = tt);
-  }
-  function kt(K) {
-    X++, tu && (tu.textContent = X), gi && (gi.innerHTML = `<b>${K.K.k}</b> from ${K.K.site} <span>\u2192 Vault/${K.K.folder}</span>`, gi.classList.remove("pop"), gi.offsetWidth, gi.classList.add("pop"));
   }
   let le = 0, zt = 0, Jt = false, ie = 0, j = 0;
   Fn.addEventListener("pointerdown", (K) => {
@@ -182,9 +177,10 @@ function y0() {
       let at = Math.min(ot.t, 1), St = at < 0.5 ? 2 * at * at : 1 - Math.pow(-2 * at + 2, 2) / 2;
       Et.copy(ot.from), Ht.set(ot.from.x * 0.35, jn() ? 3.6 : 3.3, 0.9), Y.set(_.position.x, _.position.y + 0.15, 0.05);
       let L = 1 - St;
-      ot.m.position.set(L * L * Et.x + 2 * L * St * Ht.x + St * St * Y.x, L * L * Et.y + 2 * L * St * Ht.y + St * St * Y.y, L * L * Et.z + 2 * L * St * Ht.z + St * St * Y.z), ot.m.rotation.set(ot.rot.x * (1 - St), ot.rot.y * (1 - St) + le * St, ot.rot.z * (1 - St)), ot.m.scale.setScalar(Ja.lerp(ot.m.scale.x, 0.55 * (jn() ? 0.8 : 1), 0.08)), Rt = Math.max(Rt, Ja.smoothstep(at, 0.35, 0.75)), at > 0.9 && (ot.m.material.opacity = 1 - (at - 0.9) / 0.1), at >= 1 && (ot.state = "orbit", ot.fade = 0, ot.m.material.opacity = 0, ot.a = -q + Math.PI * 0.5, kt(ot), pt = null, Bt = Gt + (jn() ? 1.1 : 0.9));
+      ot.m.position.set(L * L * Et.x + 2 * L * St * Ht.x + St * St * Y.x, L * L * Et.y + 2 * L * St * Ht.y + St * St * Y.y, L * L * Et.z + 2 * L * St * Ht.z + St * St * Y.z), ot.m.rotation.set(ot.rot.x * (1 - St), ot.rot.y * (1 - St) + le * St, ot.rot.z * (1 - St)), ot.m.scale.setScalar(Ja.lerp(ot.m.scale.x, 0.55 * (jn() ? 0.8 : 1), 0.08)), Rt = Math.max(Rt, Ja.smoothstep(at, 0.35, 0.75)), at > 0.9 && (ot.m.material.opacity = 1 - (at - 0.9) / 0.1), at >= 1 && (ot.state = "orbit", ot.fade = 0, ot.m.material.opacity = 0, ot.a = -q + Math.PI * 0.5, pt = null, Bt = Gt + (jn() ? 1.1 : 0.9));
     }
     !pt && Gt > Bt && yt(Gt), pt || (Rt = Math.max(0, Rt - K * 2.2));
+    thud *= Math.exp(-K * 6), _.position.y -= thud * 0.16, _.rotation.x += thud * 0.12;
     let E = 0.5 * Rt;
     g.rotation.x += (E - g.rotation.x) * (pt ? 0.2 : 0.14), qe.render(i, n);
   }
@@ -192,7 +188,7 @@ function y0() {
     if (document.documentElement.classList.add("ready"), v0) {
       $t(0), g.rotation.x = 0.14;
       for (let K of O) K.fade = 1, K.m.material.opacity = 1;
-      $t(0), gi && (gi.innerHTML = "<b>video</b> from youtube.com <span>\u2192 Vault/YouTube</span>");
+      $t(0);
       return;
     }
     Bl.whenVisible(Fn, () => {
