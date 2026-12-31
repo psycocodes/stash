@@ -32,7 +32,7 @@ if (Get-Command gh -ErrorAction SilentlyContinue) {
 function Get-Asset($Name) {
   $to = Join-Path $Tmp $Name
   if ($Gh) {
-    # gh reaches the releases while the repository is private; anyone else needs it to be public.
+    # gh, when signed in, is not held up by GitHub's limit for anonymous downloads.
     $pick = @(); if ($env:STASH_VERSION) { $pick = @($env:STASH_VERSION) }
     gh release download @pick -R $Repo -p $Name -D $Tmp
     if ($LASTEXITCODE -ne 0) { throw "Could not download $Name" }

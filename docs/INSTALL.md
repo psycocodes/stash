@@ -1,6 +1,7 @@
 # Installing stash
 
-Every file below is on the [releases page](https://github.com/psycocodes/stash/releases).
+The quickest way is [stash-anything.vercel.app/install](https://stash-anything.vercel.app/install). Every file below is on the
+[releases page](https://github.com/psycocodes/stash/releases/latest). They are ready to run; there is nothing to build.
 
 | You want | Take | Runs on |
 | --- | --- | --- |
@@ -10,9 +11,6 @@ Every file below is on the [releases page](https://github.com/psycocodes/stash/r
 | stash in a browser, or a button in the browser | [Web app and extension](#web-app-and-browser-extension) | A computer running `stash serve` |
 | stash on an iPhone | [iPhone](#iphone) | A computer running `stash serve` |
 
-**While this repository is private**, downloads need a GitHub account that can see it. Install
-[GitHub's `gh`](https://cli.github.com) and run `gh auth login` once; the scripts use it by themselves.
-
 ## Desktop app and command line
 
 The scripts install for your user only, ask for no password, and check every download against `SHA256SUMS`.
@@ -21,13 +19,7 @@ Say `cli`, `desktop` or `all`. Run the same line again to update.
 ### Linux and macOS
 
 ```sh
-gh api repos/psycocodes/stash/contents/install/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- all
-```
-
-Once the repository is public, this works without `gh`:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/psycocodes/stash/main/install/install.sh | sh -s -- all
+curl -fsSL https://stash-anything.vercel.app/install.sh | sh -s -- all
 ```
 
 - The `stash` command goes to `~/.local/bin`. The script says so when that is not on your `PATH`.
@@ -39,13 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/psycocodes/stash/main/install/insta
 In PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((gh api repos/psycocodes/stash/contents/install/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String))) all
-```
-
-Once the repository is public, this works without `gh`:
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/psycocodes/stash/main/install/install.ps1))) all
+& ([scriptblock]::Create((irm https://stash-anything.vercel.app/install.ps1))) all
 ```
 
 Both programs go to `%LOCALAPPDATA%\Programs\stash`. The desktop app is in the Start menu; the `stash` command works in
@@ -130,4 +116,4 @@ There is no iPhone app. A Shortcut in the share sheet sends the link to your com
 
 ## From source
 
-See [Build](../README.md#build).
+See [Build it yourself](../README.md#build-it-yourself).

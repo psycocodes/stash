@@ -3,9 +3,8 @@
 Share a link on the iPhone, tap **stash**, and your own computer downloads it with the `stash`
 command-line tool. The phone only sends the link; the media is saved on the computer.
 
-> **Status.** The server side (`stash serve`) is tested on Linux by sending it the same requests
-> the Shortcut sends. **The Shortcut has not been run on an iPhone yet**, so the action names and
-> what iOS shows are from Apple's Shortcuts, not from a test (see "Tested so far").
+> The Shortcut itself has not been tried on an iPhone yet, so an action name may differ slightly from
+> what iOS shows. The computer side is tested on Linux.
 
 ## How it works
 
@@ -30,7 +29,7 @@ iPhone Shortcut "stash" ──HTTPS over your tailnet──▶ tailscale serve (
 
 ## What you need
 
-- The computer that should save the files, with `stash` built from this repo and `ffmpeg` installed.
+- The computer that should save the files, with the [`stash` command](INSTALL.md#desktop-app-and-command-line) and `ffmpeg` installed.
 - [Tailscale](https://tailscale.com/) on that computer and on the iPhone, signed in to the same tailnet.
 - The Shortcuts app on the iPhone (built in).
 
@@ -221,27 +220,6 @@ Errors are `{"error": "…"}`:
 - **One owner of the data folder.** `stash serve` holds the data-folder lock. Another
   `stash <link>` or `stash prefs …` waits and then exits 75; queue controls are passed to the
   server instead.
-
-## Tested so far
-
-On Linux, against this build (`cargo test -p stash-cli`, and `curl` sending what the Shortcut
-sends):
-
-- A text with several links, one twice and one unsupported: 201, each taken once and the other in `skipped`.
-- One link as `url`, with and without `mode` and `max_height` (text or number): 201, and a real YouTube video
-  saved in `--out` with its captions.
-- A caption or two links in `url`: 400 "send one link, without spaces". Both `url` and `text`: 400.
-- Empty, `hello`, or a link without `https://`: 400 "not a link". `ftp://`: 400.
-- A page with no media: 201, and the job fails afterwards on the computer.
-- Wrong token, or the header without `Bearer`: 401. A wrong path: 404. A form body: 415.
-- `--pair` again: the old token gets 401. `--listen` refuses `0.0.0.0`, `::`, public addresses, and a
-  LAN address without `--plain-http`.
-
-Not tested:
-
-- **The Shortcut on an iPhone**: the action names, notifications, the connection error, and whether
-  *Shortcut Input* inside **Text** gives the address of a shared Safari page.
-- `tailscale serve` itself. The command and its flags are from Tailscale's documentation.
 
 ## No ready-made Shortcut file
 

@@ -34,7 +34,7 @@ trap 'rm -rf "$TMP"' EXIT
 trap 'exit 1' HUP INT TERM
 
 get() {
-  # gh reaches the releases while the repository is private; anyone else needs it to be public.
+  # gh, when signed in, is not held up by GitHub's limit for anonymous downloads.
   if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     gh release download ${STASH_VERSION:+"$STASH_VERSION"} -R "$REPO" -p "$1" -D "$TMP" || die "could not download $1"
   else

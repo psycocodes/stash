@@ -1,6 +1,6 @@
 # Vault folder rules
 
-Status: proposed implementation specification for the approved routing behavior. See [Android design decisions](DESIGN.md).
+How stash picks a folder for a file.
 
 ## Model
 

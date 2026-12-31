@@ -1,6 +1,6 @@
 # Engine vs yt-dlp benchmark
 
-This compares the Rust engine's CLI (`rust/cli`, release build) with yt-dlp on fixed links from one machine and network. yt-dlp is the development oracle here; the app never runs it.
+This compares the Rust engine's CLI (`rust/cli`, release build) with yt-dlp on fixed links from one machine and network. The app never runs yt-dlp.
 
 ## Round 3 · 2026-12-16
 
