@@ -1,5 +1,6 @@
-// The arrow that snags the red words and pulls them down the page as thread. Recovered from the original bundle, so names are short.
+// The arrow on its thread: out of the tunnel, down the page from peg to peg, and into the button in the footer. Recovered from the original bundle, so names are short.
 import { K } from "./string.js";
+import { CELLS } from "./pose.js";
 
 import { Vector3 as N, BoxGeometry as Ai, WebGLRenderer as il, ACESFilmicToneMapping as Rr, Scene as Zi, PerspectiveCamera as je, Mesh as fe, PlaneGeometry as En, MeshBasicMaterial as Ti, Color as Gt, PMREMGenerator as Fs, DirectionalLight as Er, MeshPhysicalMaterial as Cs, Group as Un, Euler as Fn, Quaternion as sn, InstancedMesh as Ji, CylinderGeometry as $i, TorusGeometry as yr, BufferGeometry as Oe, BufferAttribute as Pe, Curve as an, TubeGeometry as Mr, ShaderMaterial as Le, Matrix4 as se, Vector2 as Rt, Matrix3 as Wt, DoubleSide as _n, CustomBlending as wr, OneFactor as Ds, AddEquation as mi, LatheGeometry as vr, Points as As, OrthographicCamera as Ki, OneMinusSrcAlphaFactor as Ar, FramebufferTexture as Rs, LinearFilter as ke } from "three";
 
@@ -61,7 +62,7 @@ var zs = class i extends Ai {
     }
 };
 
-var {$: xe, $$: Bi, s: he, T: al, b: zt, f: ct, clamp: ce, lerp: ot, smooth: G, RED: Be, INK: is, rest: fd, box: zc, lay: p_, at: ni, still: ln} = K, Qc = [ [ 2, 0 ], [ 2, 1 ], [ 2, 2 ], [ 0, 3 ], [ 2, 3 ], [ 4, 3 ], [ 1, 4 ], [ 2, 4 ], [ 3, 4 ], [ 2, 5 ] ], Hs = document.documentElement, P = 0, Zc = !1, Gs = [], Gr = {}, dl = xe("#gl"), ss = xe("#shade"), vn = ss.getContext("2d"), He = new il({
+var {$: xe, $$: Bi, s: he, T: al, f: ct, clamp: ce, lerp: ot, smooth: G, RED: Be, INK: is, rest: fd, box: zc, lay: p_, at: ni, still: ln} = K, Qc = CELLS, Hs = document.documentElement, P = 0, Zc = !1, Gr = {}, dl = xe("#gl"), ss = xe("#shade"), vn = ss.getContext("2d"), He = new il({
     canvas: dl,
     alpha: !0,
     antialias: !0
@@ -652,20 +653,32 @@ os.renderOrder = -5;
 
 hn.add(os);
 
-var bd = () => he.slim ? 8 : 11;
+var bd = () => he.slim ? 6.5 : 11;
 
-// The arrow is handed over as a pose (see pose.js): it leaves the tunnel from wherever it is there, and ends on the folder.
-var flyEl = xe("#fly"), copyEl = xe(".copy"), landed = 0, landing = !1, qa = new sn, ca = new N, ink = new Gt, hex = c => [ 1, 3, 5 ].map(k => parseInt(c.slice(k, k + 2), 16) / 255);
+// The arrow is handed over as a pose (see pose.js): it leaves the tunnel from wherever it is there, and ends in the button in the footer.
+// one smooth curve, held at the dots. Each stretch between two dots is a string of its own: only the one from the last dot to the
+// arrow is moving, and the one it has just left rings out by itself (rung)
+var snags = 0; // the first time down the page is silent
+var stops = [], gx0 = 0, held0 = 0, loose = 0, tipAt = 0, rung = { a: 0, b: 0, amp: 0 }, lean = 0;
+// what is left of the tunnel's dots: they thin out over the first section. u is how far down, z how near
+var dust = Array.from({ length: 240 }, (_, k) => { let r = m => (m = Math.sin(m * (k + 1)) * 43758.5453) - Math.floor(m); return { x: r(12.9), u: r(78.2) ** 1.5, z: r(37.7), red: k % 19 === 0 }; });
+var wave = (i, a, b, amp) => amp < .05 || i <= a || i >= b ? 0 : amp * Math.sin(.045 * (i - a) + 4 * he.t) * Math.sin(Math.PI * (i - a) / (b - a));
+al.mod = (i, p) => {
+    p[0] += wave(i, held0, tipAt, loose) + wave(i, rung.a, rung.b, rung.amp);
+    return p;
+};
+var plug = xe("#plug"), plugIn, plugBox, seat = 0, red = 0, flyEl = xe("#fly"), copyEl = xe(".copy"), qa = new sn, ca = new N, ink = new Gt, hex = c => [ 1, 3, 5 ].map(k => parseInt(c.slice(k, k + 2), 16) / 255);
 var lift = on => {
     let w = flyEl.contentWindow;
     if (window.stashLift === on || !w?.__pose) return;
     window.stashLift = w.__lift = on, Hs.classList.toggle("lift", on), w.document.documentElement.classList.toggle("lift", on);
 };
 // move the arrow k of the way from where it is to pose p
-var toward = (p, k, i, t) => {
+var toward = (p, k, i, t, side) => {
     be = ot(be, p.B, k);
-    Ui.position.add(ca.set(0, -3 * Ui.scale.x, 0).applyQuaternion(Ae.quaternion)).lerp(ca.set(p.x - i / 2, t / 2 - p.y, 0), k);
-    Ui.scale.setScalar(ot(Ui.scale.x, p.S, k)), Ae.quaternion.slerp(qa.fromArray(p.q), k);
+    let c = Ui.position.add(ca.set(0, -3 * Ui.scale.x, 0).applyQuaternion(Ae.quaternion));
+    c.set(ot(c.x, p.x - i / 2, side), ot(c.y, t / 2 - p.y, k), ot(c.z, 0, k));
+    Ui.scale.setScalar(ot(Ui.scale.x, p.S, i < 1000 ? side : k)), Ae.quaternion.slerp(qa.fromArray(p.q), k);
     Ui.position.sub(ca.set(0, -3 * Ui.scale.x, 0).applyQuaternion(Ae.quaternion)), Ae.position.set(0, -3, 0).applyQuaternion(Ae.quaternion);
 };
 
@@ -684,107 +697,113 @@ K.run(function E_() {
         ss.width = i / 2, ss.height = t / 2, ss.style.width = i + "px", ss.style.height = t + "px";
     }();
     fd();
-    let s = [ {
-        x: i / 2,
-        y: he.pin + 1.62 * t + .43 * t - 3 * bd(),
-        s: he.pin + 1.62 * t,
-        node: 1
-    } ];
-    // it hangs straight down in front of the wall until the wall is done
-    let wall = zc(xe("#why"));
-    s.push({
-        x: i / 2,
-        y: Math.max(s[0].y + .16 * t, wall.y + wall.h - .56 * t),
-        s: wall.y + wall.h - t,
-        node: 1
-    }), E_.z = 0, Bi(".stitch,.via").filter(a => a.offsetParent).forEach(a => {
-        let l = zc(a);
-        if (a.classList.contains("via")) {
-            s.push({
-                x: l.x,
-                y: l.y,
-                s: l.y - .5 * t,
-                node: 1
-            });
-            return;
-        }
-        let o = ++E_.z, c = 2 * Math.max(3, Math.round(l.w / (l.h * (e ? 1.15 : 1.05)))) + 1, h = l.x - (e ? 8 : 26), p = l.x + l.w + (e ? 8 : 26), u = .3 * l.h;
-        for (let f = 0; f <= c; f++) {
-            let _ = f / c, y = {
-                x: o % 2 ? ot(p, h, _) : ot(h, p, _),
-                y: f % 2 ? l.y + l.h + .55 * u : l.y - .55 * u,
-                under: f % 2 == 1 && f < c
-            };
-            0 === f && (y.s = l.y - .66 * t, y.node = 1), f === c && (y.s = l.y - .3 * t, y.node = 1), 
-            s.push(y);
-        }
+    // down the margin from the top, then dot to dot: it leans out into the margin between them and changes sides in the gap
+    let secs = Bi(".sec").map(zc), one = zc(xe("#one")), gx = secs[0].x + .5, far = secs[0].x + secs[0].w - .5;
+    let under = he.pin + one.y + one.h + 5 - Math.min(he.y, he.pin); // the words are held still for the first he.pin of scrolling
+    let B = Math.min(16, .38 * gx), side = a => a.closest(".flip") ? 1 : -1;
+    gx0 = gx - B;
+    let s = [ { x: gx0, y: 0, s: 0 }, { x: gx0, y: under, s: .9 * he.pin } ];
+    stops = Bi(".stitch").map((a, k, all) => {
+        let l = zc(a), z = side(a), x = z > 0 ? far : gx, y = l.y + l.h / 2, o = { el: a, x, y, s: y - .5 * t, node: 1 }, top = secs[k].y;
+        if (k) {
+            let v = side(all[k - 1]), u = v > 0 ? far : gx, low = secs[k - 1].y + secs[k - 1].h;
+            s.push({ x: u + v * B, y: ot(s.at(-1).y, low, .6) }, { x: u + .5 * v * B, y: low, s: low - .58 * t }, { x: x + .5 * z * B, y: top, s: top - .42 * t });
+        } else s.push({ x: x + .7 * z * B, y: top, s: he.pin + .5 * t });
+        s.push(o);
+        return o;
     });
-    let r = zc(xe("#last"));
-    s.push({
-        x: i / 2,
-        y: r.y + .2 * r.h,
-        s: K.root.scrollHeight - 1.2 * t,
-        node: 1
-    }), p_(s), Gs = [], s.forEach((a, o) => {
-        for (let l = a.i; l < (s[o + 1]?.i ?? a.i + 1); l++) Gs[l] = a.under ? 1 : 0;
-    });
+    // down beside the big word, then into the button from its left
+    let f = zc(xe("#end")), b = zc(plug), end = f.y + f.h - t, r = document.createRange(), foot = secs.at(-1);
+    r.selectNodeContents(xe(".giant"));
+    let wx = Math.max(15, Math.min(gx - 14, r.getBoundingClientRect().left - 24)), low = foot.y + foot.h;
+    plugBox = b, plugIn = { x: b.x, y: b.y + b.h / 2 };
+    s.push({ x: gx - B, y: low, s: low - .5 * t }, { x: wx, y: f.y + 8, s: f.y - .42 * t }, { x: wx, y: b.y - 80, s: end - .14 * t });
+    // two squares of the shaft stay outside, like a plug in its socket
+    s.push({ x: plugIn.x - 2.2 * bd(), y: plugIn.y, s: end - .03 * t, node: 1 });
+    // the arrow must reach each point no later than the next one, however tall the screen is
+    for (let j = s.length - 2, next = s.at(-1).s; j >= 0; j--) s[j].s !== undefined && (next = s[j].s = Math.min(s[j].s, next - .03 * t));
+    p_(s);
 }, () => {
     let {W: i, H: t, t: e, slim: n} = he, r = (he.y - he.pin) / t;
     P = Zc && !ln ? ot(P, r, 1 - Math.exp(10 * -he.dt)) : r, Zc = !0;
-    let a = fd(), o = bd(), l = ln ? 0 : e, pop = G(P, .02, .24) * (1 - G(P, .26, .75));
+    let a = fd(), o = bd(), l = ln ? 0 : e, near = G(P, .02, .55);
     lift(!ln && P > .002);
-    let from = window.stashLift && P < .6 ? flyEl.contentWindow.__pose() : null, held = 1 - G(P, 0, .5);
-    let u = G(P, .14, .58), f = G(P, .42, .86), _ = G(P, 1.32, 1.62 + .1), y = al.tip, m = a.size * (ot(1, n ? 1.08 : 1.16, u) + .5 * pop), S = ot(m, o, _), T = t * ot(.36 * u + .2 * pop, .055, _), R = t * (ot(a.y / t, .43, G(P, .2, .85)) + 0), b = i / 2, d = R - 3 * S, E = ot(.52, .5, u) + (ln ? 0 : .09 * Math.sin(.8 * e)) + 6.2832 * G(P, .3, 1.3), O = ot(.3, .16, u) + .04 * Math.sin(.6 * l), D = 0, X = 0;
+    let from = window.stashLift && P < .5 ? flyEl.contentWindow.__pose() : null, held = 1 - G(P, .06, .42);
+    // out of the tunnel it only ever shrinks, straight to the size it has on the thread
+    let y = al.tip, end = al.n - 1, near1 = end - 15; // 15 steps of 4px: the tip is just outside the socket
+    // it stops there, hangs a moment, then the button pulls it in; scrolling back up lets it go
+    seat = ln ? .4 : Math.min(.4, Math.max(0, seat + he.dt * (y > end - 6 ? 1 : -2.5)));
+    Gn("plug", seat > .3, () => window.SND?.snap());
+    if (y > 0) y = ot(Math.min(y, near1 + .35 * Math.sin(9 * e)), end, G(seat, .3, .4) ** 2);
+    let S = ot(a.size, o, near), T = .055 * t * near, R = ot(a.y, .43 * t, near), b = i / 2, d = R - 3 * S, E = .52 + (ln ? 0 : .09 * Math.sin(.8 * e)), O = ot(.3, .16, near) + .04 * Math.sin(.6 * l), D = 0;
     ce((P - .88) / .36);
     if (y > 0) {
-        let C = ni(y), F = ni(Math.max(0, y - 5)), L = ni(Math.min(al.n - 1, y + 7)), j = G(y, 0, 40);
-        b = C[0], d = ot(d, C[1], G(y, 0, 12)), D = ot(D, 0, j) - (Math.atan2(L[1] - F[1], L[0] - F[0]) - Math.PI / 2) * j, 
-        E += 0 * l + .004 * y, X = Gs[Math.round(Math.min(al.n - 1, y + 5))] || 0;
-    }
-    ce((P - .8) / .5);
-    let pt = 0, Pt = null;
+        let C = ni(y);
+        b = C[0], d = C[1];
+        E += .4 * Math.sin(.004 * y), E = ot(E, 2 * Math.PI * Math.round(E / 2 / Math.PI) + .2, G(y, al.n - 60, al.n - 20)); // flat side to you, and square to the button, as it goes in
+        // it points the way the thread runs, and square into the button at the end
+        let q = ni(Math.max(0, y - 16));
+        lean = ot(lean, y > 4 ? Math.atan2(b - q[0], d - q[1]) : 0, 1 - Math.exp(-10 * he.dt));
+        D = ot(lean, Math.PI / 2, G(y, al.n - 30, al.n - 3));
+    } else lean = 0;
+    let last = stops.findLastIndex(c => y >= c.i), from0 = last < 0 ? 0 : stops[last].i;
+    if (from0 > held0 && !ln) rung = { a: held0, b: from0, amp: loose }, loose = 0;
+    held0 = from0, tipAt = y, rung.amp *= Math.exp(-3.5 * he.dt);
+    loose = ln || from ? 0 : ot(loose, Math.min(3, Math.abs(he.vel) * .004), 1 - Math.exp(-5 * he.dt));
+    for (let c of stops) c.el.classList.toggle("on", y >= c.i);
     Ws.visible = Xr.visible = Fi.visible = qr.visible = Oi.visible = xi.visible = qs.visible = Hc.visible = An.visible = vi.visible = Xc.visible = os.visible = !1, 
     nn.uCut.value = 99, Ui.visible = !0;
-    nn.uDir.value = 1, nn.uY.value = ot(-3.4, 3.4, f), nn.uHot.value = .9 * Math.sin(Math.PI * f);
+    nn.uDir.value = 1, nn.uY.value = -3.4, nn.uHot.value = 0; // lines all the way, as in the tunnel
     nn.uSoft.value = 0;
     xe(".copy");
-    he.nib = null;
     be = 1.55 * t;
     let le = ln ? 0 : 0 * Math.cos(26 * (e - -9)) * Math.exp(5 * -(e - -9)), pe = 1 - T / be;
     d += .7 * le * (y > 0 ? .2 : 1), Ui.position.set((b - i / 2) * pe, -(d - t / 2) * pe, T), 
     Ui.scale.set(1 * S, 1 * S, 1 * S), Ui.rotation.set(0, 0, D), si.setFromAxisAngle(Hn.set(1, 0, 0), O).multiply(hl.setFromAxisAngle(ul, E)), 
     Ui.rotation.set(0, 0, 0), Ae.quaternion.setFromAxisAngle(Hn.set(0, 0, 1), D).multiply(si), Ae.position.set(0, -3, 0).applyQuaternion(Ae.quaternion);
+    let light = Hs.classList.contains("light"), base = light ? "#111110" : is;
+    nn.uF.value = light ? hex("#F3F1EC") : [ .043, .043, .047 ], nn.uS.value = light ? hex("#d3d0c6") : [ .17, .17, .18 ];
     if (from) {
-        toward(from, held, i, t);
+        toward(from, held, i, t, 1 - G(P, 0, .26)); // aside first, so it never hangs over the words for long
         ink.set(from.l);
         let k = held * held, dye = (a, b) => hex(b).map((v, j) => ot(a[j], v, k));
-        nn.uF.value = dye([ .043, .043, .047 ], from.f), nn.uS.value = dye([ .17, .17, .18 ], from.s);
-        Vs.set(is).lerp(ink, k);
-        copyEl.style.opacity = flyEl.contentDocument.documentElement.classList.contains("blitz") ? 0 : 1;
-    } else Vs.set(is);
-    // at the foot of the page it lets go of the thread and lands on the folder
-    let dock = window.stashDock?.(), low = he.y > K.root.scrollHeight - t * 1.12;
-    if (dock && low !== landing) landing = low, low && K.pluck(Math.max(0, y - 160), y, y - 30, 26, -14);
-    landed = ln ? +!!dock : ce(landed + (landing && dock ? 1 : -1.6) * he.dt / 1.1);
-    let k1 = landed < .5 ? 4 * landed ** 3 : 1 - (2 - 2 * landed) ** 3 / 2;
-    if (landed > 0 && dock) dock.S *= 1 + .9 * Math.sin(Math.PI * k1), toward(dock, k1, i, t);
-    if (landed >= 1 && !window.stashLanded && !ln) window.SND?.file(), window.stashBump?.();
-    window.stashLanded = landed >= 1;
+        nn.uF.value = dye(nn.uF.value, from.f), nn.uS.value = dye(nn.uS.value, from.s);
+        Vs.set(base).lerp(ink, k);
+    } else Vs.set(base);
+    if (P < 1.9) {
+        let c = K.b, show = .6 * G(P, .04, .4);
+        for (let m of dust) {
+            let Y = (.42 + 1.25 * m.u) * t - P * t * (.85 + .3 * m.z) + (ln ? 0 : 5 * Math.sin(.3 * e + 40 * m.x)), w = 1 + 1.6 * m.z;
+            if (Y < -4 || Y > t) continue;
+            c.globalAlpha = show * (1 - m.u) * (.35 + .65 * m.z), c.fillStyle = m.red ? Be : base, c.fillRect(m.x * i, Y, w, w);
+        }
+        c.globalAlpha = 1;
+    }
+    copyEl.style.opacity = from && flyEl.contentDocument.documentElement.classList.contains("blitz") ? 0 : 1;
+    // the red runs out of the words and becomes the thread
+    let out = ln ? 0 : ce((P - .1) / .26);
+    xe("#one").style.setProperty("--u", 100 * out + "%"), Gn("snag", out > 0, () => snags++ && K.note(560, 60));
+    // the part of the arrow that is past the button's edge is inside it
+    let going = y > al.n - 40, px = plugIn.x;
+    dl.style.clipPath = !going ? "" : `polygon(0 0,${px}px 0,${px}px ${t}px,0 ${t}px)`;
+    plug.classList.toggle("in", y > al.n - 2);
+    // the red spreads from the socket in squares of the arrow's size
+    let was = red;
+    red = ln ? .8 : Math.min(.8, Math.max(0, red + he.dt * (y > al.n - 2 ? 1 : -2)));
+    if (red !== was) {
+        let { w, h } = plugBox, d = "";
+        for (let X = 0, k = 0; X < w; X += 11) for (let Y = 0; Y < h; Y += 11, k++) {
+            let r = Math.sin(127.1 * k) * 43758.5453, far = Math.hypot(X, Y - 16);
+            if (red > far / w * .5 + (r - Math.floor(r)) * .22) d += `M${X} ${Y}h11.2v11.2h-11.2z`;
+        }
+        plug.children[1].style.clipPath = `path("${d || "M0 0"}")`;
+    }
     rs.position.z = be, rs.fov = 2 * Math.atan(t / 2 / be) * 57.29578, rs.updateProjectionMatrix();
     let seen = C => (C = 1 - C.z / be, [ i / 2 + Ui.position.x / C, t / 2 - Ui.position.y / C ]);
     if (from) [ b, d ] = seen(Ui.position);
-    {
-        let C = xe("#one"), F = C.getBoundingClientRect(), L = ce((P - .2) / .4);
-        if (C.style.setProperty("--u", 100 * L + "%"), Gn("snag", L > 0, () => K.note(560, 60)), 
-        P >= 1) pt = 1e4; else if (L > 0) {
-            let j = 1 - G(P, .5, .98), Z = G(P, .22, .6), W = ot(F.left + F.width * L, b, G(P, .56, .98)), v = F.top + F.height * (.55 + (L < 1 ? .26 * Math.sin(52 * L) : 0)), x = d + 6 * Ui.scale.x * (1 - Z) + 4, A = j * t * .17;
-            Pt = [ [ W, v ], [ W + .7 * A * Math.sin(9 * P + 1), v + .9 * A ], [ b - 1.5 * A * Math.sin(3 * Z), x - .5 * A ], [ b, x ] ], 
-            Pt.plain = 1;
-        }
-    }
     window.stashTip = [ i / 2 + (Ui.position.x + Ae.position.x * Ui.scale.x) / pe, t / 2 - (Ui.position.y + Ae.position.y * Ui.scale.x) / pe, Ui.scale.x ];
     Je.forEach((C, F) => {
-        let L = C.thin ? .011 : .029;
+        let L = C.thin ? .011 : Math.max(.029, .8 / Ui.scale.x); // never thinner than a line can be seen
         Hn.copy(C.m), si.copy(C.q);
         let Z = C.thin ? Wr : Vs;
         L *= ce(3 * (C.m.y - nn.uY.value) + .5);
@@ -815,13 +834,13 @@ K.run(function E_() {
         C.inv.value.copy(Ae.matrixWorld).invert(), C.inv.value.multiply(Vn.makeScale(1 / F, 1 / F, 1)), 
         C.uR.value.set(i * F, t * F), C.uC.value = be, C.px.value = 1 / S, C.rot.value.setFromMatrix4(qc.makeRotationFromQuaternion(Ae.quaternion));
     }
-    ks.flush(), dl.style.zIndex = X ? 2 : 20, jc.intensity = 2.2;
+    ks.flush(), jc.intensity = 2.2;
     He.render(hn, rs);
     vn.setTransform(.5, 0, 0, .5, 0, 0), vn.clearRect(0, 0, i, t);
-    let Te = G(T / t, .01, .12) * (X ? 0 : 1);
+    let Te = G(T / t, .01, .12);
     G(0);
     if (ss.style.filter = `blur(${(7 + .13 * T).toFixed(1)}px)`, 
-    ss.style.opacity = .55 * (1 - k1), Te > .01) {
+    ss.style.opacity = .55 * (1 - G(y, al.n - 40, al.n - 10)), Te > .01) {
         let C = G(0, .12, .6);
         vn.fillStyle = vn.strokeStyle = `rgba(${0 | ot(4, 212, C)},${0 | ot(4, 42, C)},${0 | ot(5, 30, C)},${ot(.86 * Te, 1, C)})`;
         let F = .3, L = .42, j = Z => [ i / 2 + Z.x + Z.z * F, t / 2 - Z.y + Z.z * L ];
@@ -841,41 +860,18 @@ K.run(function E_() {
             vn.beginPath(), [ ...x(v), ...x(v.reverse()) ].forEach((A, H) => H ? vn.lineTo(A[0], A[1]) : vn.moveTo(A[0], A[1])), 
             vn.fill();
         }
-        pt > 0 && (vn.lineWidth = 4, vn.beginPath(), vn.moveTo(i / 2 + (b - i / 2) * pe + T * F, t / 2 + (d - t / 2) * pe + T * L), 
-        vn.lineTo(i / 2 + (b - i / 2) * pe + T * F, t / 2 + (d - t / 2) * pe + T * L - (y > 0 ? 0 : Math.min(pt, 2 * t))), 
-        vn.stroke());
     }
-    let Ke = n ? 2.2 : 2.7;
-    if (ct.lineCap = ct.lineJoin = "round", ct.strokeStyle = Be, ct.lineWidth = Ke, 
-    Pt) {
-        let [C, F, L, j] = Pt;
-        ct.beginPath(), ct.moveTo(...C), ct.bezierCurveTo(...F, ...L, ...j), ct.stroke(), 
-        Pt.plain || (ct.beginPath(), ct.ellipse(j[0], j[1] + 7, 5, 8, 0, 0, 7), ct.stroke());
-    }
-    if (pt > 0) {
-        let C = y > 0 ? ni(0)[0] : b, F = y > 0 || !he.nib ? [ 0, 0 ] : he.nib, L = y > 0 ? ni(0)[1] : d + F[1] - 0, j = Math.max(-40, L - pt);
-        if (L > -40) {
-            ct.beginPath();
-            for (let W = 0; W <= 26; W++) {
-                let v = W / 26;
-                ct.lineTo(C + F[0] + Math.sin(v * Math.PI) * le * 1.4 + Math.sin(6.28 * v) * le * .5, ot(L, j, v));
-            }
-            ct.stroke(), ct.globalAlpha = 1;
-        }
-    }
-    if (y > 0) {
-        let C = 0, F = Math.max(1, y - 34 * k1); // the freed end springs back up
-        for (;C < F; ) {
-            let L = Gs[Math.floor(C)] || 0, j = C;
-            for (;j < F && (Gs[Math.floor(j)] || 0) === L; ) j++;
-            let Z = L ? zt : ct;
-            K.stroke(Z, C, Math.min(j, F), {
-                w: Ke,
-                step: 1
-            }), C = j;
-        }
-    }
+    let Ke = 2;
+    ct.lineCap = ct.lineJoin = "round", ct.strokeStyle = Be, ct.lineWidth = Ke;
+    if (from && out > 0) {
+        // unpicked letter by letter: the loose end runs up and down the edge of what is still red, and once the last one is out it is reeled in
+        let C = xe("#one").getBoundingClientRect(), slack = (1 - G(P, .36, .5)) * t, away = G(P, .36, .46), sway = .35 * Math.sin(2.2 * e);
+        let X = ot(C.left + C.width * out, gx0, away), Y = ot(C.top + C.height * (.55 + (out < 1 ? .26 * Math.sin(52 * out) : 0)), -20, G(P, .42, .5));
+        // along the letters it has already left, then down: clear of the slogan and the button
+        ct.beginPath(), ct.moveTo(X, Y), ct.bezierCurveTo(ot(X, Math.min(C.left, b + .5 * C.width), 1 - away), Y + (.03 + .02 * sway) * slack, b - .03 * slack * (1 + .4 * sway), Math.min(d - .12 * slack, ot(Y + .02 * slack, d, away)), b, d), ct.stroke();
+    } else if (y > 0 && !from) K.stroke(ct, 0, y, { w: Ke, step: 1 });
 });
+
 
 (() => {
     ri.color.set("#dadde3"), ri.metalness = 1, ri.roughness = .24, ri.clearcoat = .5, 
@@ -886,6 +882,4 @@ K.run(function E_() {
     e && (e.style.opacity = 0), Hs.dataset.way = 5;
     "a" !== Hs.dataset.set && (Hs.dataset.set = "a", Zc && dispatchEvent(new Event("resize"))), 
     Hs.classList.remove("paper");
-    let s = xe("#one");
-    s && s.style.setProperty("--u", "0%");
 })();

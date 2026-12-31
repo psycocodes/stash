@@ -11,3 +11,5 @@ export function poseOf(obj, cam, r) {
   const B = r.height / 2 / Math.tan(cam.fov * Math.PI / 360), k = B / -p.z;
   return { x: r.left + r.width / 2 + p.x * k, y: r.top + r.height / 2 - p.y * k, S: s.x * k, B, q: c.multiply(q).toArray() };
 }
+// the arrow's ten squares: column, row
+export const CELLS = [[2, 0], [2, 1], [2, 2], [0, 3], [2, 3], [4, 3], [1, 4], [2, 4], [3, 4], [2, 5]];

@@ -134,3 +134,15 @@ Pixel canvas
 The Reddit section mixes pixel art drawn for this page with fifteen or so small pieces cut from the community canvas at github.com/rplacelive/canvas1 (rplace.live), made by its players.
 The block textures on the arrow are from Minetest Game (Luanti), copyright its texture artists: celeron55, Cisoun, G4JC, VanessaE, RealBadAngel, Calinou, MirceaKitsune, Jordach, PilzAdam, jojoa1997, InfinityProject, Splizard, Zeg9, paramat, BlockMen, sofar, Neuromancer, Gambit, asl97, KevDoy, Mito551, GreenXenith, kaeza, kilbith, tobyplowy, CloudyProton, TumeniNodes, Mossmanikin, random-geek, Extex101, An0n3m0us and Lopano. Licensed CC BY-SA 3.0 (creativecommons.org/licenses/by-sa/3.0). Changes: some were combined, brightened and shaded. The changed versions carry the same licence.
 Source: github.com/luanti-org/minetest_game
+
+Sound
+The snap when the arrow plugs into the button is cut from "Taking the cap off and putting it back on a pen" by randbsoundbites (freesound.org/s/829807, CC0).
+The tap of a click is cut from "Soft App Button Tap Sound #2" by Vadim_Makes_Sound (Pixabay, 547872).
+In the tunnel, all from freesound.org and all CC0: Deep Whoosh #5 by Kinoton (558827), Elastic band c note by mudflea2 (708182),
+Switch by egomassive (536802), Camera Manual Click by D.jones (521854), Bongo02 by Jagadamba (219156), page turn sound effect by stumpbutt (431871),
+Vinyl Crackle (Real) by beautifuldaymonster1968 (434822), needle_drop by rhapsodize (688617), cave wind 10 by yottasounds (174458), Finger Snap by qubodup (743671).
+
+The vault section
+The folders show pictures from the lists above. YouTube: Me at the zoo, Glitter Bomb 1.0 and Nyan Cat. Instagram: red panda flips a pancake,
+latte art pour and slow-mo kickflip. Pinterest: the green sea turtle, the lemon cake and one of the Travel pins.
+Music: Despacito, Gangnam Style and All Star.

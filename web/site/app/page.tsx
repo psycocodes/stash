@@ -1,21 +1,23 @@
 import ReactDOM from "react-dom";
+import { Got } from "./builds";
 import engines from "./engines.json";
-import { Flow, WAYS } from "./art";
-import { FAQ } from "./facts";
+import { BUILDS, COFFEE, FAQ, ME, SOURCE } from "./facts";
+import { GLYPHS } from "./glyphs";
+import { Mark } from "./mark";
 import { GetStash, Runtime } from "./runtime";
-import { Vertices } from "./vertices";
+import { Folders } from "./vault";
+import { Versus } from "./versus";
+import { Ways } from "./ways";
 
-// the stash arrow drawn as squares
-const ARROW = [[2, 0], [2, 1], [2, 2], [0, 3], [2, 3], [4, 3], [1, 4], [2, 4], [3, 4], [2, 5]];
-const Mark = () => (
-  <span data-mark="">
-    <svg viewBox="0 0 22 26" aria-hidden="true">
-      {ARROW.map(([x, y]) => (
-        <rect key={`${x}-${y}`} x={1 + x * 4} y={1 + y * 4} width="3.4" height="3.4" fill="currentColor" />
-      ))}
-    </svg>
-  </span>
+const Coffee = () => (
+  <a className="coffee" href={COFFEE} target="_blank" rel="noopener" aria-label="Buy me a coffee">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d={GLYPHS.coffee} /></svg>
+    <span>Buy me a coffee</span>
+  </a>
 );
+
+const SECTIONS = [["#ways", "Platforms"], ["#vault", "Autosorting"], ["#speed", "Next to yt-dlp"], ["#get", "Install"], ["#faq", "Questions"]];
+const TABS = [["#speed", "vs yt-dlp"], ["#get", "Install"], ["#faq", "FAQ"], [SOURCE, "GitHub"]];
 
 export default function Home() {
   ReactDOM.preload("/fonts/archivo.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
@@ -34,17 +36,15 @@ export default function Home() {
         <div className="in">
           <a className="brand" href="#hero" aria-label="stash, back to top"><Mark />stash</a>
           <nav aria-label="Sections">
-            <a href="#ways">Ways in</a>
-            <a href="#vault">Vault</a>
-            <a href="#get">Get</a>
+            {TABS.map(([to, name]) => <a href={to} key={to}>{name}</a>)}
           </nav>
-          <button type="button" id="snd" aria-label="Sound" aria-pressed="true">
-            <svg viewBox="0 0 22 14" aria-hidden="true">
-              <path d="M1 7h2M6 3v8M10 1v12M14 4v6M18 6v2" stroke="currentColor" strokeWidth="2" fill="none" />
-            </svg>
-            <span>Sound on</span>
+          {/* off until the browser lets it play, which takes a first press (runtime.tsx) */}
+          <button type="button" id="snd" aria-label="Sound" aria-pressed="false">
+            <span className="meter" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+            <span>Sound off</span>
           </button>
-          <a className="btn" href="#get">Get stash</a>
+          <Coffee />
+          <a className="btn" href="/install" data-get="">Get stash</a>
         </div>
       </header>
 
@@ -55,84 +55,105 @@ export default function Home() {
               The whole <span id="eye">i</span>nternet,
               <em id="one">one folder<span id="dot">.</span></em>
             </h1>
-            <p>Paste any link. The file lands on your device.</p>
-            <a className="btn" href="#get" data-cta="">Get stash</a>
+            <p>Download anything with a link.</p>
+            <a className="btn" href="/install" data-get="" data-cta="">Get stash</a>
           </div>
         </div>
+        {/* until the flight has loaded: the arrow, square by square */}
+        <div className="wait" role="status" aria-label="Loading"><Mark /></div>
         <iframe id="fly" src="/hero/index.html" title="Animation: the stash arrow flying through a tunnel. Hold to fly, move to steer." allow="autoplay" />
       </section>
 
       <main>
-        {/* links, then the things behind them, then one folder: drawn in letters by engines/wall.js */}
-        <section className="wall" id="why">
-          <canvas id="wall" aria-hidden="true" />
-          <h2>Every site had its own way. Now there&apos;s one.</h2>
-        </section>
         <div className="rails">
           <section className="rs sec" id="ways" aria-labelledby="ways-h">
-            <i className="via r" />
-            <div className="head"><h2 className="stitch" id="ways-h">Any way in.</h2></div>
-            <i className="via h l" />
-            <div className="cells ways">
-              {WAYS.map((w) => (
-                <div className="cell pad way" key={w.name}>
-                  <Vertices />
-                  {w.art}
-                  <h3>{w.name}</h3>
-                  <small>{w.where}</small>
-                </div>
-              ))}
-            </div>
-            <i className="via l b" />
+            <div className="head"><h2 className="stitch" id="ways-h">On every platform.</h2></div>
+            <Ways><Mark /></Ways>
           </section>
 
-          <section className="rs sec" id="vault" aria-labelledby="vault-h">
-            <i className="via l" />
-            <div className="head"><h2 className="stitch" id="vault-h">It files itself.</h2></div>
-            <i className="via h r" />
-            <div className="cells">
-              <div className="cell pad">
-                <Vertices />
-                <Flow />
+          <section className="rs sec flip" id="vault" aria-labelledby="vault-h">
+            <div className="head">
+              <h2 className="stitch" id="vault-h">Autosorting.</h2>
+              <p>Each file goes into a folder for the site it came from. Change the rules any time.</p>
+            </div>
+            <Folders />
+          </section>
+
+          <section className="rs sec" id="speed" aria-labelledby="speed-h">
+            <div className="head">
+              <h2 className="stitch" id="speed-h">Next to yt-dlp.</h2>
+              <div>
+                <p>stash is built in Rust. yt-dlp, the well-known downloader, runs on Python. Here both save the same 21 MB YouTube video.</p>
+                <p className="key" aria-hidden="true"><span>stash</span><span>yt-dlp</span></p>
               </div>
             </div>
-            <i className="via r b" />
+            <Versus />
           </section>
 
-          <section className="rs sec" id="get" aria-labelledby="get-h">
-            <i className="via r" />
+          <section className="rs sec flip" id="get" aria-labelledby="get-h">
             <GetStash />
-            <i className="via l b" />
           </section>
 
           <section className="rs sec" id="faq" aria-labelledby="faq-h">
-            <i className="via l" />
-            <div className="head"><h2 className="stitch" id="faq-h">Short answers.</h2></div>
-            <i className="via h r" />
-            <dl className="cells c3 qs" id="qs">
+            <div className="head"><h2 className="stitch" id="faq-h">Questions.</h2></div>
+            <div className="cells">
               {FAQ.map(([q, a]) => (
-                <div className="cell pad" key={q}>
-                  <Vertices />
-                  <dt>{q}</dt>
-                  <dd>{a}</dd>
-                </div>
+                <details className="cell" key={q} name="faq">
+                  <summary>{q}</summary>
+                  <p>{a}</p>
+                </details>
               ))}
-            </dl>
-            <i className="via r b" />
+            </div>
           </section>
         </div>
       </main>
 
       <footer id="end" aria-label="stash">
-        <i className="via top" />
-        <i id="last" />
-        <div className="giant" aria-hidden="true">stash</div>
-        <div id="stage" />
-        <a className="flogo" href="#hero" aria-label="stash, back to top"><Mark />stash</a>
-        <div className="fright">
-          <a className="btn" href="#get" data-cta="">Get stash</a>
+        <div className="scene">
+          <div className="giant" aria-hidden="true">stash</div>
+        </div>
+        <div className="foot">
+          <div className="fcols">
+            <div>
+              <a className="flogo" href="#hero" aria-label="stash, back to top"><Mark />stash</a>
+              <p>Download anything with a link.</p>
+              {/* the thread ends in this button */}
+              <div className="acts">
+                <a className="btn" id="plug" href="/install" data-get="">
+                  <span data-cta="">Get stash</span>
+                  <span className="on" data-cta="" aria-hidden="true">Get stash</span>
+                  <svg aria-hidden="true"><rect width="100%" height="100%" pathLength="100" /></svg>
+                </a>
+                <Coffee />
+              </div>
+            </div>
+            <nav aria-labelledby="f-page">
+              <h2 id="f-page">This page</h2>
+              {SECTIONS.map(([to, name]) => <a href={to} key={to}>{name}</a>)}
+            </nav>
+            <nav aria-labelledby="f-get">
+              <h2 id="f-get">Get it for</h2>
+              {BUILDS.map((b) => <a href={`/install#${b.id}`} key={b.id}>{b.name}</a>)}
+            </nav>
+          </div>
+          <nav className="me" aria-label="Who made this">
+            <a href="https://mohikshit.me" target="_blank" rel="noopener">mohikshit.me</a>
+            {ME.map((m) => (
+              <a href={m.to} key={m.id} target="_blank" rel="noopener" aria-label={m.name}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d={GLYPHS[m.id]} /></svg>
+                <span>{m.name}</span>
+              </a>
+            ))}
+          </nav>
+          <div className="fbase">
+            <span>© 2026 stash</span>
+            <a href={SOURCE} target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={GLYPHS.github} /></svg>Source code</a>
+            <span>Not affiliated with the sites it saves from.</span>
+            <a href="#hero">Back to top</a>
+          </div>
         </div>
       </footer>
+      <Got />
       <Runtime />
     </>
   );

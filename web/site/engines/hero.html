@@ -1,13 +1,12 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>stash: the whole internet, one folder (the arrow goes in)</title>
+<title>stash: the whole internet, one folder</title>
 <meta name="description" content="Links from more than a hundred sites, from everywhere, land in one folder on your own device. Share or paste a link and stash saves and files the file. No server, no account.">
 
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#0B0B0C">
 <link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 26'%3E%3Crect width='22' height='26' fill='%23f3f1ec'/%3E%3Cg fill='%23111'%3E%3Crect x='9' y='1' width='4' height='4'/%3E%3Crect x='9' y='5' width='4' height='4'/%3E%3Crect x='9' y='9' width='4' height='4'/%3E%3Crect x='1' y='13' width='4' height='4'/%3E%3Crect x='9' y='13' width='4' height='4'/%3E%3Crect x='17' y='13' width='4' height='4'/%3E%3Crect x='5' y='17' width='4' height='4'/%3E%3Crect x='9' y='17' width='4' height='4'/%3E%3Crect x='13' y='17' width='4' height='4'/%3E%3Crect x='9' y='21' width='4' height='4'/%3E%3C/g%3E%3C/svg%3E">
 <!-- engine -->
 <link rel="stylesheet" href="/base.css">
 <style>
@@ -21,7 +20,6 @@ body{overflow-x:hidden}
 a{color:inherit}button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--hot)}
 .skip{background:var(--ink);color:var(--bg)}
-#stash-toast{font-family:Geist,sans-serif}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:46px;padding:0 20px;border:1px solid var(--ink);cursor:pointer;font-weight:500;font-size:15px;text-decoration:none;white-space:nowrap;background:var(--ink);color:var(--bg);transition:background .2s,color .2s}
 .btn:hover{background:var(--hot);border-color:var(--hot)}
 .btn.ghost{background:transparent;color:var(--ink)}.btn.ghost:hover{background:var(--ink);color:var(--bg)}
@@ -59,16 +57,11 @@ a{color:inherit}button{font:inherit;color:inherit}
 .vault{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;font:500 10px var(--mono);letter-spacing:.08em;color:var(--ink)}
 .vault span svg{width:18px;height:22px;display:block}
 .vault i{font-style:normal;color:var(--i3);letter-spacing:.04em;text-transform:uppercase}
-.intro-ui{position:absolute;left:0;right:0;bottom:0;display:none;justify-content:space-between;align-items:center;padding:22px clamp(20px,3vw,40px)}
+
 .btn.sm{height:36px;padding:0 14px;font-size:13px}
-html.introing{overflow:hidden}
-html.introing #tunwrap{position:fixed;z-index:60;background:var(--bg)}
-html.introing .intro-ui{display:flex}
-html.introing .hero .copy>div,html.introing .readout,html.introing .log,html.introing .cap{opacity:0}
-.hero .copy>div,.readout,.log,.cap{transition:opacity .7s var(--in)}
-#tunwrap.landing{transition:top .9s var(--in),left .9s var(--in),width .9s var(--in),height .9s var(--in)}
-#tunwrap.landing .intro-ui{opacity:0;transition:opacity .3s}
-.cap{position:absolute;z-index:2;left:16px;bottom:14px;font:500 11px var(--mono);color:var(--i3);text-transform:uppercase;letter-spacing:.06em;background:var(--bg);padding:6px 8px;border:1px solid var(--gl);cursor:pointer}.cap:hover{color:var(--ink);border-color:var(--ink)}
+
+.hero .copy>div,.readout,.log{transition:opacity .7s var(--in)}
+
 .log{position:absolute;z-index:2;right:16px;top:16px;width:min(280px,58%);font:500 11.5px/1.5 var(--mono);background:#0B0B0Cf2;border:1px solid var(--gl)}
 .log h3{font:500 11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--i3);padding:8px 10px;border-bottom:1px solid var(--gl);display:flex;justify-content:space-between}
 .log h3 b{color:var(--hot);font-weight:500}
@@ -148,37 +141,34 @@ footer nav{display:flex;gap:18px;margin-left:auto}footer a{text-decoration:none}
 #tback,#tfront,#arrow{position:fixed;left:0;top:0;pointer-events:none}
 #tback{z-index:0}#tfront{z-index:6}#arrow{z-index:7;width:220px;height:220px;will-change:transform;opacity:0;filter:drop-shadow(0 9px 9px rgba(20,20,20,.18))}
 .via{position:absolute;width:2px;height:2px;left:var(--x);top:var(--y)}
-html.dark.introing #tunwrap{background:#0B0B0C}html.dark .intro-ui .tick{color:#9a9890}html.dark .intro-ui .btn{color:#0B0B0C;border-color:#0B0B0C55}
-#tunwrap.landing{transition:top .9s var(--in),left .9s var(--in),width .9s var(--in),height .9s var(--in),background-color .9s var(--in)}
+
 .hero .copy .tick{letter-spacing:.1em}
 .slot{display:inline-grid;place-items:center;width:18px;height:22px;margin-right:2px}.slot svg{width:14px;height:17px;opacity:0;transition:opacity .35s}
 #cta.docked .slot svg,.nogl #cta .slot svg{opacity:1}
-html.pulling,html.pulling *{cursor:grabbing!important;user-select:none}html.near body{cursor:grab}
-html.introing .vault{opacity:0}.vault{transition:opacity .6s}
+html.pulling,html.pulling *{user-select:none}
+.vault{transition:opacity .6s}
 
 .ht{background:#141415}
 .bar nav a:hover{background:#EDEBE50f}
 .mine .tick{color:#5c5a55}
 .log{background:#0B0B0Cf2}
 .flow .f{fill:#EDEBE5}
-html.introing #tunwrap{background:#0B0B0C}
+
 .btn:hover{background:#F4B7AE;border-color:#F4B7AE;color:#0B0B0C}
 #cta{background:transparent;color:var(--ink);border-color:var(--ink)}#cta:hover{background:var(--ink);color:var(--bg)}
 
 /* the arrow goes in */
 #tunwrap{position:fixed!important;inset:0!important;z-index:5;pointer-events:none;background:transparent!important}
 #tun,#ink{position:absolute;inset:0;width:100%;height:100%;display:block}
-html.introing #tunwrap{z-index:60}
-html.introing .intro-ui{display:flex;pointer-events:auto}
-html.introing .hero .copy>div,html.introing .readout{opacity:0}
+
 .hero,.bar{--bg:#F3F1EC;--ink:#111110;--i2:#4a4945;--i3:#7d7b75;--gl:#1111101f;--cellbg:#F3F1EC;background:var(--bg);color:var(--ink);transition:background-color .5s,color .5s}
 .bar{background:#F3F1ECee}
 html.night .bar{--bg:#0B0B0C;--ink:#EDEBE5;--i2:#aeaca5;--i3:#86847e;--gl:#EDEBE51f;--cellbg:#0B0B0C;background:#0B0B0Cee}
 .hero .btn{background:var(--ink);color:var(--bg);border-color:var(--ink)}.hero .btn.ghost{background:transparent;color:var(--ink)}
 .bar .btn{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-html.paper .intro-ui .tick{color:#7d7b75}html.paper .intro-ui .btn{color:#111110;border-color:#11111055;background:transparent}
-.stage .vault,.stage .go,.log,.cap{z-index:8;transition:opacity .3s}
-html.diving .stage .vault,html.diving .stage .go,html.diving .log,html.diving .cap,html.introing .stage .go{opacity:0;pointer-events:none}
+
+.stage .vault,.stage .go,.log{z-index:8;transition:opacity .3s}
+html.diving .stage .vault,html.diving .stage .go,html.diving .log{opacity:0;pointer-events:none}
 .stage .vault{top:auto;bottom:22%;transform:translateX(-50%)}
 .go{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);margin:0;font:500 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--i3);white-space:nowrap;animation:gob 1.8s var(--in) infinite}
 @keyframes gob{50%{transform:translate(-50%,4px)}}
@@ -191,7 +181,6 @@ html.settled .dcap{opacity:1;transform:translate(-50%,0)}
 .dhold{position:absolute;right:18px;bottom:16px;margin:0;font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#86847e;z-index:6;opacity:0;transition:opacity .4s}
 html.settled .dhold{opacity:1}
 @media (max-width:760px){.dhold{left:18px;right:auto}}
-
 
 /* first page only: one pinned hero that you scroll into */
 .bar .in{grid-template-columns:auto 1fr auto}
@@ -206,44 +195,42 @@ html.paper .dive-in{--ink:#111110;--i2:#4a4945;--i3:#7d7b75;--gl:#1111101f;--bg:
 .dive-in .btn{background:var(--ink);color:var(--bg);border-color:var(--ink);height:52px;font-size:16px;padding:0 24px}
 .dive-in .btn.light{background:#EDEBE5;color:#0B0B0C;border-color:#EDEBE5}.dive-in .btn.light:hover{background:#F4B7AE;border-color:#F4B7AE}
 html.diving .hcopy{opacity:0;transform:translateY(12px);pointer-events:none}
-html.introing .hcopy,html.introing .go,html.introing .cap{opacity:0;pointer-events:none}
+
 .ncopy{position:absolute;left:50%;top:60%;transform:translate(-50%,10px);text-align:center;width:min(760px,92vw);display:flex;flex-direction:column;align-items:center;opacity:0;pointer-events:none;transition:opacity .45s,transform .45s;color:#EDEBE5}
 .ncopy .tick{color:#86847e}.ncopy .tick b{color:var(--hot);font-weight:500}
 .ncopy h2{margin-top:12px;font-size:clamp(40px,5.4vw,88px);line-height:.88;font-weight:820;font-stretch:66%;text-transform:uppercase;letter-spacing:-.005em}
 html.settled .ncopy{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .go{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);margin:0;font:500 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--i3);white-space:nowrap;animation:gob 1.8s var(--in) infinite;transition:opacity .3s}
 html.diving .go{opacity:0}
-.dive-in .cap{position:absolute;right:18px;bottom:16px;left:auto;transition:opacity .3s}
-html.diving .cap{opacity:0;pointer-events:none}
+
 .dhold{position:absolute;right:18px;bottom:16px;margin:0;font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#86847e;opacity:0;transition:opacity .4s}
 html.settled .dhold{opacity:1}
 .foot{display:flex;gap:24px;justify-content:space-between;max-width:1320px;margin:0 auto;padding:22px clamp(20px,3vw,40px);font:500 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:#86847e}
-@media (max-width:760px){.go{left:20px;top:16px;bottom:auto;transform:none;animation:none}.dive-in .cap{display:none}.hcopy{bottom:24px}.ncopy{top:58%}}
+@media (max-width:760px){.go{left:20px;top:16px;bottom:auto;transform:none;animation:none}.hcopy{bottom:24px}.ncopy{top:58%}}
 @media (prefers-reduced-motion:reduce){#dive{height:auto}.dive-in{position:relative;top:0!important;height:calc(100svh - 58px)}.go,.dhold{display:none}}
 
 /* white intro, black landing; grab the arrow */
-html.introing.paper #tunwrap{background:#F3F1EC!important}
-html.near body{cursor:grab}
+
 .hcopy{left:50%;top:64%;bottom:auto;width:min(860px,90vw);max-width:none;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;text-align:center}
 .hcopy::before{content:'';position:absolute;inset:-14% -10%;z-index:-1;background:radial-gradient(closest-side,#0B0B0Ce6 35%,#0B0B0C00)}
 .dive-in{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html.diving .hcopy,html.blitz .hcopy{opacity:0;transform:translate(-50%,-50%) scale(1.06);pointer-events:none}
-html.blitz .go,html.blitz .dive-in .cap{opacity:0}
+html.blitz .go{opacity:0}
 @media (max-width:760px){.hcopy{top:65%;bottom:auto}}
-html.paper .intro-ui .btn{background:#F3F1EC}
-.nogl #dive{height:auto}.nogl .dive-in{position:relative;height:calc(100svh - 58px)}.nogl .go,.nogl .cap{display:none}
+
+.nogl #dive{height:auto}.nogl .dive-in{position:relative;height:calc(100svh - 58px)}.nogl .go{display:none}
 
 /* one screen, no scroll */
-#dive{height:auto}.dive-in{position:relative;top:0!important;min-height:480px;touch-action:pinch-zoom}
+#dive{height:auto}.dive-in{position:relative;top:0!important;min-height:340px;touch-action:pinch-zoom}
 .go{left:50%;top:auto;bottom:18px;transform:translateX(-50%)}
-html.introing .hcopy,html.introing .go{transition:none}.hcopy{transition:opacity .7s,transform .9s var(--in)}
+.hcopy{transition:opacity .7s,transform .9s var(--in)}
 html.blitz .hcopy{transition:opacity .25s,transform .35s}
 
 /* dimensions */
 #dim{position:absolute;left:0;right:0;bottom:clamp(20px,5vh,48px);margin:0;text-align:center;font-weight:820;font-stretch:66%;font-size:clamp(28px,4vw,56px);line-height:1;text-transform:uppercase;letter-spacing:-.005em;opacity:0;transform:translateY(10px);transition:opacity .3s,transform .5s var(--in);pointer-events:none}
 #dim.on{opacity:1;transform:none}
 #dim{text-shadow:0 0 3px #000a,0 2px 22px #000c}html.paper #dim{text-shadow:0 0 3px #fffc,0 0 22px #fff}
-#dim{max-width:96vw}
+#dim{max-width:96vw;word-spacing:.11em}
 #dim.pin{width:fit-content;margin:0 auto;padding:.34em .7em .3em;border-radius:9em;background:#E60023;color:#fff!important;text-shadow:none!important;font-size:clamp(22px,2.9vw,40px)}
 #dim.px{width:fit-content;margin:0 auto;padding:.36em .7em .3em;background:#FF4500;color:#fff!important;text-shadow:none!important;font-size:clamp(22px,2.9vw,40px);box-shadow:0 -.16em 0 #FF4500,0 .16em 0 #FF4500,.16em 0 0 #B83200,-.16em 0 0 #FF8A5C,.16em .16em 0 0 #0000}
 #dim.comic{font-style:italic;font-size:clamp(34px,5vw,72px);-webkit-text-stroke:.16em #0B0716;paint-order:stroke fill;text-shadow:.07em .08em 0 #0B0716}#dim.comic.on{transform:rotate(-3deg)}
@@ -252,16 +239,18 @@ html.paper .hcopy::before{background:radial-gradient(closest-side,#F3F1ECe6 35%,
 
 /* inside the landing page: no bar, full height, and the copy where the thread's copy waits */
 html,body{height:100%;overflow:hidden}.dive-in{height:100svh!important;touch-action:pan-y}
-.hcopy{top:47%;width:100%;transform:translate(-50%,0);padding:0 22px}.hcopy h1{margin:0;font-size:clamp(46px,min(6.4vw,11.6vh),104px);line-height:.89;letter-spacing:-.012em;word-spacing:.11em}
-.hcopy .lede{font-size:18px;margin:20px auto 24px;max-width:44ch}.hcopy .ctas{margin:0}.dive-in .btn{height:54px;padding:0 26px;font:680 18px Archivo;font-stretch:90%}
+.hcopy{top:49%;width:100%;transform:translate(-50%,0);padding:0 22px}.hcopy h1{margin:0;font-size:clamp(46px,min(6.4vw,11.6vh),104px);line-height:.89;letter-spacing:-.012em;word-spacing:.11em}
+.hcopy .lede{font-size:18px;margin:clamp(16px,2.6svh,24px) auto clamp(20px,3.4svh,32px);max-width:44ch}.hcopy .ctas{margin:0}.dive-in .btn{height:54px;padding:0 26px;font:680 18px Archivo;font-stretch:90%}
 html.diving .hcopy,html.blitz .hcopy{transform:translate(-50%,0) scale(1.06)}
 html.lift .dive-in>*{visibility:hidden}
+html.paper #dive{background:#F3F1EC}
+@media (max-height:460px){.hcopy{top:40%}.hcopy .lede{margin:8px auto 12px}.dive-in .btn{min-height:46px;height:46px}}
 </style>
-<script>if(!matchMedia('(prefers-reduced-motion: reduce)').matches&&scrollY<10&&!location.hash)document.documentElement.classList.add('introing','paper')</script>
+<script>{const c=document.documentElement.classList,light=parent.document.documentElement.classList.contains('light');c.toggle('paper',light);c.toggle('night',!light)}</script>
 <script src="/scripts/base.js"></script>
 </head>
 <body>
-<div id="tunwrap"><canvas id="tun" aria-hidden="true"></canvas><canvas id="ink" aria-hidden="true"></canvas><div class="intro-ui"><p class="tick">Follow the arrow</p><button type="button" class="btn ghost sm" id="skip">Skip</button></div></div>
+<div id="tunwrap"><canvas id="tun" aria-hidden="true"></canvas><canvas id="ink" aria-hidden="true"></canvas></div>
 
 
 <main id="top">
@@ -269,29 +258,28 @@ html.lift .dive-in>*{visibility:hidden}
   <div class="hcopy" id="main">
     
     <h1><span class="ln">The whole internet,</span><em class="ln">one folder.</em></h1>
-    <p class="lede">Paste any link. The file lands on your device.</p>
-    <div class="ctas"><a class="btn" href="#" data-get><span class="ctal">Get stash</span></a></div>
+    <p class="lede">Download anything with a link.</p>
+    <div class="ctas"><a class="btn" href="/install" data-get><span class="ctal">Get stash</span></a></div>
   </div>
   <p class="go" aria-hidden="true">Hold to fly, move to steer</p>
   <p id="dim" aria-hidden="true"></p>
-  <button type="button" class="cap" id="replay">Replay the way in</button>
-  <p class="sr">Animation: the stash arrow is drawn in ink outline on white at the mouth of a tunnel of dots with link cards along its walls. It tips forward and launches, a warped portal opens at the far end and swallows the view, and on the other side the page is black and the arrow settles above the headline. Holding or scrolling speeds everything up, and moving the pointer while holding steers the arrow around the wall of the tunnel.</p>
+  <p class="sr">Animation: the stash arrow hangs above the headline at the mouth of a tunnel. Holding flies it through the tunnel, past YouTube, Instagram, Pinterest, Reddit and more, and moving the pointer steers it around the wall.</p>
 </div></div>
 </main>
 <script>
 const S=STASH,$=s=>document.querySelector(s);
 const sqMark=(c)=>`<svg viewBox="0 0 22 26" aria-hidden="true">${S.ARW.map(([a,b])=>`<rect x="${1+a*4}" y="${1+b*4}" width="3.4" height="3.4" fill="${c}"/>`).join('')}</svg>`;
 
-document.querySelectorAll('.ctal').forEach(e=>e.textContent=S.ctaLabel());S.wireGets&&S.wireGets();
+document.querySelectorAll('.ctal').forEach(e=>e.textContent=S.ctaLabel());
 </script>
 <script>
 /* pause when the page above says so, and tell it where the flight is so it can make the sound */
 {let paused=false,held=[],down=false;const raf=window.requestAnimationFrame.bind(window);
 window.requestAnimationFrame=f=>paused?(held.push(f),0):raf(f);
 addEventListener('message',e=>{if(e.source!==parent||typeof e.data?.pause!=='boolean')return;paused=e.data.pause;if(!paused){const h=held;held=[];h.forEach(f=>raf(f))}});
-const send=()=>{const s=window.__t5?.();parent.postMessage({stash:1,down,phase:s?s.phase:document.documentElement.classList.contains('introing')?'intro':'idle',night:!document.documentElement.classList.contains('paper'),dim:s?.dim??0,to:s?.to??-1,tp:s?.tp??0,v:s?.v??0,ang:s?.ang??0},'*')};
+const send=()=>{const s=window.__t5?.();parent.postMessage({stash:1,ready:!!s||document.documentElement.classList.contains('nogl'),down,night:!document.documentElement.classList.contains('paper'),dim:s?.dim??0,to:s?.to??-1,tp:s?.tp??0,v:s?.v??0,ang:s?.ang??0},'*')};
 setInterval(()=>paused||send(),50);
 addEventListener('pointerdown',()=>{down=true;send()});for(const k of['pointerup','pointercancel','blur'])addEventListener(k,()=>down=false)}
 </script>
-<script type="module" src="hero.js" onerror="document.documentElement.classList.remove('introing','paper')"></script>
+<script type="module" src="hero.js" onerror="document.documentElement.classList.add('nogl')"></script>
 </body></html>

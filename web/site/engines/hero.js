@@ -44,7 +44,7 @@ var ao = [["youtube.com", "video", "YouTube"], ["x.com", "video", "X"], ["pinter
     r = false;
   });
 })();
-var oi = () => innerWidth < 760, me = { fov: () => oi() ? 84 : 76, cam: () => oi() ? [0, -0.2, 4.4] : [0, -0.35, 4.2], look: () => oi() ? [0, 0.05, -10] : [0, 0.05, -10], rest: () => oi() ? [0, 1.5, 1.35] : [0, 1.24, 1.05], arc: () => oi() ? [0, 2.6, -7] : [0, 2.8, -8], far: -46, roll: 0.9, bend: [25, 12], lookAhead: -16, logo: () => oi() ? [0, 0.75, 1.4] : [0, 0.62, 1.1], endCam: [0, 0, 6.2], endLook: [0, 0, -10] }, _e = null;
+var oi = () => innerWidth < 760, me = { fov: () => oi() ? 84 : 76, cam: () => oi() ? [0, -0.2, 4.4] : [0, -0.35, 4.2], look: () => oi() ? [0, 0.05, -10] : [0, 0.05, -10], rest: () => oi() ? [0, 1.06, 1.3] : [0, 0.76, 0.8], arc: () => oi() ? [0, 2.6, -7] : [0, 2.8, -8], far: -46, roll: 0.9, bend: [25, 12], lookAhead: -16, logo: () => oi() ? [0, 0.75, 1.4] : [0, 0.62, 1.1], endCam: [0, 0, 6.2], endLook: [0, 0, -10] }, _e = null;
 try {
   _e = new eo({ canvas: dg, antialias: true, alpha: true, powerPreference: "high-performance" });
 } catch {
@@ -1013,7 +1013,7 @@ function zTile(dim, i) {
   }, i * 35));
   return m;
 }
-_e ? _g() : (Wn.classList.remove("introing", "paper"), Wn.classList.add("nogl", "night"));
+_e ? _g() : (Wn.classList.add("nogl"));
 function _g() {
   let i = Math.min(devicePixelRatio || 1, oi() ? 1.5 : 2);
   _e.setPixelRatio(i), _e.autoClear = false;
@@ -2129,8 +2129,8 @@ function _g() {
       f2.r = f2.v.map((a2, i2) => (3 - Math.max(aqV[a2][1], aqV[f2.v[(i2 + 1) % 4]][1])) / 6);
     }
   }
-  let zQs = 0, zPg = 0, zGl = 0, zPr = 0, zTs = 1, zReal = 0, zFlr = 0, zFlt = 0, zMv = 0, zBn = 0, zAm = 0, zJm = 0.016, zRl = 0, zRr = 2, zFade = 0, zSx2 = 0, zSy2 = 0, zSlow = 0.016, zChk = performance.now() + 1500, zBz = 0, zSwap = 0, zOff = 0, zLt = 0, zCe = 0, zPo = 0, zWh = -1e9, zIn = 1, zCur = 5, zTg = -1, zTp = 0, zDur = 1.3, zHome = 0, zHold = 0, zNext = 2, zSz = [1, 1], zCx = 0, zCy = 0, zTx = null, zSv = 0, zAuto = 0, zS = 0, zF = 0, zA = Math.PI / 2, zW = 0, zT = Math.PI / 2, zLa = 0, zAr = 0, zFl = 0, zFd = 0, zTr = 1, zGb = 0, zMx = 0, zMy = 0, zPx = 0, zPy = 0, zGx = 0, zGy = 0, zOx = 0, zOy = 0, zVx = 0, zVy = 0, zSx = -1e4, zSy = 0, zSr = 0, zPu = 1, zC = new U();
-  const zHit = (D) => Ot === "idle" && ne < 0.02 && Math.hypot(D.clientX - zSx, D.clientY - zSy) < Math.max(40, zSr * 1.05) && !D.target.closest?.("a,button");
+  let zQs = 0, zPg = 0, zGl = 0, zPr = 0, zTs = 1, zReal = 0, zFlr = 0, zFlt = 0, zMv = 0, zBn = 0, zAm = 0, zJm = 0.016, zRl = 0, zRr = 2, zFade = 0, zSx2 = 0, zSy2 = 0, zSlow = 0.016, zChk = performance.now() + 1500, zBz = 0, zSwap = 0, zOff = 0, zLt = 0, zCe = 0, zPo = 0, zWh = -1e9, zBase = parent.document.documentElement.classList.contains("light") ? 5 : 0, zCur = zBase, zTg = -1, zTp = 0, zDur = 1.3, zHome = 0, zHold = 0, zNext = 2, zSz = [1, 1], zCx = 0, zCy = 0, zTx = null, zSv = 0, zAuto = 0, zS = 0, zF = 0, zA = Math.PI / 2, zW = 0, zT = Math.PI / 2, zLa = 0, zAr = 0, zTr = 1, zGb = 0, zMx = 0, zMy = 0, zPx = 0, zPy = 0, zGx = 0, zGy = 0, zOx = 0, zOy = 0, zVx = 0, zVy = 0, zSx = -1e4, zSy = 0, zSr = 0, zPu = 1, zC = new U();
+  const zHit = (D) => ne < 0.02 && Math.hypot(D.clientX - zSx, D.clientY - zSy) < Math.max(40, zSr * 1.05) && !D.target.closest?.("a,button");
   const zFc = () => 0, zEu = new t.rotation.constructor();
   const zOnF = () => Ee || performance.now() - zWh < 700;
   const zDrop = () => {
@@ -2147,22 +2147,10 @@ function _g() {
     so.style.top = D + "px", so.style.height = `calc(100svh - ${D}px)`;
   }
   wt(), addEventListener("resize", wt);
-  let H = { x: 0, y: 0, w: 1, h: 1 }, Lt = (D, J, at) => D + (J - D) * at, ie = Vs ? 0 : 1, Pt = performance.now(), Ot = Vs ? "idle" : "intro", se = 0, Vt = 0, ye = 1, te = 0, Ee = false, re = scrollY, ke = 0, ee = -1, ne = 0, Ie = () => {
-    Ot === "intro" && Ve();
-  };
-  function Ve() {
-    Ot === "intro" && (Ot = "land", se = performance.now(), Wn.classList.remove("introing", "paper"), Wn.classList.add("night"));
-  }
-  Je("#skip").addEventListener("click", Ie), addEventListener("keydown", (D) => {
-    Ot === "intro" && (D.key === "Escape" || D.key === " " || D.key === "Enter") && (D.preventDefault(), Ie());
-  }), addEventListener("touchstart", (D) => {
-    D.target.closest("#skip") || Ie();
-  }, { passive: true }), Je("#replay").addEventListener("click", () => {
-    Ot === "idle" && ne <= 0 && (Ot = "intro", Pt = performance.now(), ie = 1, zFl = zLa = zCe = zAr = zS = zSv = 0, zIn = 1, zHome = 0, zSet(5), zDrop(), Wn.classList.add("introing"));
-  });
+  let H = { x: 0, y: 0, w: 1, h: 1 }, Lt = (D, J, at) => D + (J - D) * at, Vt = 0, ye = 1, te = 0, Ee = false, re = scrollY, ke = 0, ee = -1, ne = 0;
   let P = (D) => D.clientX >= H.x && D.clientX <= H.x + H.w && D.clientY >= H.y && D.clientY <= H.y + H.h;
   addEventListener("pointerdown", (D) => {
-    if (Ot !== "idle" || D.button > 0 || !P(D) || D.target.closest("a,button")) return;
+    if (D.button > 0 || !P(D) || D.target.closest("a,button")) return;
     zPx = D.clientX;
     zPy = D.clientY;
     zGb = zHit(D) ? 1 : 0;
@@ -2194,7 +2182,7 @@ function _g() {
       zMy = zPy / vt * 2 - 1;
     }
     Wn.classList.toggle("near", !Ee && D.pointerType === "mouse" && zHit(D));
-  }), !Vs && scrollY < 10 && !location.hash ? Wn.classList.add("introing") : (Ot = "idle", ie = 0, zFl = zFd = 1, zIn = 0, Wn.classList.remove("introing")), window.__t5 = () => ({ v: te, ang: zA, dim: zCur, to: zTg, tp: zTp, phase: Ot, P: ne, dark: ee });
+  }), window.__t5 = () => ({ v: te, ang: zA, dim: zCur, to: zTg, tp: zTp, P: ne, dark: ee });
   let De = new Qe(), Qt = new Qe(), oe = new U(0, 0, 1), dt = new U(0, -1, 0), he = new U(), Rt = new U(), Ut = new U(), M = new U(), x = new U(), O = new U(), st = new U(), j = new U(), lt = new U(), ht = performance.now(), $ = true, K = 0;
   document.addEventListener("visibilitychange", () => {
     $ = !document.hidden, ht = performance.now();
@@ -3083,9 +3071,9 @@ function _g() {
     zFq = 0;
     zTg = k2;
     zTp = zPo = 0;
-    zFade = !zIn && k2 === zHome;
+    zFade = k2 === zHome;
     zBz = k2 % 5 === 0 && !zFade;
-    zReal = zBz && !zIn ? 1 : 0;
+    zReal = zBz ? 1 : 0;
     zDur = zFade ? 0.8 : zBz ? 1.9 : zBq ? zBurstT[Math.min(5, 5 - zBq.length)] * 0.7 : zDr[k2] || 1.25;
     if (zFade) {
       zSay(-1);
@@ -3111,7 +3099,7 @@ function _g() {
   function zUni(at) {
     {
       const go = zTg >= 0 && zBz && zReal, stop = zReal && zCur % 5 === 0 && zTg < 0 ? Math.pow(zAr, 9) : 0, out = 1 - Le(0.74, 1, zPo);
-      const tg = zIn ? 0.06 * Le(0.25, 0.9, zCe) * (1 - Le(0.5, 1, zPo)) : go ? Math.pow(Le(0.56, 0.86, zTp), 1.3) * (0.45 + 0.55 * out) : 0.3 * stop, gg2 = zIn ? 0.06 * Le(0.1, 0.5, zPo) * (1 - Le(0.55, 0.95, zPo)) : go ? Le(0.68, 0.92, zTp) : 0.5 * stop, pp = zIn ? 0.09 * Le(0.3, 1, zCe) * (1 - Le(0.6, 1, zPo)) : go ? Math.pow(Le(0.52, 0.9, zTp), 1.6) * (0.7 + 0.3 * out) : 0.6 * stop;
+      const tg = go ? Math.pow(Le(0.56, 0.86, zTp), 1.3) * (0.45 + 0.55 * out) : 0.3 * stop, gg2 = go ? Le(0.68, 0.92, zTp) : 0.5 * stop, pp = go ? Math.pow(Le(0.52, 0.9, zTp), 1.6) * (0.7 + 0.3 * out) : 0.6 * stop;
       const f2 = (v, q) => v + (q - v) * (q > v ? 0.3 : 0.3);
       zFlr = f2(zFlr, tg);
       zGl = f2(zGl, gg2);
@@ -3151,7 +3139,13 @@ function _g() {
     }
     Ht.closePath();
   }
-  zSet(Ot === "intro" ? 5 : 0);
+  zHome = zBase;
+  zSet(zBase);
+  window.__theme = (k2) => {
+    zBase = k2;
+    zHome = k2, zSet(k2);
+    if (Vs) dispatchEvent(new Event("resize")); // a still picture: draw it again
+  };
   try {
     _e.compile(t, e);
   } catch {
@@ -3174,40 +3168,16 @@ function _g() {
       }
     }
     ht = D;
-    let at = D / 1e3, q = window.__ft5 != null ? window.__ft5 : (D - Pt) / 1e3 * 1.7;
+    let at = D / 1e3;
     K += J * 8;
     let St = pg.getBoundingClientRect(), ct = so.getBoundingClientRect();
-    ne = 0, ke = Lt(ke, Math.abs((window.__sy || 0) - re) / Math.max(J, 0.016) / vt, 0.2), re = window.__sy || 0, Ot === "land" && (ie = 1 - Le(0, 1, (D - se) / 800), ie <= 0 && (Ot = "idle"));
-    let nt = ie * ie * (3 - 2 * ie);
-    H.x = Lt(ct.left, 0, nt), H.y = Lt(ct.top, 0, nt), H.w = Math.max(1, Lt(ct.width, mt, nt)), H.h = Math.max(1, Lt(ct.height, vt, nt));
+    ne = 0, ke = Lt(ke, Math.abs((window.__sy || 0) - re) / Math.max(J, 0.016) / vt, 0.2), re = window.__sy || 0;
+    H.x = ct.left, H.y = ct.top, H.w = Math.max(1, ct.width), H.h = Math.max(1, ct.height);
     let Mt = H.y < vt && H.y + H.h > 0, It = Le(0.015, 0.3, ne), kt = Le(0.06, 0.3, ne) * (1 - Le(0.56, 0.72, ne)), we = Le(0.44, 0.58, ne), Se = Le(0.58, 0.68, ne), Re = Le(0.62, 0.88, ne);
     Wn.classList.toggle("diving", ne > 0.01), Wn.classList.toggle("settled", ne > 0.84), Wn.classList.toggle("blitz", te > 0.3 || zS > 0.4 || zTg >= 0 && !zFade || zCur % 5 > 0 && !(zFade && zTp > 0.5));
-    if (zIn) {
-      if (Ot === "intro") {
-        zS = Math.max(zS, Le(0.65, 1.3, q));
-        zCe = Math.max(zCe, Le(1.95, 2.8, q));
-        zLa = Math.max(zLa, Math.pow(ro((q - 3) / 0.75), 1.8));
-        zFl = Math.max(zFl, ro((q - 2.45) / 1.3));
-      } else {
-        zS = Math.min(1, zS + J / 0.3);
-        zCe = Math.min(1, zCe + J / 0.4);
-        zLa = Math.min(1, zLa + J / 0.8);
-        zFl = Math.min(1, zFl + J / 0.8);
-      }
-      if (zFl > 0 && zTg < 0) zGo(0, 1);
-      zTp = zPo = zFl;
-      if (zFl >= 1) {
-        zSet(0);
-        zIn = 0;
-        zLa = zCe = 0;
-        zAr = 1;
-        zAuto = 1;
-        zS = 1;
-        zSv = 0;
-      }
-    } else {
-      if (Ot !== "intro") zAr = Math.max(0, zAr - J / (zCur % 5 ? 1 : 1.6));
-      const on = zOnF() && Ot === "idle", site = zCur % 5 > 0;
+    {
+      zAr = Math.max(0, zAr - J / (zCur % 5 ? 1 : 1.6));
+      const on = zOnF(), site = zCur % 5 > 0;
       if (!on) {
         zLap = 0;
         if (zBq) {
@@ -3283,10 +3253,12 @@ function _g() {
             }
           }
         }
-        if (zTg < 0 && zCur === zHome && zLap && zLt > 1.2 && zLab) {
-          const w2 = Math.ceil(zNext - zHold), t2 = w2 > 0 ? "Keep holding " + w2 : "";
+        // at home from the start, with a count once a round is done; in a place after its name has gone, where there is time to read it
+        if (zTg < 0 && !zBq && zLab && (site ? zLt > 3 && zNext > 4 : zHold > 0.25 && (!zLap || zLt > 1.2))) {
+          const w2 = Math.ceil(zNext - zHold), t2 = w2 > 0 ? "Keep holding" + (zLap ? " " + w2 : "") : "";
           if (t2 && zLab.textContent !== t2) zLab.textContent = t2;
-          zLab.style.color = DIM[zCur].l;
+          zLab.classList.remove("pin", "px");
+          zLab.style.color = DIM[zCur].lab || DIM[zCur].l;
           zLab.classList.toggle("on", !!t2);
         }
       } else if (site) {
@@ -3309,10 +3281,10 @@ function _g() {
       if (w2 > 0) ye = Math.max(ye, 30 * w2);
     }
     let li = 0, an = 0.2, yn = 1, Xn = 0, Ei = 1, Gs = me.cam(), wi = me.look();
-    if (zBn = Lt(zBn, zCur % 5 > 0 && !zFade && !(zTg >= 0 && zBz) ? 1 : 0, Math.min(1, J * (zTg >= 0 && zBz ? 3 : 0.9))), an = (0.11 + 0.89 * zBn * zBn * (3 - 2 * zBn)) * (1 - 0.85 * Math.max(zCe, zAr * zAr * (3 - 2 * zAr))), (Ot === "intro" || Ot === "land") && (yn = window.__ft5 != null ? Math.min(1, q / 1.6) : Le(0.1, 0.65, q), Xn = 0.5 * Le(2.1, 2.6, q) * (ee ? 0 : 1), Ot === "intro" && q > 3.8 && window.__ft5 == null && Ve()), st.set(...me.rest()), j.set(...me.arc()), Ti(me.far, at, an, Y), lt.set(Y.x, Y.y, me.far), Re <= 0) {
+    if (zBn = Lt(zBn, zCur % 5 > 0 && !zFade && !(zTg >= 0 && zBz) ? 1 : 0, Math.min(1, J * (zTg >= 0 && zBz ? 3 : 0.9))), an = (0.11 + 0.89 * zBn * zBn * (3 - 2 * zBn)) * (1 - 0.85 * Math.max(zCe, zAr * zAr * (3 - 2 * zAr))), st.set(...me.rest()), j.set(...me.arc()), Ti(me.far, at, an, Y), lt.set(Y.x, Y.y, me.far), Re <= 0) {
       let ue = It, Mn = 1 - ue;
       he.set(0, 0, 0).addScaledVector(st, Mn * Mn).addScaledVector(j, 2 * Mn * ue).addScaledVector(lt, ue * ue), he.y += Math.sin(at * 1.6) * 0.05 * (1 - ue), O.copy(j).sub(st).multiplyScalar(2 * Mn).addScaledVector(M.copy(lt).sub(j), 2 * ue).normalize(), x.set(0.12, -1, -0.6).normalize(), O.lerp(x, 1 - Le(0, 0.12, ue)).normalize(), (() => {
-        const cx = H.x + H.w / 2, cy = H.y + H.h / 2, on = zOnF() && Ot === "idle" ? 1 : 0;
+        const cx = H.x + H.w / 2, cy = H.y + H.h / 2, on = zOnF() ? 1 : 0;
         let rT = 2;
         if (on && Ee) {
           const za = Lt(me.rest()[2], oi() ? -3.4 : -0.7, zS);
@@ -3331,8 +3303,7 @@ function _g() {
         }
         zRr = Lt(zRr, rT, Math.min(1, J * 9));
         if (on) zAuto = 0;
-        if (Ot === "intro" || zIn) {
-        } else if (zTg >= 0 && !zFade) {
+        if (zTg >= 0 && !zFade) {
           zS = Math.min(1, zS + J / 0.5);
           zSv = 0;
         } else if (zAuto) {
@@ -3353,11 +3324,6 @@ function _g() {
           zW += (df * (on ? 64 : 11) - zW * (on ? 16 : 6.6)) * h;
           zW = Math.max(-5.5, Math.min(5.5, zW));
           zA += zW * h;
-        }
-        if (Ot === "intro") {
-          const w2 = 0.26 * Le(1, 1.4, q);
-          zA = Math.PI / 2 + Math.sin((q - 1) * 3.4) * w2;
-          zW = Math.cos((q - 1) * 3.4) * w2 * 8;
         }
         const g = 1 - Le(0, 0.06, ue), s2 = zS;
         zF = s2 * g;
@@ -3385,7 +3351,7 @@ function _g() {
       } else if (c === 4) gt.rotateY(Math.sin(at * 3.1) * 0.13);
     }
     {
-      const f2 = (1 - Le(0, 0.06, ne)) * (Ot === "intro" ? 0 : 1) * (1 - zF);
+      const f2 = (1 - Le(0, 0.06, ne)) * (1 - zF);
       if (f2 > 0) {
         k.setFromMatrixColumn(e.matrixWorld, 0);
         X.setFromMatrixColumn(e.matrixWorld, 1);
@@ -3396,15 +3362,15 @@ function _g() {
     zQs = Lt(zQs, (zQk(zCur) || zQk(zTg) || zBq) && !zFade ? 1 : 0, Math.min(1, J * 6));
     zBv = Lt(zBv, zBq ? (6 - zBq.length) / 6 : 0, Math.min(1, J * 8));
     zPg = zCur === 1 ? ro(zHold / 6) : zTg === 1 ? 0 : zPg;
-    let Hs = (zCur % 5 && !zFade ? 24 + 34 * zQs + 60 * zBv : 1.5) + (Ot === "intro" ? 2.5 * Le(0.7, 1.2, q) : 0) + kt * 30 + Math.min(12, ke * 16) * (1 - Re) + te * (zCur === 3 && zTg < 0 ? 0.8 : zCur % 5 ? 5 : 10);
+    let Hs = (zCur % 5 && !zFade ? 24 + 34 * zQs + 60 * zBv : 1.5) + kt * 30 + Math.min(12, ke * 16) * (1 - Re) + te * (zCur === 3 && zTg < 0 ? 0.8 : zCur % 5 ? 5 : 10);
     ye = Lt(ye, Hs, Math.min(1, J * 3)), li = kt * 16 + te * 10 + zQs * 12 + zBv * 12 + Math.max(zCe, zAr * zAr) * 4, Xn = Math.max(Xn, kt * 0.95 * (1 - we) + te * 0.35 * (n.uCalm.value > 0.9 ? 1 : 0)), Ti(me.lookAhead, at, an, et);
     let ci = -((Ti(-20, at, an, { x: 0, y: 0 }).x - Ti(-8, at, an, { x: 0, y: 0 }).x) / 12) * me.roll * 0.46 * (1 - Re), Ws = Le(0.1, 0.35, ne);
     Rt.set(...Gs).lerp(M.set(0, 0, 4.6), Ws).lerp(M.set(...me.endCam), Re), Ut.x += 0, zSx2 = Lt(zSx2, zMx, Math.min(1, J * 4)), zSy2 = Lt(zSy2, zMy, Math.min(1, J * 4)), Rt.x += Math.sin(at * 23) * 0.012 * kt, Rt.y += Math.cos(at * 19) * 0.012 * kt, Ut.set(...wi).lerp(M.set(et.x * 0.7, et.y * 0.7, -12), Ws).lerp(M.set(...me.endLook), Re), (() => {
       const pf = zBn;
       Ut.x += et.x * 0.34 * pf;
       Ut.y += et.y * 0.3 * pf;
-    })(), e.position.copy(Rt), e.lookAt(Ut), zRl = Lt(zRl, ci, Math.min(1, J * 5)), e.rotateZ(zRl), te = Lt(te, zOnF() && Ot === "idle" ? 1 : 0, Math.min(1, J * 4)), e.fov = me.fov() + li - Re * 10, e.aspect = H.w / H.h, e.updateProjectionMatrix(), e.updateMatrixWorld(), zPu = H.h / (2 * Math.tan(e.fov * Math.PI / 360) * Math.max(0.1, e.position.distanceTo(gt.position))), zSr = 3 * gt.scale.x * zPu, zC.copy(gt.position).project(e), zSx = H.x + (zC.x + 1) / 2 * H.w, zSy = H.y + (1 - zC.y) / 2 * H.h, _.uniforms.uPx.value = H.h * i / (2 * Math.tan(e.fov * Math.PI / 360)), Vt += ye * J, _.uniforms.uOff.value = Vt % l, zPh = zPh.map((p2, q2) => (p2 + ye * J * zWv[q2]) % (Math.PI * 2)), n.uPh.value = zPh, _.uniforms.uStr.value = Math.min(2.2, ye * 0.028), _.uniforms.uPulse.value = 6 - at % 3.6 / 3.6 * 95, w.uniforms.uOff.value = Vt, n.uT.value = at, n.uBend.value = an, _.uniforms.uInk.value = ee ? 0 : 1, w.uniforms.uDark.value = ee, w.uniforms.uOn.value = n.uCalm.value * (0.32 + 0.45 * Math.max(zCur % 5 ? 0 : te, kt)) * (Ot === "intro" ? 0.75 : 1), w.uniforms.uStretch.value = 1 + kt * 1.8 + te;
-    let Xs = Ot === "idle" && ne <= 0 && !Ee ? 0.12 : 1 + kt * 0.9;
+    })(), e.position.copy(Rt), e.lookAt(Ut), zRl = Lt(zRl, ci, Math.min(1, J * 5)), e.rotateZ(zRl), te = Lt(te, zOnF() ? 1 : 0, Math.min(1, J * 4)), e.fov = me.fov() + li - Re * 10, e.aspect = H.w / H.h, e.updateProjectionMatrix(), e.updateMatrixWorld(), zPu = H.h / (2 * Math.tan(e.fov * Math.PI / 360) * Math.max(0.1, e.position.distanceTo(gt.position))), zSr = 3 * gt.scale.x * zPu, zC.copy(gt.position).project(e), zSx = H.x + (zC.x + 1) / 2 * H.w, zSy = H.y + (1 - zC.y) / 2 * H.h, _.uniforms.uPx.value = H.h * i / (2 * Math.tan(e.fov * Math.PI / 360)), Vt += ye * J, _.uniforms.uOff.value = Vt % l, zPh = zPh.map((p2, q2) => (p2 + ye * J * zWv[q2]) % (Math.PI * 2)), n.uPh.value = zPh, _.uniforms.uStr.value = Math.min(2.2, ye * 0.028), _.uniforms.uPulse.value = 6 - at % 3.6 / 3.6 * 95, w.uniforms.uOff.value = Vt, n.uT.value = at, n.uBend.value = an, _.uniforms.uInk.value = ee ? 0 : 1, w.uniforms.uDark.value = ee, w.uniforms.uOn.value = n.uCalm.value * (0.32 + 0.45 * Math.max(zCur % 5 ? 0 : te, kt)), w.uniforms.uStretch.value = 1 + kt * 1.8 + te;
+    let Xs = ne <= 0 && !Ee ? 0.12 : 1 + kt * 0.9;
     zTr = -1;
     {
       const u = zCom.material.uniforms.uCo;
@@ -3483,7 +3449,7 @@ function _g() {
         Ht.globalAlpha = 1;
       }
     }
-    ut(qs, Ys, (1 - 0.9 * Math.min(1, zFlr * 1.3)) * Math.max(Xn, zTg >= 0 && zBz ? Le(0.05, 0.45, zIn ? 1 : zTp) * 0.95 : 0) * (1 - (zTg >= 0 ? zPo : 0)), at, DIM[zCur].ink + (ee ? "73" : "cc"));
+    ut(qs, Ys, (1 - 0.9 * Math.min(1, zFlr * 1.3)) * Math.max(Xn, zTg >= 0 && zBz ? Le(0.05, 0.45, zTp) * 0.95 : 0) * (1 - (zTg >= 0 ? zPo : 0)), at, DIM[zCur].ink + (ee ? "73" : "cc"));
     if (zGl > 0.05) {
       const gx = Ai.width * 0.022 * zGl * (1 + 0.8 * Math.sin(at * 31)), gy = Ai.height * 6e-3 * zGl * Math.sin(at * 23);
       for (const [sg, cc] of [[-1, "#ff2b6b"], [1, "#19e3ff"]]) {
@@ -3518,12 +3484,12 @@ function _g() {
     Ht.restore();
   }
   if (Vs) {
-    Wn.classList.remove("introing"), zSet(0), zSr = 200;
+    zSet(zBase), zSr = 200;
     let D = () => {
       let J = so.getBoundingClientRect();
       if (H.x = J.left, H.y = J.top, H.w = J.width, H.h = J.height, b.forEach((q) => it(q, 0, 0.22)), R.attributes.position.needsUpdate = true, gt.position.set(...me.rest()), gt.scale.setScalar(0.25), e.position.set(...me.cam()), e.lookAt(...me.look()), M.set(0.12, -1, -0.6).normalize(), Z(M, -0.55), e.fov = me.fov(), e.aspect = H.w / H.h, e.updateProjectionMatrix(), _.uniforms.uPx.value = H.h * i / (2 * Math.tan(e.fov * Math.PI / 360)), n.uBend.value = 0.22, w.uniforms.uOn.value = 0.38, _e.setScissorTest(false), _e.setClearColor(0, 0), _e.clear(), Ht.setTransform(1, 0, 0, 1, 0, 0), Ht.clearRect(0, 0, Ai.width, Ai.height), H.y > vt || H.y + H.h < 0) return;
       let at = vt - H.y - H.h;
-      _e.setViewport(H.x, at, H.w, H.h), _e.setScissor(H.x, at, H.w, H.h), _e.setScissorTest(true), _e.setClearColor(723724, 1), zUni(0), _e.clear(), _e.render(t, e), Ht.save(), Ht.beginPath(), Ht.rect(H.x * i, H.y * i, H.w * i, H.h * i), Ht.clip(), e.updateMatrixWorld(), E(1, DIM[0], 2, 1), Ht.restore();
+      _e.setViewport(H.x, at, H.w, H.h), _e.setScissor(H.x, at, H.w, H.h), _e.setScissorTest(true), _e.setClearColor(723724, 1), zUni(0), _e.clear(), _e.render(t, e), Ht.save(), Ht.beginPath(), Ht.rect(H.x * i, H.y * i, H.w * i, H.h * i), Ht.clip(), e.updateMatrixWorld(), E(1, DIM[zCur], 2, 1), Ht.restore();
     };
     D(), addEventListener("scroll", D, { passive: true }), addEventListener("resize", () => {
       wt(), D();
