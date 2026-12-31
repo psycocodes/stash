@@ -1,4 +1,4 @@
-//! How things look in a terminal (docs/UX-GUIDE.md section 4): palette, logo, plain fallbacks and
+//! How things look in a terminal: palette, logo, plain fallbacks and
 //! widths. Colour is decided per stream; a stream that is not a terminal gets none.
 
 use std::io::IsTerminal;

@@ -1,11 +1,11 @@
-//! The thin line icons from the artifacts (24 grid, stroke 1.3 to 2, round caps), served to GPUI's
+//! The thin line icons from the designs (24 grid, stroke 1.3 to 2, round caps), served to GPUI's
 //! `svg()` as assets. GPUI draws an SVG as a mask in the element's text colour.
 
 use std::borrow::Cow;
 
-/// (name, stroke width, inner SVG) for each icon. Paths are copied from the artifacts.
+/// (name, stroke width, inner SVG) for each icon. Paths are copied from the designs.
 const LIST: &[(&str, f32, &str)] = &[
-    // tab bar (Home artifact)
+    // tab bar (Home design)
     ("home", 1.8, r#"<path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/>"#),
     ("queue", 1.8, r#"<path d="M5 7h14M5 12h14M5 17h9"/>"#),
     ("vault", 1.8, r#"<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>"#),
@@ -46,7 +46,7 @@ const LIST: &[(&str, f32, &str)] = &[
     ("t-playlist", 1.3, r#"<path d="M4 7h11M4 12h11M4 17h7"/><path d="M16.5 14.5v5l4.5-2.5z"/>"#),
     ("t-captions", 1.3, r#"<rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="M7 11h4M13 11h4M7 14.5h7"/>"#),
     ("t-file", 1.3, r#"<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/>"#),
-    // settings rows (Settings artifact)
+    // settings rows (Settings design)
     ("wifi", 1.8, r#"<path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.8a7.5 7.5 0 0 1 11 0M9.5 16a3 3 0 0 1 5 0"/><circle cx="12" cy="19" r=".8"/>"#),
     ("quality", 1.8, r#"<rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.5 9.5v5l4-2.5z"/>"#),
     ("music", 1.8, r#"<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>"#),

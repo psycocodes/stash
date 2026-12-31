@@ -1,4 +1,4 @@
-//! Settings (artifact `settings`, "decided"): grouped cards with a small label above each, rows with
+//! Settings: grouped cards with a small label above each, rows with
 //! an icon tile, a title and one line under it. Downloads at once is a stepper (default 3) and
 //! really sets how many worker threads download. The base folder defaults to Downloads/Stash and
 //! changes through the system folder picker; quality and audio go to the engine's preferences.
@@ -19,7 +19,7 @@ use gpui::{ClickEvent, Context, Div, FontWeight, Stateful, Task, Window, div, pr
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const COFFEE_URL: &str = "https://buymeacoffee.com/gmohikshitg";
+const COFFEE_URL: &str = "https://buymeacoffee.com/mohikshit";
 const REPO_URL: &str = "https://github.com/psycocodes/stash";
 /// The card shows once, after this many saves.
 const COFFEE_SAVES: usize = 50;
@@ -471,7 +471,7 @@ fn group(label: &str, rows: Vec<gpui::AnyElement>) -> Div {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn quality_reads_like_the_artifact() {
+    fn quality_reads_like_the_design() {
         assert_eq!(super::quality_label(Some(1080)), "Best, up to 1080p");
         assert_eq!(super::quality_label(None), "Best, no limit");
     }

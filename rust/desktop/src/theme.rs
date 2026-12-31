@@ -1,9 +1,9 @@
-//! Tokens shared by every screen, taken from the locked artifacts (docs/DESIGN.md "Shared tokens")
-//! and the small maths the artifacts' motion uses (smoothstep, the two easings, colour mixing).
+//! Tokens shared by every screen, and
+//! the small maths their motion uses (smoothstep, the two easings, colour mixing).
 
 use gpui::{BoxShadow, Hsla, Rgba, point, px};
 
-/// Phone surface the artifacts draw on (`--s1`); the window background.
+/// Phone surface the designs draw on (`--s1`); the window background.
 /// The right side of a split.
 pub const PANE: u32 = 0x121212;
 pub const MINI_FOLDER: u32 = 0x9a9aa6;
@@ -13,7 +13,7 @@ pub const S3: u32 = 0x232323;
 pub const LINE: u32 = 0x2C2C2C;
 pub const TEXT: u32 = 0xF2F2F0;
 pub const T2: u32 = 0xB4B4B0;
-/// The dimmest colour text may use (UX-GUIDE section 8).
+/// The dimmest colour text may use.
 pub const T3: u32 = 0x8C8C89;
 pub const ACCENT: u32 = 0x96F2E4;
 pub const BOOST: u32 = 0xFFCB3D;
@@ -29,7 +29,7 @@ pub const SANS: &str = "Geist";
 /// The wordmark on Welcome. The file is variable; its own default cut is the one drawn.
 pub const WORDMARK: &str = "Bricolage Grotesque";
 
-/// Type colours (DESIGN.md): video, audio, photo, GIF, playlist, captions.
+/// Type colours: video, audio, photo, GIF, playlist, captions.
 pub const TYPE_VIDEO: u32 = 0xFF6B5E;
 pub const TYPE_AUDIO: u32 = 0x5FD39A;
 pub const TYPE_PHOTO: u32 = 0x7FA8FF;
@@ -59,7 +59,7 @@ pub fn hex3(c: u32) -> [f32; 3] {
     [((c >> 16) & 0xff) as f32, ((c >> 8) & 0xff) as f32, (c & 0xff) as f32]
 }
 
-/// GLSL smoothstep, as the artifacts' `sm(a, b, x)`.
+/// GLSL smoothstep, as the designs' `sm(a, b, x)`.
 pub fn sm(a: f32, b: f32, x: f32) -> f32 {
     let x = ((x - a) / (b - a)).clamp(0., 1.);
     x * x * (3. - 2. * x)
@@ -107,8 +107,8 @@ pub fn prog(since: f32, delay: f32, dur: f32) -> f32 {
     ((since - delay) / dur).clamp(0., 1.)
 }
 
-/// Move `v` towards `target` by the share of the gap that `dt` seconds are worth at `rate`
-/// (UX-GUIDE section 3, "Rates"). Returns whether it is still moving.
+/// Move `v` towards `target` by the share of the gap that `dt` seconds are worth at `rate`.
+/// Returns whether it is still moving.
 pub fn follow(v: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
     *v += (target - *v) * (1. - (-rate * dt).exp());
     if (target - *v).abs() < 0.001 {
@@ -117,7 +117,7 @@ pub fn follow(v: &mut f32, target: f32, rate: f32, dt: f32) -> bool {
     *v != target
 }
 
-/// The hairline the artifacts draw as `box-shadow: inset 0 0 0 1px <colour>`.
+/// The hairline the designs draw as `box-shadow: inset 0 0 0 1px <colour>`.
 pub fn hairline(c: Hsla) -> BoxShadow {
     BoxShadow { color: c, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true }
 }

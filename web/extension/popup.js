@@ -1,4 +1,4 @@
-// The toolbar popup: item, format, where it goes, button (UX-GUIDE section 5). Page titles and link
+// The toolbar popup: item, format, where it goes, button. Page titles and link
 // texts are untrusted, so nothing here is built from HTML.
 import { connect, route, send, selection, linksFrom, isVideoInPlaylist, rowLine } from './api.js';
 const api = globalThis.browser || globalThis.chrome;

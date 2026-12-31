@@ -84,7 +84,7 @@ pub struct Settings {
     /// Notify when a download finishes, and when one fails.
     pub notify_done: bool,
     pub notify_fail: bool,
-    /// The four short sounds (UX-GUIDE 6).
+    /// The four short sounds.
     pub sounds: bool,
     /// The coffee card was answered; it shows once.
     pub coffee_answered: bool,

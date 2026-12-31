@@ -1,5 +1,5 @@
 // The four tabs: a floating or flush bar, or the side rail. Dragging along it moves one number, the finger's
-// place in tabs (0 to 3), and every part follows that number (docs/BUILD-REQUIREMENTS.md, Nav bar motion).
+// place in tabs (0 to 3), and every part follows that number.
 import { $, $$, sv, reduced } from './util.js';
 import { approach, tabAt, pillShape } from './logic.js';
 

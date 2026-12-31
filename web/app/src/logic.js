@@ -1,4 +1,4 @@
-// Rules the screens share that need no page: layout classes (docs/UX-GUIDE.md 1), the Home bar (2), nav drag
+// Rules the screens share that need no page: layout classes, the Home bar (2), nav drag
 // maths (3), sounds (6), failure words (7), playlist rows and the messages for finished downloads.
 // Tested by web/test/logic.test.mjs.
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -71,9 +71,9 @@ export function stageText(j) {
   return i < 0 ? name : `${name}, step ${i + 1} of ${all.length}`;
 }
 
-export const TIP_URL = 'https://buymeacoffee.com/gmohikshitg';
+export const TIP_URL = 'https://buymeacoffee.com/mohikshit';
 export const REPO_URL = 'https://github.com/psycocodes/stash';
-// Not decided yet (BUILD-REQUIREMENTS, Decisions): while empty, nothing about it is shown.
+// While empty, nothing about it is shown.
 // shortcut: no report builder or preview sheet yet, to be written together with the destination.
 export const REPORT_TO = '';
 

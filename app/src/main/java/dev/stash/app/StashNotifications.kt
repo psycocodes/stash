@@ -266,7 +266,6 @@ internal data class Finished(
 
 internal data class ResultMessage(val title: String, val text: String)
 
-/** docs/UX-GUIDE.md 2, "Messages". */
 internal fun finishedMessage(saved: List<Finished>): ResultMessage {
     val first = saved.first()
     val note = if (saved.any { it.mp4Only }) ". No GIF on this phone, kept the MP4" else ""
@@ -287,7 +286,7 @@ internal fun needsMessage(stuck: List<Finished>): ResultMessage {
     })
 }
 
-/** The Queue's row line for an `error_code` (docs/UX-GUIDE.md 7). */
+/** The Queue's row line for an `error_code`. */
 internal fun errorLine(code: String?): String = when (code) {
     "refused" -> "The site refused it"
     "bot_check" -> "YouTube wants a sign-in check"

@@ -24,7 +24,7 @@ class StashApp : Application() {
 }
 
 /**
- * The sounds and the tick while a stash screen is in front (docs/UX-GUIDE.md 6). With none in front,
+ * The sounds and the tick while a stash screen is in front. With none in front,
  * the result notifications sound through their channels instead, so one event never makes two.
  */
 internal object Feedback : Application.ActivityLifecycleCallbacks {

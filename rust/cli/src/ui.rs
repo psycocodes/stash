@@ -1,5 +1,5 @@
-//! What a person sees while things download, and the queue and history listings, as laid out in
-//! docs/UX-GUIDE.md section 4. Without a terminal on stderr, messages are the plain lines scripts
+//! What a person sees while things download, and the queue and history listings.
+//! Without a terminal on stderr, messages are the plain lines scripts
 //! have always seen and nothing is redrawn. Nothing here wraps: lines are cut to the terminal.
 
 use crate::style::{Style, cells, pad, size_of, visible, wrap};

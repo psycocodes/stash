@@ -1,8 +1,7 @@
 # stash browser extension
 
 Sends the page, a link or the selected links to stash on this computer, from the toolbar button and
-the right-click menu. Chromium and Firefox, Manifest V3, one source folder. The design is
-[UX-GUIDE section 5](../../docs/UX-GUIDE.md#5-browser-extension-n8).
+the right-click menu. Chromium and Firefox, Manifest V3, one source folder.
 
 ## Build
 

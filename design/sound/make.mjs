@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Makes stash's interface sounds (docs/UX-GUIDE.md, "Sound"), then measures the files and fails if one breaks the limits.
+// Makes stash's interface sounds, then measures the files and fails if one breaks the limits.
 //   node design/sound/make.mjs            writes web/app/assets/sounds/*.wav and checks them
 //   node design/sound/make.mjs --check    only checks the files already there
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';

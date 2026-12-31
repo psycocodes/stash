@@ -78,7 +78,7 @@ pub const TOP: f32 = 22.;
 pub const SPLIT: f32 = 980.;
 pub const LIST_W: f32 = 420.;
 
-/// A file type: its line icon and colour (DESIGN.md type colours).
+/// A file type: its line icon and colour.
 pub fn type_of(ext: &str) -> (&'static str, u32) {
     MediaType::of_extension(ext).map_or(("t-file", T2), media_look)
 }

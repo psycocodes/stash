@@ -1,5 +1,5 @@
-// Development only, outside the shipped bundle: a window.stashHost that follows the shared data contract
-// (docs/BUILD-REQUIREMENTS.md). Load it before src/main.js, for example with Playwright's addInitScript.
+// Development only, outside the shipped bundle: a window.stashHost that follows the host contract in
+// web/app/HOST.md. Load it before src/main.js, for example with Playwright's addInitScript.
 // Options: window.__fake = { kind: 'web' | 'android', onboarded, scene: 'full' | 'empty', clipboard, tick }
 (() => {
   const o = { kind: 'android', onboarded: true, scene: 'full', clipboard: '', tick: true, ...window.__fake };

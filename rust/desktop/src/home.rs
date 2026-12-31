@@ -1,7 +1,6 @@
 //! Home: the arrow with its travelling ripple over a dot grid, and one bar at the bottom. No name
 //! on the page. A link typed or pasted into the bar is read in place (the card above it); `stash`
-//! queues every link and opens the Queue. Values: docs/BUILD-REQUIREMENTS.md "Home" and
-//! docs/UX-GUIDE.md sections 2 and 3.
+//! queues every link and opens the Queue.
 
 use crate::field::{Field, Key};
 use crate::grow::Grow;

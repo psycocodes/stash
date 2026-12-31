@@ -1027,7 +1027,7 @@ fn paint_rim(b: Bounds<Pixels>, p: f32, edge: f32, boost: Option<f32>, c: u32, w
 }
 
 /// Points every `step` px along a rounded rectangle `w`×`h` inset by `o`, from the top-left corner's
-/// end, clockwise (the artifact's `rrPath` sampled with `getPointAtLength`).
+/// end, clockwise (the design's `rrPath` sampled with `getPointAtLength`).
 pub fn rim_points(w: f32, h: f32, r: f32, o: f32, step: f32) -> Vec<(f32, f32)> {
     let (x0, y0, x1, y1) = (o, o, w - o, h - o);
     let r = r.min((y1 - y0) / 2.);

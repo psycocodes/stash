@@ -38,7 +38,7 @@ export const IC = {
   resume: sv('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>', 1.8, 14),
 };
 
-/** Bytes as the artifacts write them: 212 MB, 1.4 GB, 48 KB. */
+/** Bytes as the designs write them: 212 MB, 1.4 GB, 48 KB. */
 export function size(b) {
   if (!b) return '0 MB';
   if (b >= 1e9) return (b / 1e9).toFixed(1) + ' GB';
@@ -62,7 +62,7 @@ const MARBLES = ['linear-gradient(150deg,#ff7a59,#a23c8f)', 'linear-gradient(150
   'linear-gradient(150deg,#7fa8ff,#2a3a8a)', 'linear-gradient(150deg,#ffc466,#b0502a)', 'linear-gradient(150deg,#b08cff,#3a2a7a)'];
 export const marble = key => MARBLES[hash(key) % MARBLES.length];
 
-/** Type colours from DESIGN.md. */
+/** Type colours. */
 export const TYPE_COLOUR = { video: '#ff6b5e', audio: '#5fd39a', photo: '#7fa8ff', gif: '#ffc466', playlist: '#b08cff', captions: '#d8d2c4' };
 
 /** One message at a time, above the tab bar. `sub` is a second line; `open` makes the whole message a button; `icon` leads it. */

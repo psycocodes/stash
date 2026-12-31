@@ -169,7 +169,7 @@ fn playlist(p: &Job, kids: &[&Job]) -> Option<Entry> {
     Some(Entry { job, items: Some(items) })
 }
 
-/// What a failed download says (UX-GUIDE 7), and the one action beside it.
+/// What a failed download says, and the one action beside it.
 pub struct Trouble {
     pub row: &'static str,
     pub page: &'static str,
@@ -197,7 +197,7 @@ pub fn trouble(code: Option<ErrorCode>) -> Trouble {
     Trouble { row, page, fix }
 }
 
-/// The note about links a stash left out (UX-GUIDE 2): the sentence, the addresses under it, and
+/// The note about links a stash left out: the sentence, the addresses under it, and
 /// how many more there are until `all` of them are asked for.
 pub fn skipped_note(urls: &[String], all: bool) -> (String, Vec<String>, usize) {
     let bare = |u: &String| u.split("://").last().unwrap_or(u).trim_start_matches("www.").to_string();

@@ -31,7 +31,7 @@ export const speedText = b => b > 0 ? (b / 1e6).toFixed(1) + ' MB/s' : '—';
 export const agoText = s => { const m = Math.round((Date.now() / 1000 - s) / 60); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago' };
 export const today = s => new Date(s * 1000).toDateString() === new Date().toDateString();
 
-/** The Outline folder icon shared by the Queue, the Vault and the download page (artifact "mf-line"). */
+/** The Outline folder icon shared by the Queue, the Vault and the download page. */
 export function miniFolder(w = 16, t = '#9a9aa6') {
   const h = Math.round(w * .875);
   return `<span class="mf mf-line"><svg width="${w}" height="${h}" viewBox="0 0 32 28" aria-hidden="true"><path d="M3 7 Q3 4 6 4 H11.5 Q13 4 14 5.4 L15 7 H26 Q29 7 29 10 V23 H3 Z" fill="none" stroke="${t}" stroke-width="1.7" stroke-linejoin="round"/><path d="M2.2 12.4 Q2.2 10.6 4 10.6 H28 Q29.8 10.6 29.8 12.4 L28.9 24.2 Q28.7 26 26.9 26 H5.1 Q3.3 26 3.1 24.2 Z" fill="#111" stroke="${t}" stroke-width="1.7" stroke-linejoin="round"/></svg></span>`;

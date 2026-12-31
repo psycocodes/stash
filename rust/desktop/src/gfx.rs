@@ -1,4 +1,4 @@
-//! Pictures the artifacts draw with CSS gradients, canvas and SVG filters, made once on the CPU and
+//! Pictures the designs draw with CSS gradients, canvas and SVG filters, made once on the CPU and
 //! shown as images. GPUI has linear gradients only, so radial gradients (vignette, text patches,
 //! folder colour blobs, marble balls), film grain and the onboarding wall's halftone art are
 //! rasterised here. Motion then only moves or scales these images (transform and opacity).
@@ -150,7 +150,7 @@ pub fn grain(w: u32, h: u32, seed: u32, strength: f32) -> RgbaImage {
             (s & 0xffff) as f32 / 65535. - 0.5
         })
         .collect();
-    // A soft 3 × 3 blur (wrapping, so the tile still repeats) makes fine specks like the artifact's
+    // A soft 3 × 3 blur (wrapping, so the tile still repeats) makes fine specks like the design's
     // fractal noise instead of hard white noise; it also lowers the contrast to what an overlay gives.
     RgbaImage::from_fn(w, h, |x, y| {
         let mut v = 0.;
@@ -159,7 +159,7 @@ pub fn grain(w: u32, h: u32, seed: u32, strength: f32) -> RgbaImage {
                 v += raw[((y as usize + dy) % m) * n + (x as usize + dx) % n];
             }
         }
-        let k = (v / 9. * 1.8).clamp(-0.5, 0.5); // slope 1.8, as the artifact's transfer
+        let k = (v / 9. * 1.8).clamp(-0.5, 0.5); // slope 1.8, as the design's transfer
         let a = (k.abs() * 2. * strength * 255.) as u8;
         if k > 0. { Rgba([255, 255, 255, a]) } else { Rgba([0, 0, 0, a]) }
     })

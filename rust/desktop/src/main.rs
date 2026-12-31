@@ -36,7 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const APP_ID: &str = "dev.stash.desktop";
-/// The app's name, lowercase everywhere (docs/DESIGN.md).
+/// The app's name, lowercase everywhere.
 pub const APP_NAME: &str = "stash";
 
 /// Geist and Geist Mono (SIL OFL 1.1, see assets/fonts/OFL.txt), bundled so every platform gets them.

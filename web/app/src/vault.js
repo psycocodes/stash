@@ -1,7 +1,7 @@
-// Vault: the artifact's "Vault final" and docs/DESIGN.md "Vault (final)". Classic folder, solid front from 28%,
+// Vault. Classic folder, solid front from 28%,
 // flush sleeve, Album label, Poster gradients with grain 80% and flow 3x as a transform, Line cards for files,
-// rules pill (Auto arrows), hold 480 ms for the menu, rule sheet, New folder sheet. The folder and file drawing
-// functions are the artifact's own; side 14, gap 12, corners 14 and file tiles 104 high are the owner's later picks.
+// rules pill (Auto arrows), hold 480 ms for the menu, rule sheet, New folder sheet. Side 14, gap 12,
+// corners 14, file tiles 104 high.
 import { $, $$, IC as UI, esc, size, toast, anim, reduced, header, EASE_IN } from './util.js';
 import { emptyHTML, emptyStart } from './draw.js';
 import { sentence, chooseType, chooseSite } from './rules.js';
@@ -43,7 +43,7 @@ function inferRule(n) { const w = (n || '').toLowerCase().split(/[^a-z0-9]+/).fi
 const ruleOf = f => f.rule ? (f.rule.host ? { k: 'site', v: f.rule.host, t: f.rule.type } : f.rule.type ? { k: 'type', v: f.rule.type } : null) : null;
 const ruleTxt = r => r.k === 'site' ? `Links from <em>${esc(r.v)}</em>${r.t ? ` (${esc(r.t)})` : ''} save here.` : `Every <em>${esc(r.v)}</em> download saves here.`;
 
-/* ---- the artifact's folder and file drawing ---- */
+/* ---- the design's folder and file drawing ---- */
 function front(W, H, k) { const ft = H * P.ft, R = P.r * k * .6; return `M0 ${ft + R} Q0 ${ft} ${R} ${ft} H${W - R} Q${W} ${ft} ${W} ${ft + R} V${H - R} Q${W} ${H} ${W - R} ${H} H${R} Q0 ${H} 0 ${H - R} Z` }
 function sleeve(W, H, k) { const R = P.r * k * .6, t = 12 * k, h = H * P.ft + R + 10; return `M0 ${R} Q0 0 ${R} 0 H${W * .36} Q${W * .41} 0 ${W * .44} ${t * .5} L${W * .47} ${t * .85} Q${W * .49} ${t} ${W * .54} ${t} H${W - R} Q${W} ${t} ${W} ${t + R} V${h} H0 Z` }
 function skin(W, H, k) { const F = front(W, H, k); return `<svg class="fr" width="${W}" height="${H}" aria-hidden="true"><path d="${F}" fill="rgba(28,28,28,1)"/><path d="${F}" fill="none" stroke="#fff" stroke-opacity="0" stroke-width="1.2"/></svg>` }

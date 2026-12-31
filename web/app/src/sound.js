@@ -1,4 +1,4 @@
-// The interface sounds, on the web host only: the Android app plays them itself (docs/UX-GUIDE.md 6).
+// The interface sounds, on the web host only: the Android app plays them itself.
 import { sounder } from './logic.js';
 
 let ac = null, on = () => false;

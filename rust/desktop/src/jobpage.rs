@@ -2,8 +2,7 @@
 //! dot ring round its marble, the big number, the stages, the outlined speed / time left / size
 //! strip, where it saves, its link, and two buttons. A playlist has a dot per item and its items
 //! listed; a live recording has a clock ring. When it is saved: the notched ticket over still dots
-//! that fade out at the edges of the page. Values: docs/BUILD-REQUIREMENTS.md "Finding results,
-//! Download page" and A8, docs/UX-GUIDE.md sections 1, 2 and 7.
+//! that fade out at the edges of the page.
 
 use crate::home::host_of;
 use crate::queue::{self, Act, Entry, trouble};

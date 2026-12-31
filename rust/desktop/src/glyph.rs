@@ -1,6 +1,6 @@
 //! The two animated empty glyphs on a 13 x 9 grid of the arrow's squares: "Tea break" (empty Queue)
-//! and "Someone inside" (empty Vault). The functions are the ones in docs/BUILD-REQUIREMENTS.md
-//! "Empty Queue and Vault": how lit a square is at column `c`, row `r` and time `t`.
+//! and "Someone inside" (empty Vault). The functions say how
+//! lit a square is at column `c`, row `r` and time `t`.
 
 use crate::theme::*;
 use gpui::{Bounds, Canvas, Div, FontWeight, canvas, div, fill, point, prelude::*, px, size};

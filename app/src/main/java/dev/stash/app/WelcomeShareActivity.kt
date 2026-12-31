@@ -31,7 +31,7 @@ import android.window.OnBackInvokedDispatcher
 import kotlin.math.min
 
 /**
- * The share popup before setup (DESIGN.md, 2026-12-19 and the locked 2026-12-20 decisions): a slim
+ * The share popup before setup: a slim
  * sheet that grows from the bottom.
  *
  * - Checking: the whole sheet is a pulsing skeleton, a ball placeholder where the picture goes and
@@ -477,7 +477,7 @@ internal class MarbleBall(ctx: Context) : View(ctx) {
 
     private fun withAlpha(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
 
-    /** Two tones from the type colours in DESIGN.md, chosen by the seed; greys when muted. */
+    /** Two tones from the type colours, chosen by the seed; greys when muted. */
     private fun palette(): Pair<Int, Int> {
         if (muted) return 0xFF3A3A3A.toInt() to 0xFF8A8A86.toInt()
         val tones = intArrayOf(0xFFFF6B5E.toInt(), 0xFF5FD39A.toInt(), 0xFF7FA8FF.toInt(), 0xFFFFC466.toInt(), 0xFFB08CFF.toInt(), 0xFFD8D2C4.toInt())

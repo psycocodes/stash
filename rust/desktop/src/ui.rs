@@ -1,6 +1,6 @@
 //! The window. Onboarding runs first (once); after it, a rail of four icon tabs (Home, Queue,
-//! Vault, Settings) floats at the left edge over one page at a time. The look comes from the locked
-//! artifacts (see docs/DESIGN.md and docs/DESKTOP-SCREENS.md); each page lives in its own module.
+//! Vault, Settings) floats at the left edge over one page at a time. Each page
+//! lives in its own module.
 //! Rendering only reads `StashApp`'s copies; engine calls happen in handlers, background tasks, or
 //! the feed task that keeps the job list current.
 

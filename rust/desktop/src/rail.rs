@@ -1,6 +1,6 @@
 //! The rail: the phone's tab bar turned upright at the left edge. One number (the pill's place, in
 //! tabs) drives the pill, the icons, the name chip and, while dragging, the big icons over a faded
-//! page. Values: docs/UX-GUIDE.md section 3.
+//! page.
 
 use crate::theme::*;
 use crate::ui::{Tap, KEYS, StashApp, Tab, icon};

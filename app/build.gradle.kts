@@ -13,8 +13,8 @@ android {
         applicationId = "dev.stash.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -54,7 +54,7 @@ val syncWebUi = tasks.register<Sync>("syncWebUi") {
 }
 tasks.named("preBuild") { dependsOn(syncWebUi) }
 
-// The interface sounds (docs/UX-GUIDE.md 6): one copy in Git, under the web app.
+// The interface sounds: one copy in Git, under the web app.
 val syncSounds = tasks.register<Sync>("syncSounds") {
     from(webApp.dir("assets/sounds")) {
         include("*.wav")

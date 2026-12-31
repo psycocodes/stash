@@ -1,4 +1,4 @@
-//! A popup is as tall as its content (BUILD-REQUIREMENTS N9, "Height"): when the content's height
+//! A popup is as tall as its content: when the content's height
 //! changes the box moves to it instead of jumping. GPUI has no height transition, so the content
 //! is measured as it is laid out and the box drawn around it is given the height on the way.
 

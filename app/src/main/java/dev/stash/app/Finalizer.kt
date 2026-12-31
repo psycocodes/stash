@@ -155,8 +155,12 @@ object Finalizer {
             if (ext != "gif") validateMedia(file, removeOnError = file != media?.file)
             stem = destination.stem(defaultStem, ext)
             Core.ok(Core.stage(id, "saving"))
-            fun write(source: File) = source.inputStream().use { destination.write(ctx, folder, stem, ext, Saf.mimeFor(ext), it) }
-                .also { Store.recordPublished(ctx, id, it) }
+            fun write(source: File): Uri {
+                // Newest first in the gallery and in share pickers; a file that cannot be dated is still saved.
+                if (ext == "mp4") runCatching { Mp4Fix.setCreated(source, System.currentTimeMillis() / 1000) }
+                return source.inputStream().use { destination.write(ctx, folder, stem, ext, Saf.mimeFor(ext), it) }
+                    .also { Store.recordPublished(ctx, id, it) }
+            }
             val cover = destination.coverUrl
             if (cover == null || ext == "gif") {
                 results += write(file)

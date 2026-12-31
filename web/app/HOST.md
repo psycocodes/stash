@@ -124,7 +124,7 @@ The page hides or falls back when a method is missing, so each one is added to `
 The host also owes, with no method:
 
 - **Sounds.** The page is silent when `kind` is `"android"`. The app plays `assets/sounds/*.wav` itself and
-  sets its two notification channels, as in [docs/UX-GUIDE.md](../../docs/UX-GUIDE.md) section 6, and stays
+  sets its two notification channels, and stays
   quiet when `sounds` is false.
 - **Haptics.** One small tick when a download finishes, when `haptics` is true. The page calls
   `navigator.vibrate(12)` when a Vault hold menu opens, which needs the `VIBRATE` permission.

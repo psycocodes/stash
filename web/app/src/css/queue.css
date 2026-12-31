@@ -563,7 +563,7 @@
 .s-q .mini9.sl10-dotline .cd{padding-bottom:4px}
 .s-q .mini9 .st12 .more12{display:grid;place-items:center;background:#2a2a2a;color:var(--tx);font:600 9.5px 'Geist Mono',monospace;box-shadow:0 0 0 2px #1a1a1a}
 
-/* ---- Queue: the picked sizes over the artifact's look, lanes with the halftone, and the wide layouts ---- */
+/* ---- Queue: the picked sizes over the design's look, lanes with the halftone, and the wide layouts ---- */
 .s-q{--s1:#191919;--t3:#8c8c89;background:var(--bg)}
 .s-q .qw{position:absolute;inset:0}
 .s-q .view{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none;padding:calc(var(--sat) + 9px) calc(14px + var(--sar)) var(--under) calc(14px + var(--sal))}

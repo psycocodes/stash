@@ -1,4 +1,4 @@
-//! What stash says when downloads end (UX-GUIDE 2 and 6): one message for what finished close
+//! What stash says when downloads end: one message for what finished close
 //! together, and at most one quiet sound. No GPUI here, so it is tested without a window.
 
 use std::path::Path;

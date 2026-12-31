@@ -37,4 +37,23 @@ class Mp4FixTest {
         assertEquals(0, Mp4Fix.clearCttsFlags(f))
         assertArrayEquals(bad, f.readBytes())
     }
+
+    @Test
+    fun datesTheMovieAndNothingElse() {
+        fun file(mvhd: ByteArray) = box("ftyp", ByteArray(8)) + box("moov", box("mvhd", mvhd)) + box("mdat", ByteArray(16) { 7 })
+        fun dated(version: Int, write: DataOutputStream.() -> Unit): ByteArray {
+            val out = ByteArrayOutputStream()
+            DataOutputStream(out).apply { write(byteArrayOf(version.toByte(), 0, 0, 0)); write() }
+            return out.toByteArray().copyOf(112)
+        }
+        val time = 1_798_111_200L + 2_082_844_800L
+        for ((blank, want) in listOf(
+            dated(0) {} to dated(0) { writeInt(time.toInt()); writeInt(time.toInt()) },
+            dated(1) {} to dated(1) { writeLong(time); writeLong(time) },
+        )) {
+            val f = File.createTempFile("mp4fix", ".mp4").apply { deleteOnExit(); writeBytes(file(blank)) }
+            Mp4Fix.setCreated(f, 1_798_111_200L)
+            assertArrayEquals(file(want), f.readBytes())
+        }
+    }
 }

@@ -28,7 +28,7 @@ export const ctx = {
   go, back, refreshNav, save, say, sound: name => sound(name), wide: () => ctx.cls === 'wide',
 };
 
-/* ---- layout classes (docs/UX-GUIDE.md 1) ---- */
+/* ---- layout classes ---- */
 let lastW = 0, lastH = 0;
 function layout() {
   const W = innerWidth, H = innerHeight;
