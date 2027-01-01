@@ -26,12 +26,21 @@ export const WAYS = [
 ];
 
 // files are assets of the newest GitHub release, named by .github/workflows/release.yml. `code` in a step is set as code
-export type Build = { id: string; name: string; size?: string; files?: [label: string, file: string][]; steps: string[]; lines?: [label: string, line: string][]; guide?: string };
+export type Build = { id: string; name: string; size?: string; files?: [label: string, file: string][]; steps: string[]; lines?: [label: string, line: string][]; guide?: string; stuck?: [title: string, say: string, steps: string[], more: [label: string, to: string]] };
 export const SITE = "https://stash-anything.vercel.app";
 export const file = (name: string) => `${SOURCE}/releases/latest/download/${name}`;
 const sh = (what: string) => `curl -fsSL ${SITE}/install.sh | sh -s -- ${what}`, ps = (what: string) => `& ([scriptblock]::Create((irm ${SITE}/install.ps1))) ${what}`;
 export const BUILDS: Build[] = [
-  { id: "android", name: "Android", size: "APK, 23 MB", files: [["Get stash for Android", "stash-android.apk"]], steps: ["Open the file and press *Install*.", "If Android asks, allow your browser to install apps.", "In any app, press Share and pick stash."] },
+  { id: "android", name: "Android", size: "APK, 23 MB", files: [["Get stash for Android", "stash-android.apk"]], steps: ["Open the file and press *Install*.", "If Android asks, allow your browser to install apps.", "In any app, press Share and pick stash."],
+    // Google's wait for apps from unregistered developers, checked 2027-01-01. The same steps are in docs/INSTALL.md
+    stuck: ["Blocked, or asked to wait 24 hours?", "Google is adding a 24-hour wait, once per phone, for apps whose developer is not registered with it. stash is not. It reaches more phones during 2027. Your download is fine, so start the wait now and come back tomorrow.", [
+      "In *Settings*, *About phone*, tap *Build number* seven times. On Samsung it is under *Software information*.",
+      "In *Settings*, *System*, *Developer options*, open *Apps from unverified developers* and turn on *Allow apps from unverified developers*.",
+      "Unlock, confirm that nobody is pressing you to do this, and restart the phone when it asks.",
+      "Wait 24 hours.",
+      "Go back to the same setting and choose seven days or indefinitely. Updates need it on too.",
+      "Open the stash file again and press *Install anyway*.",
+    ], ["Google\u2019s own guide", "https://support.google.com/android/answer/17588095"]] },
   { id: "windows", name: "Windows", size: "Program, 21 MB", files: [["Get stash for Windows", "stash-desktop-windows-x64.exe"]], steps: ["Open the file. There is no installer.", "If Windows warns you, press *More info*, then *Run anyway*.", "Get FFmpeg, which joins video with sound: `winget install Gyan.FFmpeg`"], lines: [["Or let PowerShell do it", ps("all")]] },
   { id: "mac", name: "Mac", size: "Apple silicon and Intel, 16 MB", files: [["Get stash for Mac", "stash-desktop-macos.tar.gz"]], steps: ["Open the file and move stash to Applications.", "The first time, allow it in *System Settings*, *Privacy & Security*.", "Get FFmpeg, which joins video with sound: `brew install ffmpeg`"], lines: [["Or let the terminal do it", sh("all")]] },
   { id: "linux", name: "Linux", size: "64-bit x86, 14 MB", files: [["Get stash for Linux", "stash-desktop-linux-x64.tar.gz"]], steps: ["Unpack the file and open `stash-desktop`.", "Get FFmpeg from your package manager. It joins video with sound."], lines: [["Or let the terminal do it, app menu included", sh("all")]] },

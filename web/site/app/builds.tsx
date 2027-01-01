@@ -28,6 +28,14 @@ export const Steps = ({ build: b }: { build: Build }) => (
   <>
     <ol>{b.steps.map((s) => <li key={s}>{rich(s)}</li>)}</ol>
     {b.lines?.map(([label, line]) => <Line key={label} {...{ label, line }} />)}
+    {b.stuck && (
+      <details className="stuck">
+        <summary>{b.stuck[0]}</summary>
+        <p>{b.stuck[1]}</p>
+        <ol>{b.stuck[2].map((s) => <li key={s}>{rich(s)}</li>)}</ol>
+        <p><a href={b.stuck[3][1]} target="_blank" rel="noopener">{b.stuck[3][0]}</a></p>
+      </details>
+    )}
   </>
 );
 
