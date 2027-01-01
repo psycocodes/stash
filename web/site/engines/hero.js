@@ -2133,7 +2133,16 @@ function _g() {
   const zHit = (D) => ne < 0.02 && Math.hypot(D.clientX - zSx, D.clientY - zSy) < Math.max(40, zSr * 1.05) && !D.target.closest?.("a,button");
   const zFc = () => 0, zEu = new t.rotation.constructor();
   const zOnF = () => Ee || performance.now() - zWh < 700;
+  // a finger that lands may be about to scroll: it takes hold only after resting a moment, and the browser cancels it if it scrolls first
+  let zRest = 0, zRy = 0, zTake = null;
+  const zArm = (y) => {
+    clearTimeout(zRest), zRy = y, zRest = setTimeout(() => {
+      const id = zRest;
+      requestAnimationFrame(() => id === zRest && zTake?.()); // a slow phone may still have the finger's moves waiting; they come in before the next frame
+    }, 380);
+  };
   const zDrop = () => {
+    clearTimeout(zRest), zTake = null;
     zGb = 0;
     Ee = false;
     Wn.classList.remove("pulling");
@@ -2153,13 +2162,18 @@ function _g() {
     if (D.button > 0 || !P(D) || D.target.closest("a,button")) return;
     zPx = D.clientX;
     zPy = D.clientY;
-    zGb = zHit(D) ? 1 : 0;
-    Ee = true;
-    try {
-      Wn.setPointerCapture(D.pointerId);
-    } catch {
-    }
-    Wn.classList.add("pulling");
+    const hit = zHit(D) ? 1 : 0;
+    zTake = () => {
+      zTake = null;
+      zGb = hit;
+      Ee = true;
+      try {
+        Wn.setPointerCapture(D.pointerId);
+      } catch {
+      }
+      Wn.classList.add("pulling");
+    };
+    D.pointerType === "touch" ? zArm(D.clientY) : zTake();
   }), addEventListener("pointerup", () => {
     Ee = false;
     zDrop();
@@ -2169,14 +2183,15 @@ function _g() {
   }), addEventListener("blur", () => {
     Ee = false;
     zDrop();
-  }), addEventListener("touchstart", (D) => {
-    zGb && D.cancelable && D.preventDefault();
-  }, { passive: false }), addEventListener("touchmove", (D) => {
-    Ee && (zGb || te > 0.3) && D.cancelable && D.preventDefault();
+  }), addEventListener("contextmenu", (D) => {
+    (Ee || zTake) && D.preventDefault(); // a long press is a hold here
+  }), addEventListener("touchmove", (D) => {
+    Ee && D.cancelable && D.preventDefault();
   }, { passive: false }), addEventListener("pointermove", (D) => {
     zMv = 1;
     zPx = D.clientX;
     zPy = D.clientY;
+    zTake && Math.abs(zPy - zRy) > 5 && zArm(zPy);
     if (D.pointerType === "mouse" || zGb) {
       zMx = zPx / mt * 2 - 1;
       zMy = zPy / vt * 2 - 1;
