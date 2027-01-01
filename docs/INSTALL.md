@@ -87,6 +87,24 @@ To save from another app, press **Share** there and pick **stash**. A newer APK 
 Vault. If Android says the app conflicts with an existing one, that copy was signed with another key: remove it first.
 Files already in `Downloads/stash` stay.
 
+### If Android says the developer is not verified
+
+Google is adding a wait of 24 hours, once per phone, before Android installs an app whose developer is not registered with
+Google. stash is not. So far this covers app stores in Brazil, Indonesia, Singapore and Thailand. Google says all countries
+and files from websites follow during 2027. If stash installs on your phone, skip this.
+
+1. Turn on Developer options: in **Settings > About phone**, tap **Build number** seven times. On Samsung it is under
+   **Software information**.
+2. Open **Settings > System > Developer options > Apps from unverified developers** and turn on **Allow apps from
+   unverified developers**. Names can differ a little between phones.
+3. Unlock the phone, confirm that nobody is pressing you to do this, and restart it when asked.
+4. Wait 24 hours. You can download stash in the meantime.
+5. Go back to the same setting and choose seven days or indefinitely. Updates need it on too.
+6. Open `stash-android.apk` and press **Install anyway**.
+
+You can turn Developer options off afterwards. Installing from a computer with `adb`, as above, has no wait.
+Google's own page: [Allow app installs from unverified developers](https://support.google.com/android/answer/17588095).
+
 ## Web app and browser extension
 
 Both send links to a computer that runs `stash serve`. The files are saved on that computer.
