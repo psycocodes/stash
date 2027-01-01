@@ -535,7 +535,8 @@ internal object StashNotifications {
 
     @RequiresApi(36)
     private fun applyApi36LiveUpdate(builder: Notification.Builder, model: OngoingNotificationModel) {
-        builder.setRequestPromotedOngoing(true)
+        // setRequestPromotedOngoing() only exists from Android 16.1 and would crash on 16.0; the extra asks for the same
+        builder.extras.putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
         if (model.chipText.isNotEmpty()) builder.setShortCriticalText(model.chipText)
         val segTotal = model.doneSegments + model.failedSegments + model.pendingSegments
         if (segTotal > 1) {
